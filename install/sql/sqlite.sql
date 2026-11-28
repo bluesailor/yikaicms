@@ -2906,6 +2906,44 @@ CREATE TABLE "yikai_product_routes" (
 CREATE UNIQUE INDEX "entity_route_yikai_product_routes" ON "yikai_product_routes" ("entity_type", "entity_id");
 CREATE UNIQUE INDEX "route_path_yikai_product_routes" ON "yikai_product_routes" ("path_key");
 
+-- 结构化产品参数：参数定义与已发布参数值（对应迁移 20261201_product_spec_tables；不属于整站模板的可移植表）
+DROP TABLE IF EXISTS "yikai_product_spec_defs";
+CREATE TABLE "yikai_product_spec_defs" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "code" TEXT NOT NULL,
+  "value_type" TEXT NOT NULL,
+  "unit" TEXT NOT NULL DEFAULT '',
+  "labels" TEXT NOT NULL,
+  "options" TEXT,
+  "group_code" TEXT NOT NULL DEFAULT '',
+  "filterable" INTEGER NOT NULL DEFAULT 0,
+  "card" INTEGER NOT NULL DEFAULT 0,
+  "translate_rule" TEXT NOT NULL DEFAULT '',
+  "sort_order" INTEGER NOT NULL DEFAULT 0,
+  "status" INTEGER NOT NULL DEFAULT 1,
+  "created_at" INTEGER NOT NULL DEFAULT 0,
+  "updated_at" INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX "uk_spec_code_yikai_product_spec_defs" ON "yikai_product_spec_defs" ("code");
+CREATE INDEX "idx_spec_status_sort_yikai_product_spec_defs" ON "yikai_product_spec_defs" ("status", "sort_order");
+
+DROP TABLE IF EXISTS "yikai_product_spec_values";
+CREATE TABLE "yikai_product_spec_values" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "product_key" INTEGER NOT NULL,
+  "def_id" INTEGER NOT NULL,
+  "lang" TEXT NOT NULL DEFAULT '',
+  "value_key" TEXT NOT NULL DEFAULT '',
+  "value_text" TEXT NOT NULL DEFAULT '',
+  "num_min" REAL,
+  "num_max" REAL,
+  "sort_order" INTEGER NOT NULL DEFAULT 0,
+  "updated_at" INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX "uk_spec_value_yikai_product_spec_values" ON "yikai_product_spec_values" ("product_key", "def_id", "lang", "value_key");
+CREATE INDEX "idx_spec_filter_yikai_product_spec_values" ON "yikai_product_spec_values" ("def_id", "value_key", "product_key");
+CREATE INDEX "idx_spec_num_yikai_product_spec_values" ON "yikai_product_spec_values" ("def_id", "num_min", "num_max");
+
 
 -- 后台菜单使用记录（控制台「最近使用」数据源；对应迁移 20260801_admin_menu_usage）
 CREATE TABLE "yikai_admin_menu_usage" (

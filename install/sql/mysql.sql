@@ -1903,6 +1903,46 @@ CREATE TABLE `yikai_product_routes` (
   UNIQUE KEY `route_path` (`path_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- 结构化产品参数：参数定义与已发布参数值（对应迁移 20261201_product_spec_tables；不属于整站模板的可移植表）
+DROP TABLE IF EXISTS `yikai_product_spec_defs`;
+CREATE TABLE `yikai_product_spec_defs` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `code` varchar(64) NOT NULL,
+  `value_type` varchar(16) NOT NULL,
+  `unit` varchar(32) NOT NULL DEFAULT '',
+  `labels` text NOT NULL,
+  `options` mediumtext NULL,
+  `group_code` varchar(64) NOT NULL DEFAULT '',
+  `filterable` tinyint(1) NOT NULL DEFAULT 0,
+  `card` tinyint(1) NOT NULL DEFAULT 0,
+  `translate_rule` varchar(16) NOT NULL DEFAULT '',
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `status` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` int(11) UNSIGNED NOT NULL DEFAULT 0,
+  `updated_at` int(11) UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_spec_code` (`code`),
+  KEY `idx_spec_status_sort` (`status`, `sort_order`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='产品参数定义';
+
+DROP TABLE IF EXISTS `yikai_product_spec_values`;
+CREATE TABLE `yikai_product_spec_values` (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `product_key` int(11) UNSIGNED NOT NULL,
+  `def_id` int(11) UNSIGNED NOT NULL,
+  `lang` varchar(10) NOT NULL DEFAULT '',
+  `value_key` varchar(64) NOT NULL DEFAULT '',
+  `value_text` varchar(500) NOT NULL DEFAULT '',
+  `num_min` decimal(20,6) NULL,
+  `num_max` decimal(20,6) NULL,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `updated_at` int(11) UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_spec_value` (`product_key`, `def_id`, `lang`, `value_key`),
+  KEY `idx_spec_filter` (`def_id`, `value_key`, `product_key`),
+  KEY `idx_spec_num` (`def_id`, `num_min`, `num_max`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='产品参数值（已发布）';
+
 -- 后台菜单使用记录（控制台「最近使用」数据源；对应迁移 20260801_admin_menu_usage）
 CREATE TABLE `yikai_admin_menu_usage` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
