@@ -33,7 +33,7 @@ try {
   }
   fs.writeFileSync(path.join(site, 'config/config.php'), config);
   run(['tests/fixtures/product-drafts-mysql.php', 'provision'], '01-baseline', true);
-  for (const id of ['20261107_translation_batches', '20261108_translation_links', '20261116_translation_batch_worker', '20261126_translation_batch_requests']) {
+  for (const id of ['20261107_translation_batches', '20261108_translation_links', '20261116_translation_batch_worker', '20261126_translation_batch_requests', '20261201_product_spec_tables']) {
     run(['bin/yikai.php', 'migrate:run', '--id=' + id, '--yes'], '02-' + id);
     run(['bin/yikai.php', 'migrate:run', '--id=' + id, '--yes'], '03-repeat-' + id);
   }
@@ -45,6 +45,8 @@ try {
   run(['tests/fixtures/product-drafts-mysql.php', 'verify-partial'], '07-resumed-upgrade-preservation', true);
   run(['tests/fixtures/product-drafts-mysql.php', 'translation-workers'], '08-translation-workers', true);
   run(['tests/fixtures/product-drafts-mysql.php', 'concurrency'], '09-concurrency', true);
+  // 2.3.3 structured values: two language versions, forced failure while writing values, pre-2.3.3 drafts and history
+  run(['tests/fixtures/product-drafts-mysql.php', 'spec-drafts'], '10-spec-drafts', true);
   report.passed = true;
 } catch (error) {
   report.error = error.message;

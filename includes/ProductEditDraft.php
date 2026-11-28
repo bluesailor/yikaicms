@@ -1,7 +1,15 @@
 <?php
 declare(strict_types=1);
 
-/** Private working copy and history for the product edit form. */
+require_once __DIR__ . '/ProductSpecs.php';
+
+/**
+ * Private working copy and history for the product edit form.
+ *
+ * Snapshot: {fields, route, time, ext, specv, smap, base}. specv = structured spec values of this row (shared values of the
+ * translation group + this language's text values), smap = spec_legacy_map meta (2.3.3). Snapshots written before 2.3.3 have
+ * neither key: absent means "not part of this version" and the published values are kept.
+ */
 final class ProductEditDraft
 {
     private const FIELDS = [
@@ -26,6 +34,8 @@ final class ProductEditDraft
             'route' => productRouteModel()->pathFor('product', $id),
             'time' => $time > 0 ? date('Y-m-d\TH:i', $time) : '',
             'ext' => $ext,
+            'specv' => ProductSpecValues::ready() ? ProductSpecValues::forProduct(ProductSpecValues::productKey($row), (string) $row['lang']) : [],
+            'smap' => ProductSpecValues::legacyMap($values[ProductSpecValues::LEGACY_MAP_META] ?? ''),
         ];
     }
 
@@ -36,12 +46,40 @@ final class ProductEditDraft
         ksort($fields);
         $ext = $snapshot['ext'];
         ksort($ext);
-        return hash('sha256', json_encode([$fields, $snapshot['route'], $snapshot['time'], $ext], JSON_THROW_ON_ERROR));
+        $parts = [$fields, $snapshot['route'], $snapshot['time'], $ext];
+        // 2.3.3: structured values join the fingerprint only when present, so products without them keep the 2.3.2 value
+        // and drafts saved before the upgrade are not reported as out of date.
+        $specv = ProductSpecValues::canonicalList($snapshot['specv'] ?? []);
+        $smap = $snapshot['smap'] ?? [];
+        if ($specv !== [] || $smap !== []) {
+            ksort($smap);
+            $parts[] = $specv;
+            $parts[] = $smap;
+        }
+        return hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR));
     }
 
     public static function snapshot(array $record): array
     {
         return json_decode((string) $record['snapshot'], true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Extra keys of the private preview context (admin/draft_preview.php) for one product version: ext values for getMeta(),
+     * and, for versions saved by 2.3.3, the structured values (ProductSpecValues::forDisplay) and the legacy-row map.
+     * A version saved before 2.3.3 has neither key: the preview then shows the published values, as applying it would.
+     *
+     * @return array{product_meta:array<string,mixed>,product_specv?:list<array<string,mixed>>}
+     */
+    public static function previewContext(array $snapshot): array
+    {
+        $context = ['product_meta' => $snapshot['ext']];
+        if (array_key_exists('specv', $snapshot)) $context['product_specv'] = ProductSpecValues::canonicalList($snapshot['specv']);
+        if (array_key_exists('smap', $snapshot)) {
+            $map = ProductSpecValues::legacyMap($snapshot['smap']);
+            $context['product_meta'][ProductSpecValues::LEGACY_MAP_META] = $map === [] ? '' : json_encode($map, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }
+        return $context;
     }
 
     public static function historyVersion(int $productId, int $revisionId): ?array
@@ -51,7 +89,11 @@ final class ProductEditDraft
             ? self::snapshot($record) : null;
     }
 
-    public static function form(array $data, array $posted, array $base): array
+    /**
+     * Merge the posted form into a base snapshot (the working draft or the published version).
+     * $live supplies the structured values when the base predates 2.3.3 and has none.
+     */
+    public static function form(array $data, array $posted, array $base, array $live = [], string $lang = ''): array
     {
         $ext = $base['ext'];
         foreach (ExtFields::fields('product', true) as $field) {
@@ -60,26 +102,70 @@ final class ProductEditDraft
                 $ext[$key] = ExtFields::sanitize($field, $posted[$key] ?? ($field['field_type'] === 'switch' ? '0' : ''));
             }
         }
+        $specv = $base['specv'] ?? ($live['specv'] ?? []);
+        $smap = $base['smap'] ?? ($live['smap'] ?? []);
+        if (ProductSpecValues::ready()) {
+            $input = ProductSpecValues::postedInput();
+            if ($input['present'] !== []) $specv = ProductSpecValues::mergeInput($specv, $input['values'], $input['present'], $lang);
+            if ($input['map'] !== null) $smap = ProductSpecValues::normalizeMap($input['map']);
+        }
         return [
             'fields' => array_replace($base['fields'], array_intersect_key($data, array_flip(self::FIELDS))),
             'route' => (string) post('custom_url', $base['route']),
             'time' => (string) post('publish_time'),
             'ext' => $ext,
+            'specv' => ProductSpecValues::canonicalList($specv),
+            'smap' => $smap,
         ];
     }
 
-    /** Lock the product before reading/writing either copy, so stale tabs cannot overwrite newer work. */
+    /**
+     * Lock the product before reading/writing either copy, so stale tabs cannot overwrite newer work.
+     * Structured values are shared by the translation group, so an apply also locks the group's canonical row
+     * (ascending id order): two language versions applying at once are serialised, and the second sees the first's
+     * values in its live fingerprint and gets the usual conflict instead of overwriting them.
+     */
     public static function save(int $id, array $data, array $posted, string $action, int $revisionId): int
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return self::saveOnce($id, $data, $posted, $action, $revisionId);
+            } catch (PDOException $e) {
+                // InnoDB chose this transaction as a deadlock victim and rolled all of it back (seen when two products save a
+                // draft at the same moment: next-key locks of the draft clean-up on content_revisions idx_target). Nothing of
+                // it was kept, so running it again from the start is safe; version checks still apply on the retry.
+                if ($attempt >= 3 || !self::isDeadlock($e)) throw $e;
+                usleep(random_int(5000, 30000) * $attempt);
+            }
+        }
+    }
+
+    private static function isDeadlock(PDOException $e): bool
+    {
+        return (int) ($e->errorInfo[1] ?? 0) === 1213 || ($e->errorInfo[0] ?? '') === '40001';
+    }
+
+    private static function saveOnce(int $id, array $data, array $posted, string $action, int $revisionId): int
     {
         $db = db();
         $model = contentRevisionModel();
+        // Read outside the transaction: a plain read inside it would fix the read view before the locks are held.
+        $group = $id > 0 && $action === 'apply' && ProductSpecValues::ready()
+            ? (int) $db->fetchColumn('SELECT translation_group_id FROM ' . DB_PREFIX . 'products WHERE id = ?', [$id]) : 0;
+        $canonical = $group > 0 && $group !== $id ? $group : 0;
         $db->beginTransaction();
         try {
+            if ($canonical > 0 && $canonical < $id) $db->lockRow('products', $canonical);
             $row = $id > 0 ? $db->lockRow('products', $id) : null;
+            if ($canonical > $id) $db->lockRow('products', $canonical);
             if ($id > 0 && (!$row || !empty($row['deleted_at']))) {
                 throw new InvalidArgumentException('product_url_missing');
             }
-            $live = $row ? self::live($row) : ['fields' => [], 'route' => '', 'time' => '', 'ext' => []];
+            if ($row && $action === 'apply' && ProductSpecValues::ready() && (int) $row['translation_group_id'] !== $group) {
+                throw new InvalidArgumentException('prod_edit_draft_conflict');   // group changed between the read and the lock
+            }
+            $lang = (string) ($row['lang'] ?? $data['lang'] ?? '');
+            $live = $row ? self::live($row) : ['fields' => [], 'route' => '', 'time' => '', 'ext' => [], 'specv' => [], 'smap' => []];
             $draftRow = $row ? $model->productEditDraft($id) : null;
             $draft = $draftRow ? self::snapshot($draftRow) : null;
             $liveVersion = self::fingerprint($live);
@@ -94,8 +180,10 @@ final class ProductEditDraft
             if ($action === 'restore') {
                 $next = self::historyVersion($id, $revisionId);
                 if (!$row || !$next) throw new InvalidArgumentException('admin_bad_params');
+                // A version saved before 2.3.3 carries no structured values: restoring it keeps the published ones.
+                $next += ['specv' => $live['specv'], 'smap' => $live['smap']];
             } else {
-                $next = self::form($data, $posted, $editingDraft && $draft ? $draft : $live);
+                $next = self::form($data, $posted, $editingDraft && $draft ? $draft : $live, $live, $lang);
             }
 
             if ($action === 'draft' || $action === 'restore') {
@@ -125,6 +213,12 @@ final class ProductEditDraft
                 ScheduledPublish::setProductTime($id, $schedule['status'] === ScheduledPublish::STATUS ? $schedule['publish_time'] : 0);
                 foreach (array_diff_assoc($next['ext'], $live['ext']) as $key => $value) {
                     metaModel()->set('product', $id, $key, $value);
+                }
+                if (ProductSpecValues::ready()) {
+                    // Checked against the current definitions inside the lock; any error aborts the whole apply.
+                    $values = ProductSpecValues::validate($next['specv'], $live['specv'], $lang);
+                    ProductSpecValues::replace($row ? ProductSpecValues::productKey($row) : $id, $lang, $values);
+                    if ($next['smap'] !== $live['smap']) ProductSpecValues::saveLegacyMap($id, $next['smap']);
                 }
                 if ($editingDraft) $model->clearProductEditDraft($id);
             }

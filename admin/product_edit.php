@@ -80,6 +80,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     try {
         $id = ProductEditDraft::save($id, $data, (array) ($_POST['ext_fields'] ?? []), $saveMode, postInt('restore_revision'));
+    } catch (ProductSpecError $e) {
+        // Structured parameter value rejected (2.3.3); the parameter code tells the editor which control to fix.
+        error(__('admin_bad_params') . ($e->specCode !== '' ? ' (' . $e->specCode . ')' : ''));
     } catch (InvalidArgumentException $e) {
         $key = $e->getMessage();
         error(__($key), in_array($key, ['prod_edit_draft_conflict', 'prod_edit_draft_stale'], true) ? 409 : 1);

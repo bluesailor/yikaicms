@@ -10,6 +10,7 @@ require ROOT_PATH . '/includes/functions.php';
 require ROOT_PATH . '/includes/models/autoload.php';
 require ROOT_PATH . '/includes/ScheduledPublish.php';
 require ROOT_PATH . '/includes/ProductEditDraft.php';
+require_once ROOT_PATH . '/includes/ProductSpecs.php';
 require ROOT_PATH . '/includes/Migrator.php';
 require ROOT_PATH . '/includes/TranslationBatches.php';
 if (DB_DRIVER !== 'mysql' || !str_starts_with(DB_NAME, 's103_product_') || DB_HOST !== '127.0.0.1' || (int) DB_PORT < 33080) {
@@ -27,7 +28,7 @@ $output = [];
 $checks = [];
 $check = static function(bool $ok, string $label) use (&$checks): void { $checks[] = ['ok' => $ok, 'label' => $label]; };
 $stateFile = ROOT_PATH . '/storage/product-mysql-baseline.json';
-$tables = ['translation_batches', 'translation_batch_items', 'translation_batch_events', 'translation_links'];
+$tables = ['translation_batches', 'translation_batch_items', 'translation_batch_events', 'translation_links', 'product_spec_defs', 'product_spec_values'];
 $hashes = static function(): array {
     $out = [];
     foreach (['products', 'contents', 'channels', 'users', 'roles', 'settings', 'metas', 'product_routes'] as $name) {
@@ -44,13 +45,14 @@ if ($action === 'provision') {
     db()->execute("INSERT INTO " . DB_PREFIX . "products (id, title, slug, content, summary, lang, status, specs, cover, images, created_at, updated_at)
         VALUES (?, 'Original published product', 'mysql-draft-probe', '<p>Original body</p>', 'Original summary', 'zh-CN', 1, ?, '/assets/images/blox-templates/section-feature-grid.png', ?, 1, 1)",
         [DRAFT_PROBE_ID, '{"Power":"100 W"}', '["/assets/images/blox-templates/section-feature-grid.png"]']);
-    $check(!db()->tableExists('translation_batches') && !db()->tableExists('translation_links'), 'released v2.2.0 has neither new migration');
+    $check(!db()->tableExists('translation_batches') && !db()->tableExists('translation_links') && !db()->tableExists('product_spec_values'), 'released v2.2.0 has none of the new migrations');
     file_put_contents($stateFile, json_encode($hashes(), JSON_THROW_ON_ERROR));
 } elseif ($action === 'verify' || $action === 'verify-partial') {
     $check($hashes() === json_decode((string) file_get_contents($stateFile), true, 512, JSON_THROW_ON_ERROR), 'all pre-upgrade product/content/settings/account/route/meta rows preserved byte-for-byte');
     foreach ($tables as $name) {
         $check(db()->tableExists($name), $name . ' exists');
-        $migrationId = match ($name) { 'translation_links' => '20261108_translation_links', 'translation_batch_events' => '20261116_translation_batch_worker', default => '20261107_translation_batches' };
+        $migrationId = match ($name) { 'translation_links' => '20261108_translation_links', 'translation_batch_events' => '20261116_translation_batch_worker',
+            'product_spec_defs', 'product_spec_values' => '20261201_product_spec_tables', default => '20261107_translation_batches' };
         $all = array_column(Migrator::loadAll(), null, 'id');
         $check(Migrator::isApplied($all[$migrationId]), $migrationId . ' recognized by the common migrator');
         $quote = '`yikai_' . $name . '`';
@@ -78,12 +80,15 @@ if ($action === 'provision') {
     file_put_contents($job['ready'], json_encode(['connection' => (int) db()->fetchColumn('SELECT CONNECTION_ID()')]));
     $_POST = $job['post'];
     try {
-        ProductEditDraft::save(DRAFT_PROBE_ID, $job['fields'], $job['ext'], $job['mode'], $job['revision'] ?? 0);
+        ProductEditDraft::save((int) ($job['id'] ?? DRAFT_PROBE_ID), $job['fields'], $job['ext'], $job['mode'], $job['revision'] ?? 0);
         $output = ['ok' => true];
     } catch (Throwable $exception) {
         $output = ['ok' => false, 'error' => $exception->getMessage()];
     }
     $output['elapsed'] = microtime(true) - $started;
+} elseif ($action === 'spec-preview') {
+    // Separate process: YK_ADMIN_DRAFT_PREVIEW is a constant, built here exactly as admin/draft_preview.php builds it.
+    require __DIR__ . '/product-spec-drafts-mysql.php';
 } elseif ($action === 'tworker') {
     // CORE-01：一个独立进程里的后台执行器。等父进程放行后和另一个执行器同时 drain 同一批
     $job = json_decode((string) file_get_contents((string) $argv[2]), true, 512, JSON_THROW_ON_ERROR);
@@ -441,11 +446,14 @@ if ($action === 'provision') {
     $check($beforeDraft === contentRevisionModel()->productEditDraft(DRAFT_PROBE_ID)
         && $beforeHistory === contentRevisionModel()->listFor('product_edit', DRAFT_PROBE_ID)
         && metaModel()->get('product', DRAFT_PROBE_ID, 'draft_note') === 'Original note', 'failed apply preserves metadata, the current draft and history');
+} elseif ($action === 'spec-drafts') {
+    // 2.3.3 structured values in drafts, preview, apply and restore (own file: shares $check / $output with this one)
+    require __DIR__ . '/product-spec-drafts-mysql.php';
 }
 
-if ($action !== 'worker' && $action !== 'tworker') {
+if ($action !== 'worker' && $action !== 'tworker' && $action !== 'spec-preview') {
     $output = ['action' => $action, 'php' => PHP_VERSION, 'server' => db()->fetchColumn('SELECT VERSION()'), 'database' => DB_NAME,
-        'assertions' => count($checks), 'failed' => count(array_filter($checks, static fn(array $row): bool => !$row['ok'])), 'checks' => $checks];
+        'assertions' => count($checks), 'failed' => count(array_filter($checks, static fn(array $row): bool => !$row['ok'])), 'checks' => $checks] + $output;
 }
 echo json_encode($output, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 exit(($output['failed'] ?? 0) === 0 ? 0 : 1);

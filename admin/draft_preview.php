@@ -53,7 +53,7 @@ if ($previewType === 'products' && (getInt('edit_draft') === 1 || getInt('revisi
 }
 define('SITE_LANG', (string) $previewRow['lang']);
 $previewContext = ['table' => $previewType, 'row' => $previewRow];
-if ($productEditPreview) $previewContext['product_meta'] = $productEditPreview['ext'];
+if ($productEditPreview) $previewContext += ProductEditDraft::previewContext($productEditPreview);
 $GLOBALS['_LANG_DATA'] = null;
 $_GET = array_merge(array_intersect_key($_GET, array_flip(['sort', 'keyword', 'page', 'brand', 'tag', 'pmin', 'pmax'])), ['id' => (int) $previewRow['id'], 'preview' => 'admin']);
 // Reuse the authenticated Blox draft protocol, not the channel's legacy HTML fallback.

@@ -336,7 +336,7 @@ final class ProductSpecDefs
     private static function changed(): void
     {
         self::forget();
-        do_action('data_changed', 'product_spec_defs', null);
+        if (function_exists('do_action')) do_action('data_changed', 'product_spec_defs', null);
     }
 }
 
@@ -345,6 +345,106 @@ final class ProductSpecValues
     public const MAX_TEXT = 500;
     /** 15 位有效数字：SQLite 用 REAL 存数值，超过这个精度两种数据库读出来会不一样 */
     public const MAX_DIGITS = 15;
+
+    /** 旧规格行 → 参数的对应（metas，owner product，按产品行各存一份）：{"旧规格名": "参数代码"} */
+    public const LEGACY_MAP_META = 'spec_legacy_map';
+    public const MAX_LEGACY_NAME = 200;
+
+    private static bool $ready = false;
+
+    /** 两张表都在（已跑 20261201 迁移）。文件已更新、迁移还没跑的那段时间里，编辑与预览照 2.3.2 工作 */
+    public static function ready(): bool
+    {
+        if (!self::$ready) {
+            try {
+                self::$ready = db()->tableExists('product_spec_values') && db()->tableExists('product_spec_defs');
+            } catch (\Throwable) {
+                return false;
+            }
+        }
+        return self::$ready;
+    }
+
+    /** 测试切换数据库时用 */
+    public static function forget(): void
+    {
+        self::$ready = false;
+    }
+
+    /**
+     * 编辑表单提交的参数控件：spec[代码]、__present_spec[代码]（表单里出现过的参数），
+     * spec_map[旧规格名] = 参数代码 与 __present_spec_map（整份对应关系随表单提交时才替换）。
+     *
+     * @return array{values:array<array-key,mixed>,present:array<array-key,mixed>,map:?array<array-key,mixed>}
+     */
+    public static function postedInput(): array
+    {
+        $values = $_POST['spec'] ?? [];
+        $present = $_POST['__present_spec'] ?? [];
+        $map = $_POST['spec_map'] ?? [];
+        return [
+            'values' => is_array($values) ? $values : [],
+            'present' => is_array($present) ? $present : [],
+            'map' => isset($_POST['__present_spec_map']) ? (is_array($map) ? $map : []) : null,
+        ];
+    }
+
+    /** @return array<string,string> 存在 metas 里的对应关系（损坏或旧格式一律当作没有） */
+    public static function legacyMap(mixed $raw): array
+    {
+        $map = is_string($raw) && $raw !== '' ? json_decode($raw, true) : (is_array($raw) ? $raw : null);
+        $out = [];
+        foreach (is_array($map) ? $map : [] as $name => $code) {
+            if (is_string($name) && $name !== '' && is_string($code) && preg_match(ProductSpecDefs::CODE_PATTERN, $code) === 1) {
+                $out[$name] = $code;
+            }
+        }
+        ksort($out, SORT_STRING);
+        return $out;
+    }
+
+    /**
+     * 校验提交的对应关系：旧规格名不为空且不超长，参数代码必须是已有定义；参数代码为空 = 取消对应。
+     *
+     * @param array<mixed> $map
+     * @return array<string,string>
+     */
+    public static function normalizeMap(array $map): array
+    {
+        $defs = ProductSpecDefs::byCode();
+        $out = [];
+        foreach ($map as $name => $code) {
+            $name = trim((string) $name);
+            $code = is_string($code) ? trim($code) : '';
+            if ($code === '') continue;
+            if ($name === '' || mb_strlen($name) > self::MAX_LEGACY_NAME) throw new ProductSpecError('spec_legacy_name_invalid', $code);
+            if (!isset($defs[$code])) throw new ProductSpecError('spec_unknown_definition', $code);
+            $out[$name] = $code;
+        }
+        if (count($out) > ProductSpecDefs::MAX_DEFINITIONS) throw new ProductSpecError('spec_legacy_name_invalid');
+        ksort($out, SORT_STRING);
+        return $out;
+    }
+
+    /** @param array<string,string> $map */
+    public static function saveLegacyMap(int $productId, array $map): void
+    {
+        if ($map === []) {
+            metaModel()->del('product', $productId, self::LEGACY_MAP_META);
+            return;
+        }
+        metaModel()->set('product', $productId, self::LEGACY_MAP_META, json_encode($map, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * 快照里的条目列表收成固定形状并排序（指纹、比较都用它）。
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function canonicalList(mixed $entries): array
+    {
+        return is_array($entries) ? self::sort(array_map(self::clean(...), $entries)) : [];
+    }
 
     /** 规范键：同一产品的各语言版本共用 */
     public static function productKey(array $product): int
@@ -597,7 +697,7 @@ final class ProductSpecValues
                 'sort_order' => $item['sort'], 'updated_at' => $now,
             ]);
         }
-        do_action('data_changed', 'product_spec_values', $productKey);
+        if (function_exists('do_action')) do_action('data_changed', 'product_spec_values', $productKey);
         return true;
     }
 

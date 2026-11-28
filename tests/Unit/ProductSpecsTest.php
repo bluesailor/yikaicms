@@ -20,6 +20,41 @@ final class ProductSpecsTest extends TestCase
     {
         require_once ROOT_PATH . '/includes/hooks.php';
         require_once ROOT_PATH . '/includes/ProductSpecs.php';
+        require_once ROOT_PATH . '/includes/ProductEditDraft.php';
+    }
+
+    public function testDraftFingerprintIsUnchangedForProductsWithoutStructuredValues(): void
+    {
+        $legacy = ['fields' => ['title' => 'Pump', 'price' => 12.5, 'status' => 1], 'route' => '/pump/', 'time' => '', 'ext' => ['b' => '2', 'a' => '1']];
+        $fields = array_map('strval', $legacy['fields']);
+        ksort($fields);
+        $ext = $legacy['ext'];
+        ksort($ext);
+        $v232 = hash('sha256', json_encode([$fields, $legacy['route'], $legacy['time'], $ext], JSON_THROW_ON_ERROR));
+        self::assertSame($v232, \ProductEditDraft::fingerprint($legacy), 'snapshot saved before 2.3.3');
+        self::assertSame($v232, \ProductEditDraft::fingerprint($legacy + ['specv' => [], 'smap' => []]), '2.3.3 snapshot without structured data');
+
+        $a = $legacy + ['specv' => [ProductSpecValues::entry('material', '', 'ss304'), ['def' => 'length', 'min' => '25.000', 'max' => 25.0]], 'smap' => []];
+        $b = $legacy + ['specv' => [ProductSpecValues::entry('length', '', '', '', '25', '25'), ProductSpecValues::entry('material', '', 'ss304')], 'smap' => []];
+        self::assertNotSame($v232, \ProductEditDraft::fingerprint($a));
+        self::assertSame(\ProductEditDraft::fingerprint($a), \ProductEditDraft::fingerprint($b), 'entry order and number spelling do not matter');
+        self::assertNotSame(\ProductEditDraft::fingerprint($b), \ProductEditDraft::fingerprint(array_replace($b, ['smap' => ['Power' => 'length']])), 'the legacy map counts');
+
+        self::assertSame(['product_meta' => $legacy['ext']], \ProductEditDraft::previewContext($legacy), 'pre-2.3.3 version: preview reads published values');
+        $context = \ProductEditDraft::previewContext(array_replace($b, ['smap' => ['Power' => 'length']]));
+        self::assertSame(ProductSpecValues::canonicalList($b['specv']), $context['product_specv']);
+        self::assertSame('{"Power":"length"}', $context['product_meta'][ProductSpecValues::LEGACY_MAP_META]);
+        self::assertSame('', \ProductEditDraft::previewContext($b)['product_meta'][ProductSpecValues::LEGACY_MAP_META], 'empty map hides the published one');
+    }
+
+    public function testLegacyMapValidation(): void
+    {
+        ProductSpecDefs::create($this->material());
+        self::assertSame(['Material' => 'material', '材质' => 'material'], ProductSpecValues::normalizeMap([' 材质 ' => 'material', 'Material' => 'material', 'Colour' => '']));
+        $this->expectSpecError('spec_unknown_definition', static fn () => ProductSpecValues::normalizeMap(['Colour' => 'colour']));
+        $this->expectSpecError('spec_legacy_name_invalid', static fn () => ProductSpecValues::normalizeMap([str_repeat('x', 201) => 'material']));
+        self::assertSame(['a' => 'material'], ProductSpecValues::legacyMap('{"a":"material","b":"Bad Code","c":5}'), 'stored map: invalid entries ignored');
+        self::assertSame([], ProductSpecValues::legacyMap('{broken'));
     }
 
     protected function setUp(): void
