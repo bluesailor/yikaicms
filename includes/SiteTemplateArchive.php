@@ -5,12 +5,14 @@ require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/ThemeValidator.php';
 require_once __DIR__ . '/SiteTemplateData.php';
 require_once __DIR__ . '/SiteTemplatePluginData.php';
+require_once __DIR__ . '/SiteTemplateProductSpecs.php';
 require_once __DIR__ . '/UploadReferences.php';
 
 /** Bounded, data-first ZIP format. Never extracts arbitrary paths or executes theme files. */
 final class SiteTemplateArchive
 {
-    public const SUPPORTED_VERSIONS = [1, 2];
+    /** 1 = 无插件数据，2 = 含插件数据，3 = 含 core_data.product_specs（2.3.3，插件数据可有可无） */
+    public const SUPPORTED_VERSIONS = [1, 2, 3];
     public const MAX_ZIP = 33554432;
     public const MAX_TOTAL = 50331648;
     public const MAX_FILE = 12582912;
@@ -183,8 +185,10 @@ final class SiteTemplateArchive
         $present = array_fill_keys($names, true);
         foreach (ThemeValidator::REQUIRED_FILES as $required) if (!isset($present['theme/' . $required])) throw new RuntimeException('st_theme');
         SiteTemplateData::validate($manifest['data'] ?? []);
-        // v2 prevents older importers from silently dropping the public plugin contract.
-        if (($manifest['version'] === 2) !== !empty($manifest['plugin_data'])) throw new RuntimeException('st_invalid');
+        // v2 prevents older importers from silently dropping the public plugin contract; v3 does the same for structured
+        // product specs (2.3.3), so plugin data is optional there.
+        if ($manifest['version'] !== SiteTemplateProductSpecs::MANIFEST_VERSION && ($manifest['version'] === 2) !== !empty($manifest['plugin_data'])) throw new RuntimeException('st_invalid');
+        SiteTemplateProductSpecs::validate($manifest);
         SiteTemplatePluginData::validateArchive($manifest, $names, $small);
         $pluginData = SiteTemplatePluginData::decode($manifest['plugin_data'] ?? [], $manifest['plugins'], $small, $manifest['files']);
         self::validateMediaReferences($manifest, $pluginData, $themeReferences);

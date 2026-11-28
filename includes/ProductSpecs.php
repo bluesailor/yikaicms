@@ -744,6 +744,22 @@ final class ProductSpecValues
             $num($item['min'] ?? null), $num($item['max'] ?? null), (int) ($item['sort'] ?? 0));
     }
 
+    /**
+     * 按给定定义（不查库）校验一个条目：整站模板导入时定义还在包里、没写进库。
+     *
+     * @param array<string,mixed> $def ProductSpecDefs::normalize() 的结果（options 可以是 JSON 字符串）
+     * @return array<string,mixed> 规范化后的条目
+     */
+    public static function checkAgainst(array $def, mixed $item): array
+    {
+        if (is_string($def['options'] ?? null)) $def['options'] = json_decode($def['options'], true) ?: [];
+        $def['options'] = is_array($def['options'] ?? null) ? $def['options'] : [];
+        $entry = self::clean($item);
+        if ($entry['def'] !== (string) $def['code']) throw new ProductSpecError('spec_unknown_definition', $entry['def']);
+        self::checkEntry($def, $entry, $entry['lang']);
+        return $entry;
+    }
+
     private static function checkEntry(array $def, array $item, string $lang): void
     {
         $code = (string) $def['code'];

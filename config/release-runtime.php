@@ -101,6 +101,7 @@ return [
         'includes/SiteTemplateData.php',
         'config/site-template-schema.php',
         'includes/SiteTemplatePluginData.php',
+        'includes/SiteTemplateProductSpecs.php',   // SiteTemplateArchive 无条件 require：整站包 core_data.product_specs（2.3.3）
         'includes/SiteTemplateArchive.php',
         'includes/SiteTemplateService.php',
         'includes/DefaultLangShadow.php',  // SiteTemplateService 与迁移 20260810 共用的默认语言归位规则

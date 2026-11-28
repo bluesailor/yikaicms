@@ -185,9 +185,13 @@ final class SiteTemplateService
         }
         $pluginPackage = SiteTemplatePluginData::package($pluginData);
         $files += $pluginPackage['files'];
-        $manifest = ['format' => 'yikaicms-site-template', 'version' => $pluginData === [] ? 1 : 2, 'cms' => CMS_VERSION,
+        // 结构化产品参数（2.3.3）：有定义才写 core_data 并记为版本 3；没有定义的站导出的包与之前完全相同
+        $productSpecs = SiteTemplateProductSpecs::export($data);
+        $manifest = ['format' => 'yikaicms-site-template',
+            'version' => $productSpecs !== null ? SiteTemplateProductSpecs::MANIFEST_VERSION : ($pluginData === [] ? 1 : 2), 'cms' => CMS_VERSION,
             'plugins' => $plugins, 'plugin_data' => $pluginPackage['manifest'],
             'schema' => SiteTemplateData::schema(), 'theme' => $theme, 'created_at' => gmdate('c'), 'data' => $data];
+        if ($productSpecs !== null) $manifest['core_data'] = [SiteTemplateProductSpecs::KEY => $productSpecs];
         SiteTemplateArchive::write($destination, $manifest, $files);
         SiteTemplateArchive::read($destination);
         return $this->summary($manifest, $files);
@@ -459,6 +463,7 @@ final class SiteTemplateService
                 $this->assertContained($archive);
                 if (!is_file($archive) || !hash_equals((string) $plan['hash'], (string) hash_file('sha256', $archive))) throw new RuntimeException('st_stale');
                 $package = SiteTemplateArchive::read($archive);
+                $productSpecs = SiteTemplateProductSpecs::validate($package['manifest']);
                 $missingPlugins = $this->missingPlugins($package['manifest']['plugins']);
                 // 主题离不开的插件还缺着：即使管理员选择「跳过缺失插件数据」也启用不了主题，先明确拦下
                 $themeMeta = json_decode((string) ($package['files']['theme/theme.json'] ?? ''), true);
@@ -524,7 +529,9 @@ final class SiteTemplateService
                 $migrationsBefore = Migrator::appliedIds();
                 $journal = ['status' => 'preparing', 'created_at' => time(), 'before' => SiteTemplateData::fingerprint(),
                     'snapshot' => SiteTemplateData::snapshot(), 'plugin_snapshot' => $pluginBefore,
-                    'plugin_requirements' => $matchedRequirements, 'alias' => $alias];
+                    'plugin_requirements' => $matchedRequirements, 'alias' => $alias,
+                    // 参数表不在 SiteTemplateData 里：整表记入日志，撤销导入时一起放回
+                    'product_specs_before' => SiteTemplateProductSpecs::backup()];
                 $this->writeRecord('current', $journal);
                 $filesStarted = true;
                 $this->installFiles($package['files'], $alias, $map, !empty($plan['origin']['official']) ? $oldTheme : '');
@@ -538,6 +545,8 @@ final class SiteTemplateService
                     }
                 }
                 SiteTemplateData::replace($data);
+                // 参数挂在被替换的产品目录上：清空后写入包里的参数（没有就只清空），与目录同一事务
+                SiteTemplateProductSpecs::replace($productSpecs);
                 if (!empty($plan['replace_existing'])) {
                     foreach (self::REPLACE_CLEARS as $table) db()->execute('DELETE FROM ' . DB_PREFIX . $table);
                 }
@@ -581,6 +590,7 @@ final class SiteTemplateService
                 // A local backup must reproduce the original state, including pre-existing dangling seed references.
                 // Uploaded packages still undergo full reference validation in Archive::read and replace().
                 SiteTemplateData::replace($journal['snapshot'], false);
+                if (is_array($journal['product_specs_before'] ?? null)) SiteTemplateProductSpecs::restoreBackup($journal['product_specs_before']);
                 $this->restoreLanguageRows($journal);
                 // 覆盖现有站时被清空的草稿 / 历史版本等（见 REPLACE_CLEARS），原样放回
                 foreach ((is_array($journal['cleared'] ?? null) ? $journal['cleared'] : []) as $table => $rows) {

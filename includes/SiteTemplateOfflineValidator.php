@@ -89,7 +89,12 @@ final class SiteTemplateOfflineValidator
                 || !is_array($manifest['data']['tables'] ?? null) || !is_array($manifest['data']['settings'] ?? null)) {
                 throw new RuntimeException('Invalid site manifest');
             }
-            if (($manifest['version'] === 2) !== !empty($manifest['plugin_data'])) throw new RuntimeException('Invalid plugin-data format contract');
+            if ($manifest['version'] !== SiteTemplateProductSpecs::MANIFEST_VERSION && ($manifest['version'] === 2) !== !empty($manifest['plugin_data'])) throw new RuntimeException('Invalid plugin-data format contract');
+            try {
+                SiteTemplateProductSpecs::validate($manifest);   // core_data.product_specs (2.3.3): contract, version, checksum, references
+            } catch (RuntimeException $error) {
+                throw new RuntimeException('Invalid structured product specifications (' . $error->getMessage() . ')');
+            }
             if (!is_array($manifest['plugins'] ?? null) || count($manifest['plugins']) > 100) throw new RuntimeException('Invalid plugin list');
             self::validatePlugins($manifest['plugins']);
             self::validateData($manifest['schema'], $manifest['data']);
