@@ -19,6 +19,15 @@ final class ProductSpecError extends InvalidArgumentException
     {
         parent::__construct($key);
     }
+
+    /** 给编辑者看的提示：「参数名：原因」，参数名按 $lang 取（没有定义时用代码） */
+    public function display(string $lang): string
+    {
+        $message = __($this->getMessage());
+        if ($this->specCode === '') return $message;
+        $def = ProductSpecValues::ready() ? ProductSpecDefs::findByCode($this->specCode) : null;
+        return ($def ? ProductSpecDefs::label($def, $lang) : $this->specCode) . __('pspec_colon') . $message;
+    }
 }
 
 final class ProductSpecDefs
@@ -188,6 +197,16 @@ final class ProductSpecDefs
         self::changed();
     }
 
+    /** 停用 / 启用：只改 status，值一条不动 */
+    public static function setStatus(int $id, bool $enabled): void
+    {
+        if (!self::find($id)) {
+            throw new ProductSpecError('spec_def_missing');
+        }
+        db()->update('product_spec_defs', ['status' => $enabled ? 1 : 0, 'updated_at' => time()], 'id = ?', [$id]);
+        self::changed();
+    }
+
     /** 只有没有任何值时才能删；有值时请停用（status = 0），值保留 */
     public static function delete(int $id): void
     {
@@ -206,6 +225,16 @@ final class ProductSpecDefs
     public static function usage(int $id): int
     {
         return (int) db()->fetchColumn('SELECT COUNT(DISTINCT product_key) FROM ' . DB_PREFIX . 'product_spec_values WHERE def_id = ?', [$id]);
+    }
+
+    /** @return array<int,int> 定义 id => 用到它的产品数（一次查询，定义列表用） */
+    public static function usageCounts(): array
+    {
+        $out = [];
+        foreach (db()->fetchAll('SELECT def_id, COUNT(DISTINCT product_key) AS n FROM ' . DB_PREFIX . 'product_spec_values GROUP BY def_id') as $row) {
+            $out[(int) $row['def_id']] = (int) $row['n'];
+        }
+        return $out;
     }
 
     /** @return array<string,int> 选项代码 => 产品数 */
@@ -373,7 +402,8 @@ final class ProductSpecValues
 
     /**
      * 编辑表单提交的参数控件：spec[代码]、__present_spec[代码]（表单里出现过的参数），
-     * spec_map[旧规格名] = 参数代码 与 __present_spec_map（整份对应关系随表单提交时才替换）。
+     * spec_map = {"旧规格名": "参数代码"} 的 JSON（也接受 spec_map[旧规格名] 数组；旧规格名里可能有方括号，编辑页用 JSON）
+     * 与 __present_spec_map（整份对应关系随表单提交时才替换）。
      *
      * @return array{values:array<array-key,mixed>,present:array<array-key,mixed>,map:?array<array-key,mixed>}
      */
@@ -382,6 +412,10 @@ final class ProductSpecValues
         $values = $_POST['spec'] ?? [];
         $present = $_POST['__present_spec'] ?? [];
         $map = $_POST['spec_map'] ?? [];
+        if (is_string($map)) {
+            $map = $map === '' ? [] : json_decode($map, true);
+            if (!is_array($map)) throw new ProductSpecError('spec_legacy_name_invalid');
+        }
         return [
             'values' => is_array($values) ? $values : [],
             'present' => is_array($present) ? $present : [],

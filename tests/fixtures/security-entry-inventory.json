@@ -552,6 +552,13 @@
         "admin/product_setting.php": {
             "action_candidates": []
         },
+        "admin/product_specs.php": {
+            "action_candidates": [
+                "delete",
+                "save",
+                "set_status"
+            ]
+        },
         "admin/product_tag.php": {
             "action_candidates": [
                 "add_group",

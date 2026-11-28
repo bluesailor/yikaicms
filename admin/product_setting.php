@@ -214,6 +214,19 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
 
             <hr>
 
+            <?php /* 结构化产品参数（2.3.3）：定义在单独的页面管理，与这里同一条权限规则 */ ?>
+            <div class="flex items-start justify-between gap-4" data-testid="product-specs-link">
+                <div>
+                    <span class="font-medium text-gray-800"><?php echo e(__('pspec_title')); ?></span>
+                    <p class="text-sm text-gray-500 mt-1"><?php echo e(__('pspec_settings_tip')); ?></p>
+                </div>
+                <a href="/admin/product_specs.php?lang=<?php echo e(rawurlencode($_viewLang)); ?>" class="shrink-0 border rounded px-4 py-2 text-sm text-primary hover:bg-gray-50 inline-flex items-center gap-1">
+                    <i class="ti ti-adjustments-horizontal" aria-hidden="true"></i><?php echo e(__('pspec_manage')); ?>
+                </a>
+            </div>
+
+            <hr>
+
             <?php /* 预置规格参数 */ ?>
             <div>
                 <label class="font-medium text-gray-800"><?php echo __('admin_spec_presets'); ?></label>

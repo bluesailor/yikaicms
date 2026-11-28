@@ -3,7 +3,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/module_nav.php';
 
 $productNavItems = [];
-$productNavCurrent = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+// A sub-page of a tab (product_specs.php under Settings) names the tab it belongs to.
+$productNavCurrent = $productNavActiveRoute ?? basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
 foreach ([
     'product' => ['product_tab_list', 'package'],
     'product_category' => ['product_tab_category', 'category'],

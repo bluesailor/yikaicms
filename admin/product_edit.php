@@ -81,8 +81,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $id = ProductEditDraft::save($id, $data, (array) ($_POST['ext_fields'] ?? []), $saveMode, postInt('restore_revision'));
     } catch (ProductSpecError $e) {
-        // Structured parameter value rejected (2.3.3); the parameter code tells the editor which control to fix.
-        error(__('admin_bad_params') . ($e->specCode !== '' ? ' (' . $e->specCode . ')' : ''));
+        // Structured parameter value rejected (2.3.3): "<parameter>: <reason>" in the admin language.
+        error($e->display(getLang()));
     } catch (InvalidArgumentException $e) {
         $key = $e->getMessage();
         error(__($key), in_array($key, ['prod_edit_draft_conflict', 'prod_edit_draft_stale'], true) ? 409 : 1);
@@ -139,6 +139,33 @@ $hotTags = array_slice($hotTags, 0, 15);
 $recentTags = $allTags;
 usort($recentTags, fn($a, $b) => $b['latest'] - $a['latest']);
 $recentTags = array_slice($recentTags, 0, 10);
+
+// 结构化参数面板（2.3.3）：显示工作草稿里的值；草稿早于 2.3.3（没有 specv）或没有草稿时显示已发布的值。
+// 选项 / 数值 / 范围 / 是否 由同一产品的各语言版本共用，文本只属于当前语言。
+$specPanel = null;
+if (ProductSpecValues::ready()) {
+    $__specSource = $activeDraft && array_key_exists('specv', $activeDraft) ? $activeDraft : ($liveForm ?? ['specv' => [], 'smap' => []]);
+    $__specValues = [];
+    foreach (ProductSpecValues::canonicalList($__specSource['specv'] ?? []) as $__entry) {
+        $__specValues[$__entry['def']][] = $__entry;
+    }
+    $__specSiblings = 0;
+    if ($productLive) {
+        $__specKey = ProductSpecValues::productKey($productLive);
+        $__specSiblings = (int) db()->fetchColumn('SELECT COUNT(*) FROM ' . DB_PREFIX
+            . 'products WHERE (translation_group_id = ? OR id = ?) AND id <> ? AND deleted_at IS NULL', [$__specKey, $__specKey, $id]);
+    }
+    $specPanel = [
+        'defs' => array_values(array_filter(ProductSpecDefs::all(), static fn (array $def): bool
+            => (int) $def['status'] === 1 || isset($__specValues[$def['code']]))),
+        'values' => $__specValues,
+        'map' => ProductSpecValues::legacyMap($__specSource['smap'] ?? []),
+        'siblings' => $__specSiblings,
+        'legacy_draft' => $activeDraft && !array_key_exists('specv', $activeDraft),
+        'lang' => $_editLang,
+        'ui' => getLang(),
+    ];
+}
 
 $pageTitle = $product ? __('prod_edit') : __('prod_add');
 $currentMenu = 'product';
@@ -203,6 +230,8 @@ require_once ROOT_PATH . '/admin/includes/header.php';
                         <div id="editor-container" class="border rounded-b-lg" style="min-height: 400px;"></div>
                         <input type="hidden" name="content" id="contentInput">
                     </div>
+
+                    <?php require_once ROOT_PATH . '/admin/includes/product_spec_panel.php'; renderProductSpecPanel($specPanel); ?>
 
                     <?php
                     // 新建产品：用预置参数预填（键→默认值）；编辑：保留已存数据
@@ -796,6 +825,7 @@ function renderSpecs() {
         var label = document.createElement('span');
         label.className = 'w-32 text-sm text-gray-600 px-1 truncate';
         label.title = label.textContent = specPresets[key].label;
+        div.dataset.legacyName = key;
         div.appendChild(label);
         appendSpecValue(div, key, specPresets[key].label);
         list.appendChild(div);
@@ -811,6 +841,9 @@ function renderSpecs() {
         input.dataset.old = key;
         input.setAttribute('aria-label', <?php echo json_encode(__('admin_spec_key'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>);
         input.addEventListener('change', function () { updateSpecKey(input); });
+        // Name as stored (shape B "name", shape C "key"), for the parameter mapping in the panel above
+        var stored = Array.isArray(specsData) && specsData[key] && typeof specsData[key] === 'object' ? String(specsData[key].name || specsData[key].key || '') : key;
+        if (stored !== '') div.dataset.legacyName = stored;
         div.appendChild(input);
         appendSpecValue(div, key, label, true);
         list.appendChild(div);
@@ -937,6 +970,12 @@ function formatSpecValue(value) {
     return String(value);
 }
 
+// The parameter panel (2.3.3) lists the same legacy rows for mapping; refresh it whenever this editor re-renders.
+var renderLegacySpecRows = renderSpecs;
+renderSpecs = function () {
+    renderLegacySpecRows();
+    if (window.renderSpecLegacyMap) window.renderSpecLegacyMap();
+};
 renderSpecs();
 </script>
 

@@ -57,6 +57,51 @@ final class ProductSpecsTest extends TestCase
         self::assertSame([], ProductSpecValues::legacyMap('{broken'));
     }
 
+    public function testPostedMapAcceptsJsonForNamesWithBrackets(): void
+    {
+        $saved = $_POST;
+        try {
+            $_POST = ['__present_spec' => ['material' => '1'], 'spec' => ['material' => ['ss304']], '__present_spec_map' => '1',
+                'spec_map' => '{"Size [mm]":"length","材质":"material"}'];
+            $input = ProductSpecValues::postedInput();
+            self::assertSame(['Size [mm]' => 'length', '材质' => 'material'], $input['map']);
+            self::assertSame(['material' => ['ss304']], $input['values']);
+            $_POST = ['spec_map' => '{"a":"length"}'];
+            self::assertNull(ProductSpecValues::postedInput()['map'], 'map is replaced only when the panel says it was rendered');
+            $_POST = ['__present_spec_map' => '1', 'spec_map' => ''];
+            self::assertSame([], ProductSpecValues::postedInput()['map'], 'empty map = unmap everything');
+            $_POST = ['__present_spec_map' => '1', 'spec_map' => '{broken'];
+            $this->expectSpecError('spec_legacy_name_invalid', static fn () => ProductSpecValues::postedInput());
+        } finally {
+            $_POST = $saved;
+        }
+    }
+
+    public function testListUsageAndStatusToggleKeepValues(): void
+    {
+        $this->defineAll();
+        $material = ProductSpecDefs::findByCode('material');
+        $length = ProductSpecDefs::findByCode('length');
+        ProductSpecValues::replace(10, 'zh-CN', [ProductSpecValues::entry('material', '', 'ss304'), ProductSpecValues::entry('length', '', '', '', '5', '5')]);
+        ProductSpecValues::replace(20, 'zh-CN', [ProductSpecValues::entry('material', '', 'steel')]);
+        self::assertSame([$material['id'] => 2, $length['id'] => 1], ProductSpecDefs::usageCounts());
+        $before = db()->fetchAll('SELECT * FROM product_spec_values ORDER BY id');
+        ProductSpecDefs::setStatus($material['id'], false);
+        self::assertSame(0, ProductSpecDefs::find($material['id'])['status']);
+        self::assertSame($before, db()->fetchAll('SELECT * FROM product_spec_values ORDER BY id'), 'disabling keeps every value');
+        ProductSpecDefs::setStatus($material['id'], true);
+        self::assertSame(1, ProductSpecDefs::find($material['id'])['status']);
+        $this->expectSpecError('spec_def_missing', static fn () => ProductSpecDefs::setStatus(999, true));
+    }
+
+    public function testErrorDisplayNamesTheParameter(): void
+    {
+        ProductSpecDefs::create($this->material());
+        self::assertSame('Material' . 'pspec_colon' . 'spec_option_unknown', (new ProductSpecError('spec_option_unknown', 'material'))->display('en'));
+        self::assertSame('gone' . 'pspec_colon' . 'spec_unknown_definition', (new ProductSpecError('spec_unknown_definition', 'gone'))->display('en'));
+        self::assertSame('spec_def_limit', (new ProductSpecError('spec_def_limit'))->display('en'));
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
