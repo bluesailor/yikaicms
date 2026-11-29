@@ -162,6 +162,9 @@ try {
         && hash_equals($block['schema']['sha256'], SiteTemplateProductSpecs::checksum($block['payload'])), 'versioned contract with canonical payload checksum');
     check(count($block['payload']['definitions']) === 6 && count($block['payload']['values']) === 11
         && !in_array(31, array_column($block['payload']['values'], 'product_key'), true), 'all definitions exported; values only for exported products (draft 31 left out)');
+    check(array_filter($block['payload']['definitions'], static fn (array $d): bool => array_intersect(['id', 'created_at', 'updated_at'], array_keys($d)) !== []) === []
+        && array_column($block['payload']['definitions'], 'code') === ['material', 'length', 'temp_range', 'sealed', 'note', 'legacy_grade'],
+        'definitions carry no id or timestamps; they are identified by code, in definition order');
     check(!isset($manifest['data']['tables']['product_spec_defs']) && array_keys($manifest['data']['tables']) === SiteTemplateData::TABLES, 'spec tables stay outside the portable table contract');
     $exportedMaps = array_column(array_filter($manifest['data']['tables']['metas'], static fn (array $m): bool => $m['meta_key'] === 'spec_legacy_map'), 'meta_value', 'owner_id');
     check($exportedMaps == $sourceMaps, 'legacy-row maps travel in metas');

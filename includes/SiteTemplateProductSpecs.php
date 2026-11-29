@@ -5,7 +5,11 @@
  * - 两张参数表不是可移植表（SiteTemplateData::TABLES 与 site-template-schema 不变），所以已有的整站模板照常导入。
  * - 站里有参数定义时才导出这个区块，manifest 版本记为 3；没有定义的站导出的包与 2.3.2 完全相同（版本 1 / 2）。
  * - 区块是带版本的契约 {contract, schema:{version, sha256}, payload}；sha256 是 payload 规范 JSON 的摘要。
- *   未知的区块、更高的契约版本拒绝（st_schema），摘要不符、引用不存在、值不合法拒绝（st_invalid）——都在任何写入之前。
+ *   未知的区块、更高的契约版本拒绝（st_schema：后台显示「与本站版本或数据结构不一致……请更新本站」，即「由更新的 CMS 制作」）；
+ *   摘要不符、引用不存在、值不合法拒绝（st_invalid：「模板包无法读取或内容不完整」）——都在任何写入之前。
+ *   设计稿 §4.2 写的是 st_invalid 加「更新的 CMS 制作」提示；那条提示正是 st_schema 现有的文案，所以按提示的意图用 st_schema。
+ * - 定义不带 id（也不带 created_at / updated_at）：按 code 识别，值用 def = code 引用，导入时由目标站分配新 id。
+ *   设计稿 §4.1「all columns except id … plus "id"」前后矛盾，契约以这里为准。
  * - 值只导出包内产品（已发布、未删除）的值；product_key 是包内产品的规范键（导入保留产品 id）。
  *   旧规格行的对应关系（metas spec_legacy_map）随 metas 表走。
  * - 导入在整站导入的同一事务里先清空两张表再写入包里的参数：被替换的产品目录上的参数一并清掉，失败时与目录一起回滚。
