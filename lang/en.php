@@ -10274,4 +10274,7 @@ e.g. steel|Stainless steel',
     'spec_def_disabled' => 'This parameter is disabled, so its value cannot change. Enable it first.',
     'spec_value_duplicate' => 'This parameter has more than one value.',
     'spec_legacy_name_invalid' => 'Invalid specification name.',
+    'blox_product_specs_markup' => 'Specification markup',
+    'blox_product_specs_markup_table' => 'Table',
+    'blox_product_specs_markup_dl' => 'Definition list (dl)',
     ];

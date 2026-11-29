@@ -10344,4 +10344,7 @@ voltage|电压|220V',
     'spec_def_disabled' => '参数已停用，值不能修改；请先启用。',
     'spec_value_duplicate' => '同一参数填了多个值。',
     'spec_legacy_name_invalid' => '旧规格参数的名称无效。',
+    'blox_product_specs_markup' => '规格显示方式',
+    'blox_product_specs_markup_table' => '表格',
+    'blox_product_specs_markup_dl' => '定义列表（dl）',
     ];

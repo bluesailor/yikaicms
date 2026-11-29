@@ -12,6 +12,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/DetailController.php';
+require_once dirname(__DIR__, 2) . '/includes/ProductSpecs.php';
 
 final class ProductDetailController extends DetailController
 {
@@ -50,6 +51,7 @@ final class ProductDetailController extends DetailController
         $relatedProducts = $categoryId > 0 ? productModel()->getRelated($categoryId, $id) : [];
         $prevProduct     = productModel()->getPrev($categoryId, $id);
         $nextProduct     = productModel()->getNext($categoryId, $id);
+        $specRows        = ProductSpecValues::displayRows($product, (string) ($product['lang'] ?? ''));
 
         return [
             'product'         => $product,
@@ -58,7 +60,9 @@ final class ProductDetailController extends DetailController
             'prevProduct'     => $prevProduct,
             'nextProduct'     => $nextProduct,
             'productImages'   => $this->parseImages($product),
-            'specs'           => $this->parseSpecs((string) ($product['specs'] ?? '')),
+            // 2.3.3：结构化参数行在前（spec_rows），旧规格行在后（specs）。对应到参数的旧规格行只在那个参数真的显示时才隐藏
+            'specs'           => $this->legacySpecs((string) ($product['specs'] ?? ''), $specRows, ProductSpecValues::legacyMapFor($product)),
+            'spec_rows'       => $specRows,
         ];
     }
 
@@ -85,12 +89,32 @@ final class ProductDetailController extends DetailController
     }
 
     /**
-     * 规格参数 → [{name, value}] 统一结构（模板据此渲染规格表）。
-     * 支持三种存储格式：
-     *   1. [{name,value}] 列表：直接用
-     *   2. {key: value} 平面对象（产品编辑器格式）：键映射为预置显示名（缺省用键名），空值跳过
-     *   3. 纯文本每行 key:value：按行解析
+     * 旧规格行（products.specs）→ [{name, value}]，去掉已由结构化参数代替的行。
+     *
+     * @param list<array{code:string,label:string,value:string,unit:string,group:string}> $specRows
+     * @param array<string,string> $legacyMap 旧规格名 => 参数代码
      * @return array<int,array{name:string,value:string}>
+     */
+    private function legacySpecs(string $raw, array $specRows, array $legacyMap): array
+    {
+        $shown = array_fill_keys(array_column($specRows, 'code'), true);
+        $out = [];
+        foreach ($this->parseSpecs($raw) as $row) {
+            $code = $legacyMap[$row['stored']] ?? null;
+            if ($code !== null && isset($shown[$code])) continue;   // 被显示中的参数代替；参数没值、停用或删了就照旧显示
+            $out[] = ['name' => $row['name'], 'value' => $row['value']];
+        }
+        return $out;
+    }
+
+    /**
+     * 规格参数 → [{name, value, stored}] 统一结构（stored = 存储里的名字，旧规格行与参数的对应关系按它记）。
+     * 支持四种存储格式：
+     *   1. [{name,value}] 列表：直接用
+     *   2. [{key,value}] 列表（旧 CSV 导入）：key 作名称（2.3.3 修正：以前名称是空的）
+     *   3. {key: value} 平面对象（产品编辑器格式）：键映射为预置显示名（缺省用键名），空值跳过
+     *   4. 纯文本每行 key:value：按行解析
+     * @return array<int,array{name:string,value:string,stored:string}>
      */
     private function parseSpecs(string $raw): array
     {
@@ -100,7 +124,14 @@ final class ProductDetailController extends DetailController
         $specsData = json_decode($raw, true);
         if (is_array($specsData)) {
             if (isset($specsData[0]) && is_array($specsData[0])) {
-                return $specsData;   // 已是 [{name,value}]
+                $out = [];
+                foreach ($specsData as $item) {
+                    if (!is_array($item)) continue;
+                    $name = isset($item['name']) ? (string) $item['name'] : (string) ($item['key'] ?? '');
+                    $value = $item['value'] ?? '';
+                    $out[] = ['name' => $name, 'value' => is_scalar($value) ? (string) $value : '', 'stored' => $name];
+                }
+                return $out;
             }
             $labels = self::presetSpecLabels();
             $out = [];
@@ -109,16 +140,17 @@ final class ProductDetailController extends DetailController
                 if ($v === '') {
                     continue;   // 未填写的预置参数不上前台
                 }
-                $out[] = ['name' => $labels[(string) $k] ?? (string) $k, 'value' => $v];
+                $out[] = ['name' => $labels[(string) $k] ?? (string) $k, 'value' => $v, 'stored' => (string) $k];
             }
             return $out;
         }
         $specs = [];
-        foreach (explode("\n", $raw) as $line) {
+        foreach (explode("
+", $raw) as $line) {
             $line = trim($line);
             if (strpos($line, ':') !== false) {
                 [$key, $value] = explode(':', $line, 2);
-                $specs[] = ['name' => trim($key), 'value' => trim($value)];
+                $specs[] = ['name' => trim($key), 'value' => trim($value), 'stored' => trim($key)];
             }
         }
         return $specs;

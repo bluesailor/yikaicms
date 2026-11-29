@@ -74,6 +74,17 @@ final class ProductTemplateDocument
             $specs[] = ['name' => $name, 'value' => $value];
         }
 
+        // 2.3.3 结构化参数（已格式化，见 ProductSpecValues::displayRows）：产品参数元素先列它们，再列旧规格行
+        $specRows = [];
+        foreach (is_array($input['spec_rows'] ?? null) ? $input['spec_rows'] : [] as $row) {
+            if (!is_array($row)) continue;
+            $label = trim((string) ($row['label'] ?? ''));
+            $value = trim((string) ($row['value'] ?? ''));
+            if ($label === '' || $value === '') continue;
+            $specRows[] = ['code' => (string) ($row['code'] ?? ''), 'label' => $label, 'value' => $value,
+                'unit' => (string) ($row['unit'] ?? ''), 'group' => (string) ($row['group'] ?? '')];
+        }
+
         $related = [];
         foreach (is_array($input['relatedProducts'] ?? null) ? $input['relatedProducts'] : [] as $row) {
             if (is_array($row) && trim((string) ($row['title'] ?? '')) !== '') {
@@ -102,6 +113,7 @@ final class ProductTemplateDocument
             'category_id' => (int) ($product['category_id'] ?? 0),
             'images' => $images,
             'specs' => $specs,
+            'spec_rows' => $specRows,
             'category' => is_array($input['productCategory'] ?? null) ? $input['productCategory'] : null,
             'prev' => is_array($input['prevProduct'] ?? null) ? $input['prevProduct'] : null,
             'next' => is_array($input['nextProduct'] ?? null) ? $input['nextProduct'] : null,

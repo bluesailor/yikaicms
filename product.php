@@ -314,6 +314,8 @@ if (trim($productTemplateHtml) !== '') {
 
             <?php /* Tab 切换区 */ ?>
             <?php
+            // 2.3.3：结构化参数行排在旧规格行前面，同一张表；没有结构化参数的产品输出与以前逐字节相同
+            $specs = array_merge(array_map(static fn (array $row): array => ['name' => $row['label'], 'value' => $row['value']], $spec_rows ?? []), $specs);
             $hasSpecs = !empty($specs);
             $hasContent = !empty($product['content']);
             $tabCount = ($hasSpecs ? 1 : 0) + ($hasContent ? 1 : 0);

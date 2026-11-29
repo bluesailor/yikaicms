@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'Ce paramètre est désactivé, sa valeur ne peut pas changer. Activez-le d’abord.',
     'spec_value_duplicate' => 'Ce paramètre a plusieurs valeurs.',
     'spec_legacy_name_invalid' => 'Nom de caractéristique non valide.',
+    'blox_product_specs_markup' => 'Présentation des caractéristiques',
+    'blox_product_specs_markup_table' => 'Tableau',
+    'blox_product_specs_markup_dl' => 'Liste de définitions (dl)',
 ];

@@ -10416,4 +10416,7 @@ voltage|電圧|220V',
     'spec_def_disabled' => 'このパラメーターは無効のため、値を変更できません。先に有効にしてください。',
     'spec_value_duplicate' => '同じパラメーターに複数の値があります。',
     'spec_legacy_name_invalid' => '既存の仕様の名前が無効です。',
+    'blox_product_specs_markup' => '仕様の表示形式',
+    'blox_product_specs_markup_table' => '表',
+    'blox_product_specs_markup_dl' => '定義リスト（dl）',
     ];

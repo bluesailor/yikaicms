@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'Bu parametre devre dışı, bu yüzden değeri değiştirilemez. Önce etkinleştirin.',
     'spec_value_duplicate' => 'Bu parametrenin birden fazla değeri var.',
     'spec_legacy_name_invalid' => 'Geçersiz teknik özellik adı.',
+    'blox_product_specs_markup' => 'Teknik özelliklerin gösterimi',
+    'blox_product_specs_markup_table' => 'Tablo',
+    'blox_product_specs_markup_dl' => 'Tanım listesi (dl)',
 ];

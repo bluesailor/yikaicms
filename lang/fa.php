@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'این پارامتر غیرفعال است، بنابراین مقدار آن تغییر نمی‌کند. ابتدا آن را فعال کنید.',
     'spec_value_duplicate' => 'این پارامتر بیش از یک مقدار دارد.',
     'spec_legacy_name_invalid' => 'نام مشخصه نامعتبر است.',
+    'blox_product_specs_markup' => 'شیوهٔ نمایش مشخصات',
+    'blox_product_specs_markup_table' => 'جدول',
+    'blox_product_specs_markup_dl' => 'فهرست تعریف (dl)',
 ];

@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'Tham số này đã tắt nên không thể đổi giá trị. Hãy bật nó trước.',
     'spec_value_duplicate' => 'Tham số này có nhiều hơn một giá trị.',
     'spec_legacy_name_invalid' => 'Tên thông số không hợp lệ.',
+    'blox_product_specs_markup' => 'Cách hiển thị thông số',
+    'blox_product_specs_markup_table' => 'Bảng',
+    'blox_product_specs_markup_dl' => 'Danh sách định nghĩa (dl)',
 ];

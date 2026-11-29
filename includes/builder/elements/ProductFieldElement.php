@@ -63,6 +63,14 @@ final class ProductFieldElement extends AbstractElement
             }
             $controls[] = $control;
         }
+        if ($this->field === 'specs') {
+            // 2.3.3：表格（默认，与以前相同）或定义列表 <dl>
+            array_unshift($controls, ['key' => 'spec_markup', 'type' => 'select', 'label' => __('blox_product_specs_markup'),
+                'default' => 'table', 'options' => [
+                    'table' => __('blox_product_specs_markup_table'),
+                    'dl' => __('blox_product_specs_markup_dl'),
+                ]]);
+        }
         if ($this->field === 'gallery') {
             array_unshift($controls, ['key' => 'gallery_layout', 'type' => 'select', 'label' => __('blox_product_gallery_layout'),
                 'default' => 'grid', 'options' => [
@@ -119,15 +127,26 @@ final class ProductFieldElement extends AbstractElement
                 break;
 
             case 'specs':
-                $specs = is_array($context['specs'] ?? null) ? $context['specs'] : [];
-                $rows = [];
-                foreach ($specs as $spec) {
-                    if (!is_array($spec)) continue;
-                    $rows[] = '<tr><td class="py-2 w-1/4 text-gray-500 font-medium">' . e((string) ($spec['name'] ?? ''))
-                        . '</td><td class="py-2">' . e((string) ($spec['value'] ?? '')) . '</td></tr>';
+                // 2.3.3：结构化参数在前（data-spec 带参数代码），旧规格行在后；只有旧规格的产品输出与以前逐字节相同
+                $items = [];
+                foreach (is_array($context['spec_rows'] ?? null) ? $context['spec_rows'] : [] as $row) {
+                    if (is_array($row)) $items[] = [(string) ($row['label'] ?? ''), (string) ($row['value'] ?? ''), (string) ($row['code'] ?? '')];
                 }
-                if ($rows === []) return '';   // 无参数不上空表
-                $data['html'] = '<table class="w-full"><tbody class="divide-y">' . implode('', $rows) . '</tbody></table>';
+                foreach (is_array($context['specs'] ?? null) ? $context['specs'] : [] as $spec) {
+                    if (is_array($spec)) $items[] = [(string) ($spec['name'] ?? ''), (string) ($spec['value'] ?? ''), null];
+                }
+                if ($items === []) return '';   // 无参数不上空表
+                $dl = ($data['spec_markup'] ?? 'table') === 'dl';
+                $rows = [];
+                foreach ($items as [$name, $value, $code]) {
+                    $attr = $code !== null ? ' data-spec="' . e($code) . '"' : '';
+                    $rows[] = $dl
+                        ? '<div class="flex gap-4 py-2"' . $attr . '><dt class="w-1/4 text-gray-500 font-medium">' . e($name) . '</dt><dd>' . e($value) . '</dd></div>'
+                        : '<tr' . $attr . '><td class="py-2 w-1/4 text-gray-500 font-medium">' . e($name) . '</td><td class="py-2">' . e($value) . '</td></tr>';
+                }
+                $data['html'] = $dl
+                    ? '<dl class="yk-product-specs divide-y">' . implode('', $rows) . '</dl>'
+                    : '<table class="w-full"><tbody class="divide-y">' . implode('', $rows) . '</tbody></table>';
                 break;
 
             case 'prev-next':

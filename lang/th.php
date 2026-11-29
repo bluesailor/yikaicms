@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'พารามิเตอร์นี้ปิดใช้อยู่ จึงเปลี่ยนค่าไม่ได้ โปรดเปิดใช้ก่อน',
     'spec_value_duplicate' => 'พารามิเตอร์นี้มีค่ามากกว่าหนึ่งค่า',
     'spec_legacy_name_invalid' => 'ชื่อข้อมูลจำเพาะไม่ถูกต้อง',
+    'blox_product_specs_markup' => 'รูปแบบการแสดงข้อมูลจำเพาะ',
+    'blox_product_specs_markup_table' => 'ตาราง',
+    'blox_product_specs_markup_dl' => 'รายการคำจำกัดความ (dl)',
 ];

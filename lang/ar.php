@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'هذه المعلمة معطّلة، لذلك لا يمكن تغيير قيمتها. فعّلها أولًا.',
     'spec_value_duplicate' => 'لهذه المعلمة أكثر من قيمة واحدة.',
     'spec_legacy_name_invalid' => 'اسم المواصفة غير صالح.',
+    'blox_product_specs_markup' => 'طريقة عرض المواصفات',
+    'blox_product_specs_markup_table' => 'جدول',
+    'blox_product_specs_markup_dl' => 'قائمة تعريفات (dl)',
 ];

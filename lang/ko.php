@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => '사용 중지된 파라미터라 값을 바꿀 수 없습니다. 먼저 사용으로 바꾸세요.',
     'spec_value_duplicate' => '이 파라미터에 값이 둘 이상 있습니다.',
     'spec_legacy_name_invalid' => '사양 이름이 올바르지 않습니다.',
+    'blox_product_specs_markup' => '사양 표시 방식',
+    'blox_product_specs_markup_table' => '표',
+    'blox_product_specs_markup_dl' => '정의 목록(dl)',
 ];

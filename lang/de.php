@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'Dieser Parameter ist deaktiviert, sein Wert kann nicht geändert werden. Aktivieren Sie ihn zuerst.',
     'spec_value_duplicate' => 'Dieser Parameter hat mehr als einen Wert.',
     'spec_legacy_name_invalid' => 'Ungültiger Name der technischen Daten.',
+    'blox_product_specs_markup' => 'Darstellung der technischen Daten',
+    'blox_product_specs_markup_table' => 'Tabelle',
+    'blox_product_specs_markup_dl' => 'Definitionsliste (dl)',
 ];

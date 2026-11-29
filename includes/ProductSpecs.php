@@ -543,6 +543,86 @@ final class ProductSpecValues
         }
     }
 
+    /**
+     * 产品详情的结构化参数行（2.3.3 Phase B）：按定义顺序，只含启用的定义；值已格式化（选项名称、数值加单位、范围、是 / 否、
+     * 本语言文本）。数据来自 forDisplay()：前台读已发布的值，管理员私有预览读正在预览的版本（只对那个产品）。
+     * 表不存在或出错时返回 []，产品页照旧只显示旧规格。
+     *
+     * @return list<array{code:string,label:string,value:string,unit:string,group:string}>
+     */
+    public static function displayRows(array $product, string $lang = ''): array
+    {
+        try {
+            if (!self::ready() || !isset($product['id'])) return [];
+            $entries = self::forDisplay($product);
+            if ($entries === []) return [];
+            $lang = $lang !== '' ? $lang : (string) ($product['lang'] ?? '');
+            $byDef = [];
+            foreach ($entries as $entry) $byDef[(string) $entry['def']][] = $entry;
+            $rows = [];
+            foreach (ProductSpecDefs::all() as $def) {
+                if ((int) $def['status'] !== 1 || !isset($byDef[$def['code']])) continue;
+                $value = self::formatValue($def, $byDef[$def['code']], $lang);
+                if ($value === '') continue;
+                $rows[] = ['code' => $def['code'], 'label' => ProductSpecDefs::label($def, $lang), 'value' => $value,
+                    'unit' => $def['unit'], 'group' => $def['group_code']];
+            }
+            return $rows;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * 一个参数的显示文本：选项按选择顺序用本语言名称（中日文用「、」，其它用「, 」）；数值「25 mm」；
+     * 范围「-20 – 80 ℃」（上下限相同时只写一个）；是 / 否用界面语言；文本用本语言的值。数字不加千分位、不补零。
+     *
+     * @param list<array<string,mixed>> $entries
+     */
+    public static function formatValue(array $def, array $entries, string $lang): string
+    {
+        $unit = (string) $def['unit'] !== '' ? ' ' . $def['unit'] : '';
+        switch ($def['value_type']) {
+            case 'option':
+                usort($entries, static fn (array $a, array $b): int => [(int) $a['sort'], (string) $a['key']] <=> [(int) $b['sort'], (string) $b['key']]);
+                $labels = array_map(static fn (array $entry): string => ProductSpecDefs::optionLabel($def, (string) $entry['key'], $lang), $entries);
+                return implode(preg_match('/^(zh|ja)/', $lang) === 1 ? '、' : ', ', $labels);
+            case 'bool':
+                return __((string) $entries[0]['key'] === '1' ? 'yes' : 'no');
+            case 'number':
+                return $entries[0]['min'] === null ? '' : $entries[0]['min'] . $unit;
+            case 'range':
+                $min = $entries[0]['min'];
+                $max = $entries[0]['max'];
+                if ($min === null || $max === null) return '';
+                return ($min === $max ? $min : $min . ' – ' . $max) . $unit;
+            case 'text':
+                foreach ($entries as $entry) if ($entry['lang'] === $lang) return (string) $entry['text'];
+                return '';
+        }
+        return '';
+    }
+
+    /**
+     * 产品行的旧规格对应关系，私有预览时用正在预览的版本（与 getMeta() 同一规则）。
+     *
+     * @return array<string,string>
+     */
+    public static function legacyMapFor(array $product): array
+    {
+        $id = (int) ($product['id'] ?? 0);
+        $preview = defined('YK_ADMIN_DRAFT_PREVIEW') ? constant('YK_ADMIN_DRAFT_PREVIEW') : null;
+        if (is_array($preview) && !empty($_SESSION['admin_id']) && ($preview['table'] ?? '') === 'products' && (int) ($preview['row']['id'] ?? 0) === $id
+            && is_array($preview['product_meta'] ?? null) && array_key_exists(self::LEGACY_MAP_META, $preview['product_meta'])) {
+            return self::legacyMap($preview['product_meta'][self::LEGACY_MAP_META]);
+        }
+        try {
+            return $id > 0 ? self::legacyMap(metaModel()->get('product', $id, self::LEGACY_MAP_META, '')) : [];
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
     /** @param list<array<string,mixed>> $entries */
     public static function sort(array $entries): array
     {

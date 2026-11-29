@@ -10213,4 +10213,7 @@ return [
     'spec_def_disabled' => '引數已停用，值不能修改；請先啟用。',
     'spec_value_duplicate' => '同一引數填了多個值。',
     'spec_legacy_name_invalid' => '舊規格引數的名稱無效。',
+    'blox_product_specs_markup' => '規格顯示方式',
+    'blox_product_specs_markup_table' => '表格',
+    'blox_product_specs_markup_dl' => '定義列表（dl）',
 ];

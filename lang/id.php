@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'Parameter ini nonaktif sehingga nilainya tidak dapat diubah. Aktifkan dulu.',
     'spec_value_duplicate' => 'Parameter ini memiliki lebih dari satu nilai.',
     'spec_legacy_name_invalid' => 'Nama spesifikasi tidak valid.',
+    'blox_product_specs_markup' => 'Format tampilan spesifikasi',
+    'blox_product_specs_markup_table' => 'Tabel',
+    'blox_product_specs_markup_dl' => 'Daftar definisi (dl)',
 ];

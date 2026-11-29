@@ -10212,4 +10212,7 @@ return [
     'spec_def_disabled' => 'Этот параметр отключён, поэтому его значение нельзя изменить. Сначала включите его.',
     'spec_value_duplicate' => 'У этого параметра больше одного значения.',
     'spec_legacy_name_invalid' => 'Недопустимое название характеристики.',
+    'blox_product_specs_markup' => 'Вид характеристик',
+    'blox_product_specs_markup_table' => 'Таблица',
+    'blox_product_specs_markup_dl' => 'Список определений (dl)',
 ];
