@@ -974,7 +974,7 @@ function formatSpecValue(value) {
 var renderLegacySpecRows = renderSpecs;
 renderSpecs = function () {
     renderLegacySpecRows();
-    if (window.renderSpecLegacyMap) window.renderSpecLegacyMap();
+    if (typeof renderSpecLegacyMap === 'function') renderSpecLegacyMap(); // window property; absent in the node harness
 };
 renderSpecs();
 </script>
