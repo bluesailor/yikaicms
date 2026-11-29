@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'Usar como filtro del catálogo',
     'pspec_card' => 'Mostrar en las tarjetas de producto',
     'pspec_sort' => 'Orden',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'Parámetros',
     'pspec_panel_tip' => 'Guardar un borrador de trabajo no cambia los valores publicados; cambian cuando aplica el borrador al producto.',
     'pspec_none' => 'Aún no hay parámetros que rellenar.',

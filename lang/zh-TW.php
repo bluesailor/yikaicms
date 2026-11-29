@@ -10159,7 +10159,7 @@ return [
     'pspec_filterable' => '用於目錄篩選',
     'pspec_card' => '顯示在產品卡片上',
     'pspec_sort' => '排序',
-    'pspec_colon' => '：',
+    'pspec_named_error' => ':name：:message',
     'pspec_panel_title' => '引數',
     'pspec_panel_tip' => '暫存修改不會改動已發佈的引數值，應用到產品後才生效。',
     'pspec_none' => '還沒有可填寫的引數。',

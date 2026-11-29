@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'Als Katalogfilter verwenden',
     'pspec_card' => 'Auf Produktkarten anzeigen',
     'pspec_sort' => 'Reihenfolge',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'Parameter',
     'pspec_panel_tip' => 'Ein gespeicherter Bearbeitungsentwurf ändert die veröffentlichten Werte nicht; sie ändern sich erst, wenn Sie den Entwurf auf das Produkt anwenden.',
     'pspec_none' => 'Noch keine Parameter zum Ausfüllen.',

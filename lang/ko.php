@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => '카탈로그 필터로 사용',
     'pspec_card' => '제품 카드에 표시',
     'pspec_sort' => '순서',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => '파라미터',
     'pspec_panel_tip' => '작업 초안을 저장해도 게시된 값은 바뀌지 않으며, 초안을 제품에 적용할 때 바뀝니다.',
     'pspec_none' => '아직 입력할 파라미터가 없습니다.',

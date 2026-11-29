@@ -26,7 +26,9 @@ final class ProductSpecError extends InvalidArgumentException
         $message = __($this->getMessage());
         if ($this->specCode === '') return $message;
         $def = ProductSpecValues::ready() ? ProductSpecDefs::findByCode($this->specCode) : null;
-        return ($def ? ProductSpecDefs::label($def, $lang) : $this->specCode) . __('pspec_colon') . $message;
+        $name = $def ? ProductSpecDefs::label($def, $lang) : $this->specCode;
+        // message first, so a user-entered label is never scanned for placeholders
+        return __('pspec_named_error', ['message' => $message, 'name' => $name]);
     }
 }
 
@@ -394,7 +396,11 @@ final class ProductSpecValues
         return self::$ready;
     }
 
-    /** 测试切换数据库时用 */
+    /**
+     * 测试切换数据库时用
+     *
+     * @psalm-suppress PossiblyUnusedMethod 调用方是 tests/fixtures 的 MySQL 草稿夹具（psalm.xml 未纳入）
+     */
     public static function forget(): void
     {
         self::$ready = false;
@@ -713,6 +719,8 @@ final class ProductSpecValues
      * 调用方负责事务和锁（ProductEditDraft::save 锁了编辑的行与规范行）。
      *
      * @param list<array<string,mixed>> $entries 已经过 validate()
+     * @return bool 是否写了库（相同就不写）
+     * @psalm-suppress PossiblyUnusedReturnValue 返回值由 tests/Unit/ProductSpecsTest 断言（psalm.xml 未纳入 tests/）
      */
     public static function replace(int $productKey, string $lang, array $entries): bool
     {

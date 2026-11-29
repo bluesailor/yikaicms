@@ -97,8 +97,8 @@ final class ProductSpecsTest extends TestCase
     public function testErrorDisplayNamesTheParameter(): void
     {
         ProductSpecDefs::create($this->material());
-        self::assertSame('Material' . 'pspec_colon' . 'spec_option_unknown', (new ProductSpecError('spec_option_unknown', 'material'))->display('en'));
-        self::assertSame('gone' . 'pspec_colon' . 'spec_unknown_definition', (new ProductSpecError('spec_unknown_definition', 'gone'))->display('en'));
+        self::assertSame('pspec_named_error [message=spec_option_unknown] [name=Material]', (new ProductSpecError('spec_option_unknown', 'material'))->display('en'));
+        self::assertSame('pspec_named_error [message=spec_unknown_definition] [name=gone]', (new ProductSpecError('spec_unknown_definition', 'gone'))->display('en'));
         self::assertSame('spec_def_limit', (new ProductSpecError('spec_def_limit'))->display('en'));
     }
 

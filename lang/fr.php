@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'Utiliser comme filtre du catalogue',
     'pspec_card' => 'Afficher sur les cartes produit',
     'pspec_sort' => 'Ordre',
-    'pspec_colon' => ' : ',
+    'pspec_named_error' => ':name : :message',
     'pspec_panel_title' => 'Paramètres',
     'pspec_panel_tip' => 'Enregistrer un brouillon de travail ne modifie pas les valeurs publiées ; elles changent quand vous appliquez le brouillon au produit.',
     'pspec_none' => 'Aucun paramètre à remplir pour l’instant.',

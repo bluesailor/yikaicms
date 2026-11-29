@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'Usar como filtro do catálogo',
     'pspec_card' => 'Mostrar nos cartões de produto',
     'pspec_sort' => 'Ordem',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'Parâmetros',
     'pspec_panel_tip' => 'Salvar um rascunho de trabalho não altera os valores publicados; eles mudam quando você aplica o rascunho ao produto.',
     'pspec_none' => 'Ainda não há parâmetros para preencher.',

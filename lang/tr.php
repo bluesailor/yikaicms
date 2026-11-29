@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'Katalog süzgeci olarak kullan',
     'pspec_card' => 'Ürün kartlarında göster',
     'pspec_sort' => 'Sıra',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'Parametreler',
     'pspec_panel_tip' => 'Çalışma taslağını kaydetmek yayımlanmış değerleri değiştirmez; değerler taslağı ürüne uyguladığınızda değişir.',
     'pspec_none' => 'Henüz doldurulacak parametre yok.',

@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'ใช้เป็นตัวกรองแคตตาล็อก',
     'pspec_card' => 'แสดงบนการ์ดสินค้า',
     'pspec_sort' => 'ลำดับ',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'พารามิเตอร์',
     'pspec_panel_tip' => 'การบันทึกฉบับร่างไม่เปลี่ยนค่าที่เผยแพร่ ค่าจะเปลี่ยนเมื่อคุณนำฉบับร่างไปใช้กับสินค้า',
     'pspec_none' => 'ยังไม่มีพารามิเตอร์ให้กรอก',

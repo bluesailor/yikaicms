@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'Dùng làm bộ lọc danh mục',
     'pspec_card' => 'Hiển thị trên thẻ sản phẩm',
     'pspec_sort' => 'Thứ tự',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'Tham số',
     'pspec_panel_tip' => 'Lưu bản nháp làm việc không thay đổi giá trị đã đăng; giá trị chỉ đổi khi bạn áp dụng bản nháp cho sản phẩm.',
     'pspec_none' => 'Chưa có tham số nào để điền.',

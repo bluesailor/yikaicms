@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'Gunakan sebagai penyaring katalog',
     'pspec_card' => 'Tampilkan di kartu produk',
     'pspec_sort' => 'Urutan',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'Parameter',
     'pspec_panel_tip' => 'Menyimpan draf kerja tidak mengubah nilai yang dipublikasikan; nilai berubah saat Anda menerapkan draf ke produk.',
     'pspec_none' => 'Belum ada parameter untuk diisi.',

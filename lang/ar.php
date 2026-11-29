@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'استخدامها للتصفية في الكتالوج',
     'pspec_card' => 'عرضها على بطاقات المنتجات',
     'pspec_sort' => 'الترتيب',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'المعلمات',
     'pspec_panel_tip' => 'حفظ مسودة العمل لا يغيّر القيم المنشورة؛ تتغير عند تطبيق المسودة على المنتج.',
     'pspec_none' => 'لا توجد معلمات لملئها بعد.',

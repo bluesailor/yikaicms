@@ -10158,7 +10158,7 @@ return [
     'pspec_filterable' => 'Usa come filtro del catalogo',
     'pspec_card' => 'Mostra sulle schede prodotto',
     'pspec_sort' => 'Ordine',
-    'pspec_colon' => ': ',
+    'pspec_named_error' => ':name: :message',
     'pspec_panel_title' => 'Parametri',
     'pspec_panel_tip' => 'Salvare una bozza di lavoro non cambia i valori pubblicati; cambiano quando applichi la bozza al prodotto.',
     'pspec_none' => 'Ancora nessun parametro da compilare.',
