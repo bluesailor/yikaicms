@@ -48,7 +48,8 @@ final class RtlFoundationTest extends TestCase
         }
         // 编辑器外壳跟后台语言，画布跟页面语言
         self::assertStringContainsString('htmlDirAttr(getLang())', $read('admin/blox_editor.php'));
-        self::assertStringContainsString("htmlDirAttr(siteLang())", $read('includes/builder/BloxCanvasPreview.php'));
+        // 画布跟访客看到的语言（与前台一致；简体站点的繁体视图是 zh-TW，RTL 语言两者相同）
+        self::assertStringContainsString("htmlDirAttr(displayLang())", $read('includes/builder/BloxCanvasPreview.php'));
         // LTR 不输出 dir：现有页面逐字节不变
         self::assertStringContainsString("return LanguageRegistry::isRtl(\$lang ?? getLang()) ? ' dir=\"rtl\"' : '';", $read('includes/functions.php'));
     }
