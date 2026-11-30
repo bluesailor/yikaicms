@@ -448,3 +448,71 @@ test('legacy shared statistics: custom labels and numbers survive, old inherited
   expect(after['zh-CN'].labels).toEqual(expected('zh-CN'));
   for (const lang of languages) expect(after[lang].numbers, lang).toEqual(before[lang].numbers);
 });
+
+// ---- 优势条目：标题与描述同样只改这一条、这一种语言 ----
+
+async function advantageTexts(scope) {
+  const titles = scope.locator('[data-yk-home-field^="advantage_items."][data-yk-home-field$=".title"], .u-feature h3');
+  const descriptions = scope.locator('[data-yk-home-field^="advantage_items."][data-yk-home-field$=".description"], .u-feature p');
+  await expect(titles).toHaveCount(4);
+  const t = (await titles.allTextContents()).map((text) => text.trim());
+  const d = (await descriptions.allTextContents()).map((text) => text.trim());
+  return t.map((title, index) => [title, d[index]]);
+}
+
+async function editCanvasField(page, field, value) {
+  await canvasDoubleClick((await frame(page)).locator(`[data-yk-home-field="${field}"]`));
+  const editing = (await frame(page)).locator('[contenteditable].yk-inline-editing');
+  await expect(editing).toHaveCount(1);
+  await editing.press('Control+A');
+  await editing.pressSequentially(value);
+  await editing.press('Enter');
+  await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', 'dirty');
+}
+
+test('one English advantage title and description stay in their item and language through save, reopen and publish @ci', async ({ page, browser, baseURL }) => {
+  const prepared = JSON.parse(fixture('advantage'));
+  const { texts } = prepared;
+  const languages = ['zh-CN', 'en', 'ja'];
+  const english = texts.en.map((pair, index) => (index === 2 ? ['EN-ADV-TITLE-1130', 'EN-ADV-DESC-1130'] : pair));
+  const publicTexts = async (langs) => {
+    const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    const result = {};
+    try {
+      const visitor = await context.newPage();
+      for (const lang of langs) {
+        expect((await visitor.goto(lang === 'zh-CN' ? '/' : `/${lang}/`)).status()).toBe(200);
+        result[lang] = await advantageTexts(visitor);
+      }
+    } finally { await context.close(); }
+    return result;
+  };
+
+  const before = await publicTexts(languages);
+  for (const lang of languages) expect(before[lang], lang).toEqual(texts[lang]);
+
+  await openHome(page, 'en');
+  expect(await advantageTexts(await frame(page))).toEqual(texts.en);
+  await editCanvasField(page, 'advantage_items.2.title', 'EN-ADV-TITLE-1130');
+  await editCanvasField(page, 'advantage_items.2.description', 'EN-ADV-DESC-1130');
+  await saveDraft(page);
+
+  for (const [lang, expected] of [['ja', texts.ja], ['zh-CN', texts['zh-CN']], ['en', english]]) {
+    await page.evaluate(() => localStorage.clear());
+    await openHome(page, lang);
+    expect(await advantageTexts(await frame(page)), lang).toEqual(expected);
+  }
+  if (prepared.converts) {
+    await openHome(page, 'zh-TW');
+    expect(await advantageTexts(await frame(page)), 'zh-TW canvas').toEqual(texts['zh-TW']);
+  }
+  expect(await publicTexts(languages)).toEqual(before);
+
+  await openHome(page, 'en');
+  await publishFromEditor(page);
+  const after = await publicTexts(prepared.converts ? [...languages, 'zh-TW'] : languages);
+  expect(after.en).toEqual(english);
+  expect(after.ja).toEqual(texts.ja);
+  expect(after['zh-CN']).toEqual(texts['zh-CN']);
+  if (prepared.converts) expect(after['zh-TW']).toEqual(texts['zh-TW']);
+});

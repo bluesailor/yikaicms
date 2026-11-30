@@ -4,6 +4,7 @@
  *
  *   prepare    简体默认站点，启用 zh-CN / en / ja / zh-TW，首页为已发布的 Blox 文档（关于区块已转成普通元素）
  *   stats / stats-legacy  数据统计区块的按语言文案（见下方分支注释）
+ *   advantage  优势区块的按语言标题与描述
  *   native-tw  只启用繁体的繁体默认站点（zh-TW 原生数据），关于标题故意写成简体字形，用来证明画布不再转换；
  *              也是「只有一种语言」的站点，用来验证旧的不带语言的恢复副本会被迁到当前语言
  *   restore    还原夹具改过的设置
@@ -42,12 +43,18 @@ foreach (['en', 'ja', 'zh-CN', 'zh-TW'] as $language) {
     }
 }
 $keys[] = 'home_stats';
+$keys[] = 'home_advantages';
 for ($i = 1; $i <= 4; $i++) {
     foreach (['text', 'num', 'icon'] as $name) {
         $keys[] = 'home_stat_' . $i . '_' . $name;
     }
+    foreach (['title', 'desc', 'icon'] as $name) {
+        $keys[] = 'home_adv_' . $i . '_' . $name;
+    }
     foreach (['en', 'ja', 'zh-CN', 'zh-TW'] as $language) {
         $keys[] = 'home_stat_' . $i . '_text_' . $language;
+        $keys[] = 'home_adv_' . $i . '_title_' . $language;
+        $keys[] = 'home_adv_' . $i . '_desc_' . $language;
     }
 }
 if ($action === 'hash') {
@@ -64,12 +71,46 @@ if ($action === 'restore') {
     unlink($backup);
     exit;
 }
-if (!in_array($action, ['prepare', 'native-tw', 'stats', 'stats-legacy'], true) || is_file($backup)) {
+if (!in_array($action, ['prepare', 'native-tw', 'stats', 'stats-legacy', 'advantage'], true) || is_file($backup)) {
     throw new RuntimeException('Invalid fixture action or unrestored state');
 }
 $rows = db()->fetchAll('SELECT * FROM ' . DB_PREFIX . 'settings WHERE `key` IN (' . implode(',', array_fill(0, count($keys), '?')) . ')', $keys);
 file_put_contents($backup, json_encode($rows, JSON_THROW_ON_ERROR));
 foreach ($keys as $key) { db()->delete('settings', '`key` = ?', [$key]); }
+if ($action === 'advantage') {
+    // 优势条目：每种语言一套继承标题与描述（home_adv_N_title/desc_<语言>），图标各语言共用；区块不存条目
+    $texts = [
+        'zh-CN' => [['品质保证', '严格把控质量'], ['技术领先', '持续研发创新'], ['快速交付', '准时交付订单'], ['贴心服务', '全程专人跟进']],
+        'en' => [['Quality', 'Strict quality control'], ['Technology', 'Continuous R&D'], ['Fast delivery', 'Orders on time'], ['Service', 'Dedicated support']],
+        'ja' => [['品質保証', '厳格な品質管理'], ['技術力', '継続的な研究開発'], ['迅速な納品', '納期厳守'], ['丁寧な対応', '専任担当者']],
+    ];
+    $settings = ['site_lang' => 'zh-CN', 'enabled_languages' => '["zh-CN","en","ja","zh-TW"]', 'url_mode' => 'pretty',
+        'html_cache_enabled' => '0', 'home_layout_active' => '0', 'home_blox_active' => '0'];
+    foreach ($texts as $language => $list) {
+        foreach ($list as $index => [$title, $description]) {
+            $settings['home_adv_' . ($index + 1) . '_title_' . $language] = $title;
+            $settings['home_adv_' . ($index + 1) . '_desc_' . $language] = $description;
+        }
+    }
+    foreach ($texts['zh-CN'] as $index => [$title, $description]) {
+        $settings['home_adv_' . ($index + 1) . '_title'] = $title;
+        $settings['home_adv_' . ($index + 1) . '_desc'] = $description;
+    }
+    settingModel()->saveBatch($settings);
+    $section = ['id' => 'home_s_adv', 'type' => 'section', 'settings' => ['padding' => 'none'], 'columns' => [[
+        'id' => 'home_c_adv', 'span' => 12, 'elements' => [['id' => 'home_e_adv', 'type' => 'home-block',
+            'data' => ['block_type' => 'advantage', 'enabled' => true]]],
+    ]]];
+    $json = json_encode(['schema' => 1, 'sections' => [$section]], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    BloxFeaturePolicy::asTrustedWrite(static function () use ($json): void {
+        HomeBloxDocument::saveDraft($json);
+        HomeBloxDocument::publishDraft();
+    });
+    require_once ROOT_PATH . '/includes/i18n/S2T.php';
+    $texts['zh-TW'] = array_map(static fn (array $pair): array => array_map(static fn (string $text): string => S2T::text($text), $pair), $texts['zh-CN']);
+    echo json_encode(['texts' => $texts, 'converts' => S2T::available()], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    exit;
+}
 if (str_starts_with($action, 'stats')) {
     // 数据统计：每种语言一套继承文案（站点设置 home_stat_N_text_<语言>），数字与图标各语言共用。
     //   stats         首页统计区块不存条目（全部继承），对应交接单的复现步骤
