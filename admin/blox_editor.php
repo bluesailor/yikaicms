@@ -866,7 +866,9 @@ $homeFieldSeeds = $isHomeBlox ? [
     'about' => HomeAboutContent::resolve(getChannelBySlug('about', true)),
     'partners' => ['partner_items' => db()->tableExists('links') ? array_slice(linkModel()->getActive(), 0, 12) : []],
     // 默认文字按正在编辑的站点语言取（__() 默认是后台界面语言），与画布一致
-    'stats' => ['stats_items' => withSiteLanguageStrings(static fn (): array => HomeBloxBlockSchema::statsSeedItems())],
+    // 数据统计按数据语言（简体站点的繁体视图是简体源文，画布输出时再转繁体）；保存时与
+    // HomeStatsLocalization 记下的继承值比对，必须同一来源，否则没改的条目也会被当成改动
+    'stats' => ['stats_items' => withLanguageStrings(siteLang(), static fn (): array => HomeBloxBlockSchema::statsSeedItems())],
     'advantage' => ['advantage_items' => withSiteLanguageStrings(static fn (): array => HomeBloxBlockSchema::advantageSeedItems())],
 ] : [];
 if ($isHomeBlox) {

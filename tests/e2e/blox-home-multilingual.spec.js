@@ -58,7 +58,8 @@ async function aboutHeading(page) {
 
 /** 画布有 CSS zoom，Playwright 坐标会被列遮罩挡住：与 blox-editor.spec 一样先试真实双击，不行就帧内合成事件。 */
 async function canvasDoubleClick(locator) {
-  const target = locator.locator('h1, h2, h3, h4, h5, h6').first();
+  const target = (await locator.getAttribute('data-yk-el-type')) === 'heading'
+    ? locator.locator('h1, h2, h3, h4, h5, h6').first() : locator;
   try {
     await target.dblclick({ timeout: 1500 });
     return;
@@ -300,4 +301,150 @@ test('native Traditional site keeps its stored text and adopts a legacy single-l
   await expect(canvas.locator('[contenteditable].yk-inline-editing')).toHaveCount(1);
   await canvas.locator('[contenteditable].yk-inline-editing').press('Escape');
   await expectClean(page);
+});
+
+// ---- 数据统计：在一种语言里改一条文案，只影响这一条、这一种语言 ----
+
+const statLabelSelector = '[data-yk-home-field^="stats_items."][data-yk-home-field$=".label"]';
+const statNumberSelector = '[data-yk-home-field^="stats_items."][data-yk-home-field$=".number"]';
+
+async function canvasStats(page) {
+  const canvas = await frame(page);
+  await expect(canvas.locator(statLabelSelector)).toHaveCount(4);
+  return {
+    labels: (await canvas.locator(statLabelSelector).allTextContents()).map((text) => text.trim()),
+    numbers: await canvas.locator(statNumberSelector).evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-count') || node.textContent.trim())),
+  };
+}
+
+/** 匿名访客看到的已发布首页统计（各语言）。 */
+async function publicStats(browser, baseURL, languages) {
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const result = {};
+  try {
+    const visitor = await context.newPage();
+    for (const lang of languages) {
+      expect((await visitor.goto(lang === 'zh-CN' ? '/' : `/${lang}/`)).status()).toBe(200);
+      await expect(visitor.locator('html')).toHaveAttribute('lang', lang);
+      await expect(visitor.locator('.yk-stats .stat-label')).toHaveCount(4);
+      result[lang] = {
+        labels: (await visitor.locator('.yk-stats .stat-label').allTextContents()).map((text) => text.trim()),
+        numbers: await visitor.locator('.yk-stats .stat-number').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-count') || node.textContent.trim())),
+      };
+    }
+  } finally {
+    await context.close();
+  }
+  return result;
+}
+
+async function editStatLabel(page, index, value) {
+  await canvasDoubleClick((await frame(page)).locator(`[data-yk-home-field="stats_items.${index}.label"]`));
+  const editing = (await frame(page)).locator('[contenteditable].yk-inline-editing');
+  await expect(editing).toHaveCount(1);
+  await editing.press('Control+A');
+  await editing.pressSequentially(value);
+  await editing.press('Enter');
+  await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', 'dirty');
+}
+
+async function saveDraft(page) {
+  const saved = page.waitForResponse((response) => response.url().includes('/blox_home_api.php')
+    && response.request().method() === 'POST' && !requestForm(response.request()).has('action'));
+  await page.getByTestId('blox-save').click();
+  const response = await saved;
+  expect(response.status()).toBe(200);
+  expect((await response.json()).code).toBe(0);
+  await expectClean(page);
+}
+
+async function publishFromEditor(page) {
+  page.once('dialog', (dialog) => dialog.accept());
+  const published = page.waitForResponse((response) => response.url().includes('/blox_home_api.php')
+    && requestForm(response.request()).get('action') === 'publish');
+  await page.getByTestId('blox-publish').click();
+  const response = await published;
+  expect(response.status()).toBe(200);
+  expect((await response.json()).code).toBe(0);
+}
+
+test('one English statistics label stays in its item and language through save, reopen and publish @ci', async ({ page, browser, baseURL }) => {
+  const prepared = JSON.parse(fixture('stats'));
+  const { labels } = prepared;
+  const languages = ['zh-CN', 'en', 'ja'];
+  const marker = 'EN-STATS-QA-1130';
+  const english = [labels.en[0], marker, labels.en[2], labels.en[3]];
+
+  const before = await publicStats(browser, baseURL, languages);
+  for (const lang of languages) expect(before[lang].labels, lang).toEqual(labels[lang]);
+  const numbers = before['zh-CN'].numbers;
+
+  // English: change only item 2 and save the draft
+  await openHome(page, 'en');
+  expect((await canvasStats(page)).labels).toEqual(labels.en);
+  await editStatLabel(page, 1, marker);
+  expect((await canvasStats(page)).labels).toEqual(english);
+  await saveDraft(page);
+
+  // Reopen each language from the server draft (no local recovery involved)
+  for (const [lang, expected] of [['ja', labels.ja], ['zh-CN', labels['zh-CN']], ['en', english]]) {
+    await page.evaluate(() => localStorage.clear());
+    await openHome(page, lang);
+    expect(await recoveryOpen(page), lang).toBe(false);
+    const stats = await canvasStats(page);
+    expect(stats.labels, lang).toEqual(expected);
+    expect(stats.numbers, lang).toEqual(numbers);
+  }
+  if (prepared.converts) {
+    await openHome(page, 'zh-TW');
+    await expect((await frame(page)).locator('html')).toHaveAttribute('lang', 'zh-TW');
+    expect((await canvasStats(page)).labels, 'zh-TW canvas').toEqual(labels['zh-TW']);
+  }
+
+  // The draft is not public yet
+  expect(await publicStats(browser, baseURL, languages)).toEqual(before);
+
+  // Publish from the English editor; each published language keeps its own labels
+  await openHome(page, 'en');
+  await publishFromEditor(page);
+  const after = await publicStats(browser, baseURL, prepared.converts ? [...languages, 'zh-TW'] : languages);
+  expect(after.en.labels).toEqual(english);
+  expect(after.ja.labels).toEqual(labels.ja);
+  expect(after['zh-CN'].labels).toEqual(labels['zh-CN']);
+  if (prepared.converts) expect(after['zh-TW'].labels).toEqual(labels['zh-TW']);
+  for (const lang of Object.keys(after)) expect(after[lang].numbers, lang).toEqual(numbers);
+});
+
+test('legacy shared statistics: custom labels and numbers survive, old inherited copies follow each language @ci', async ({ page, browser, baseURL }) => {
+  const { labels } = JSON.parse(fixture('stats-legacy'));
+  const languages = ['zh-CN', 'en', 'ja'];
+  const custom = 'Custom for all languages';
+  const expected = (lang, fourth = custom) => [labels[lang][0], labels[lang][1], labels[lang][2], fourth];
+
+  // Upgraded published document: item 3's old English copy follows each language; item 4's custom label is shared
+  const before = await publicStats(browser, baseURL, languages);
+  for (const lang of languages) {
+    expect(before[lang].labels, lang).toEqual(expected(lang));
+    expect(before[lang].numbers[0], lang).toBe('25+');
+  }
+
+  await openHome(page, 'en');
+  expect((await canvasStats(page)).labels).toEqual(expected('en'));
+  await editStatLabel(page, 3, 'EN custom 4');
+  await saveDraft(page);
+
+  for (const [lang, fourth] of [['ja', custom], ['zh-CN', custom], ['en', 'EN custom 4']]) {
+    await page.evaluate(() => localStorage.clear());
+    await openHome(page, lang);
+    const stats = await canvasStats(page);
+    expect(stats.labels, lang).toEqual(expected(lang, fourth));
+    expect(stats.numbers[0], lang).toBe('25+');
+  }
+
+  await publishFromEditor(page);
+  const after = await publicStats(browser, baseURL, languages);
+  expect(after.en.labels).toEqual(expected('en', 'EN custom 4'));
+  expect(after.ja.labels).toEqual(expected('ja'));
+  expect(after['zh-CN'].labels).toEqual(expected('zh-CN'));
+  for (const lang of languages) expect(after[lang].numbers, lang).toEqual(before[lang].numbers);
 });

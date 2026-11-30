@@ -237,12 +237,16 @@ trait HomeBloxNormalizerTrait
             $stats[] = [
                 'icon' => preg_match('/^(?:none|(?:bi:)?[a-z0-9-]{1,60})$/', $icon) === 1 ? $icon : $statDefaults[$index]['icon'],
                 'number' => mb_substr(trim(strip_tags((string) ($item['number'] ?? $statDefaults[$index]['number']))), 0, 50),
-                'label' => mb_substr(trim(strip_tags((string) ($item['label'] ?? $statDefaults[$index]['label']))), 0, 100),
+                // 文案按语言取：本语言改动 → 不分语言的自定义文案 → 本语言继承值（见 HomeStatsLocalization）
+                'label' => HomeStatsLocalization::resolve($data, $index, (string) $statDefaults[$index]['label']),
             ];
         }
         if ($type === 'stats') {
             while (count($stats) < 4) {
-                $stats[] = $statDefaults[count($stats)];
+                $index = count($stats);
+                $stats[] = array_replace($statDefaults[$index], [
+                    'label' => HomeStatsLocalization::resolve($data, $index, (string) $statDefaults[$index]['label']),
+                ]);
             }
         }
         $data['stats_items'] = $stats;
