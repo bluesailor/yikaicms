@@ -206,9 +206,10 @@ final class HomeAboutLocalization
         $columnIds = array_column(array_filter($section['columns'] ?? [], 'is_array'), 'id');
         return self::map($section, static function (array $element) use ($columnIds): array {
             $url = $element['data']['url'] ?? null;
-            if (($element['type'] ?? '') !== 'button' || !is_string($url) || $url === ''
-                || preg_match('/^(.+)_button$/D', (string) ($element['id'] ?? ''), $match) !== 1
-                || !in_array($match[1] . '_text', $columnIds, true) || !in_array($match[1] . '_visual', $columnIds, true)) {
+            $id = (string) ($element['id'] ?? '');
+            $prefix = str_ends_with($id, '_button') ? substr($id, 0, -strlen('_button')) : '';
+            if (($element['type'] ?? '') !== 'button' || !is_string($url) || $url === '' || $prefix === ''
+                || !in_array($prefix . '_text', $columnIds, true) || !in_array($prefix . '_visual', $columnIds, true)) {
                 return $element;
             }
             $element['data']['url'] = LocalizedUrl::siteLink($url);
