@@ -1,14 +1,38 @@
 (function (global) {
     "use strict";
 
+    var SPEC_RANGE = /^(spec_[a-z][a-z0-9_]{1,63})\[(min|max)\]$/;
+    var SPEC_KEY = /^spec_[a-z][a-z0-9_]{1,63}$/;
+
+    // 结构化参数（2.3.3）：数值表单的 spec_x[min] / spec_x[max] 合成 spec_x=min~max；spec_* 按代码排序、放在 sort 前，
+    // 与服务端的规范网址一致（不一致时服务端会 302 到规范网址）。「~」「,」不转义，链接好读也好分享。
     function buildFormUrl(action, entries) {
         var url = new URL(action || global.location.href, global.location.href);
-        var params = new URLSearchParams();
+        var plain = [];
+        var spec = {};
         Array.from(entries).forEach(function (entry) {
-            if (entry[1] !== "") params.append(String(entry[0]), String(entry[1]));
+            var name = String(entry[0]);
+            var value = String(entry[1]).trim();
+            var range = SPEC_RANGE.exec(name);
+            if (range) {
+                spec[range[1]] = spec[range[1]] || { min: "", max: "" };
+                spec[range[1]][range[2]] = value;
+                return;
+            }
+            if (value === "" || name === "page") return;
+            if (SPEC_KEY.test(name)) spec[name] = value;
+            else plain.push([name, value]);
         });
-        params.delete("page");
-        url.search = params.toString();
+        var specPairs = Object.keys(spec).sort().map(function (name) {
+            var item = spec[name];
+            var value = typeof item === "string" ? item : (item.min !== "" || item.max !== "" ? item.min + "~" + item.max : "");
+            return [name, value];
+        }).filter(function (pair) { return pair[1] !== ""; });
+        var sort = plain.filter(function (pair) { return pair[0] === "sort"; });
+        var pairs = plain.filter(function (pair) { return pair[0] !== "sort"; }).concat(specPairs, sort);
+        url.search = pairs.map(function (pair) {
+            return encodeURIComponent(pair[0]) + "=" + encodeURIComponent(pair[1]).replace(/%2C/gi, ",");
+        }).join("&");
         return url.toString();
     }
 
@@ -87,10 +111,119 @@
         var canonicalHref = nextCanonical ? nextCanonical.getAttribute("href") : "";
         var canonical = doc.querySelector("link[rel=\"canonical\"]");
         if (canonical && canonicalHref) canonical.setAttribute("href", canonicalHref);
+        // 结构化参数筛选页是 noindex,follow（2.3.3），清掉筛选后去掉
+        var nextRobots = parsed.querySelector("meta[name=\"robots\"]");
+        var robots = doc.querySelector("meta[name=\"robots\"]");
+        if (nextRobots && robots) robots.setAttribute("content", nextRobots.getAttribute("content") || "");
+        else if (nextRobots && doc.head) doc.head.appendChild(doc.importNode ? doc.importNode(nextRobots, true) : nextRobots.cloneNode(true));
+        else if (!nextRobots && robots) robots.remove();
         if (typeof parsed.title === "string" && parsed.title !== "") doc.title = parsed.title;
     }
 
+    // 语言切换链接在页头、不在目录区域里：AJAX 换了筛选后按取回的页面更新（2.3.3：筛选随语言切换带过去）
+    var LANGUAGE_LINKS = "[data-yk-language-menu] a[hreflang],[data-yk-language-switcher] a[hreflang]";
+    function syncLanguageLinks(doc, parsed) {
+        if (!doc || !parsed) return;
+        var targets = {};
+        Array.from(parsed.querySelectorAll(LANGUAGE_LINKS)).forEach(function (a) {
+            var lang = a.getAttribute("hreflang");
+            if (lang && !(lang in targets)) targets[lang] = a.getAttribute("href");
+        });
+        Array.from(doc.querySelectorAll(LANGUAGE_LINKS)).forEach(function (a) {
+            var href = targets[a.getAttribute("hreflang")];
+            if (href) a.setAttribute("href", href);
+        });
+    }
+
+    // ---- 筛选抽屉（2.3.3）：窄屏的侧栏面板、顶栏布局的面板。没有脚本时面板原位显示；有脚本时由这里的样式收起 ----
+    // 按钮在标记里带 hidden（没有脚本时不出现）；Tailwind 的 [hidden] 是 display:none!important，样式盖不过，所以由脚本去掉 hidden、交给下面的样式控制
+    var DRAWER_CSS = ""
+        + ".yk-catalog-js [data-catalog-drawer-open],.yk-catalog-js [data-catalog-drawer-close]{display:none}"
+        + ".yk-catalog-js [data-catalog-drawer-backdrop]{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:59}"
+        + ".yk-catalog-js [data-catalog-drawer-backdrop][hidden]{display:none}"
+        + ".yk-catalog-js [data-catalog-filter-panel][data-open]{position:fixed;top:0;bottom:0;inset-inline-start:0;width:min(24rem,90vw);"
+        + "z-index:60;overflow-y:auto;border-radius:0;box-shadow:0 10px 40px rgba(0,0,0,.25)}"
+        + ".yk-catalog-js [data-catalog-drawer-open][data-mode=drawer]{display:inline-flex}"
+        + ".yk-catalog-js [data-catalog-filter-panel][data-mode=drawer]:not([data-open]){display:none}"
+        + ".yk-catalog-js [data-catalog-filter-panel][data-mode=drawer] [data-catalog-drawer-close]{display:inline-flex}"
+        + "@media (max-width:1023.98px){"
+        + ".yk-catalog-js [data-catalog-drawer-open]{display:inline-flex}"
+        + ".yk-catalog-js [data-catalog-filter-panel]:not([data-open]){display:none}"
+        + ".yk-catalog-js [data-catalog-drawer-close]{display:inline-flex}}";
+
+    function drawerPanel(doc) { return doc.querySelector("[data-catalog-filter-panel]"); }
+
+    function setupDrawer(doc) {
+        if (!doc || !doc.documentElement || doc.documentElement.hasAttribute("data-catalog-drawer-ready")) return null;
+        doc.documentElement.setAttribute("data-catalog-drawer-ready", "");
+        doc.documentElement.classList.add("yk-catalog-js");
+        var style = doc.createElement("style");
+        style.textContent = DRAWER_CSS;
+        (doc.head || doc.documentElement).appendChild(style);
+        var backdrop = doc.createElement("div");
+        backdrop.hidden = true;
+        backdrop.setAttribute("data-catalog-drawer-backdrop", "");
+        doc.body.appendChild(backdrop);
+        var opener = null;
+
+        function buttons() { return Array.from(doc.querySelectorAll("[data-catalog-drawer-open]")); }
+        function reveal() {
+            Array.from(doc.querySelectorAll("[data-catalog-drawer-open][hidden],[data-catalog-drawer-close][hidden]")).forEach(function (b) { b.removeAttribute("hidden"); });
+        }
+        reveal();
+        function isOpen() { var panel = drawerPanel(doc); return !!(panel && panel.hasAttribute("data-open")); }
+        function open(trigger, options) {
+            var panel = drawerPanel(doc);
+            if (!panel) return;
+            opener = trigger || opener;
+            panel.setAttribute("data-open", "");
+            panel.setAttribute("role", "dialog");
+            panel.setAttribute("aria-modal", "true");
+            backdrop.hidden = false;
+            doc.body.style.overflow = "hidden";
+            buttons().forEach(function (b) { b.setAttribute("aria-expanded", "true"); });
+            panel.setAttribute("tabindex", "-1");
+            // 打开时焦点进面板第一项；AJAX 换掉面板后焦点落在面板本身，读屏从面板开头读起
+            var first = options && options.focus === false ? null : panel.querySelector("a[href],button:not([hidden]),input,select");
+            (first || panel).focus({ preventScroll: true });
+        }
+        function close(restoreFocus) {
+            var panel = drawerPanel(doc);
+            if (panel) {
+                panel.removeAttribute("data-open");
+                panel.setAttribute("role", "region");
+                panel.removeAttribute("aria-modal");
+            }
+            backdrop.hidden = true;
+            doc.body.style.overflow = "";
+            buttons().forEach(function (b) { b.setAttribute("aria-expanded", "false"); });
+            if (restoreFocus !== false) {
+                var target = opener && doc.contains(opener) ? opener : buttons()[0];
+                if (target) target.focus({ preventScroll: true });
+            }
+        }
+        doc.addEventListener("click", function (event) {
+            var trigger = event.target.closest("[data-catalog-drawer-open]");
+            if (trigger) { event.preventDefault(); open(trigger); return; }
+            if (event.target.closest("[data-catalog-drawer-close]") || event.target === backdrop) { event.preventDefault(); close(); }
+        });
+        doc.addEventListener("keydown", function (event) {
+            if (event.key === "Escape" && isOpen()) { event.preventDefault(); close(); }
+        });
+        // 宽屏侧栏模式下面板本来就在侧栏里：窗口拉宽时收起抽屉
+        if (global.matchMedia) {
+            var wide = global.matchMedia("(min-width: 1024px)");
+            var onWide = function () {
+                var panel = drawerPanel(doc);
+                if (wide.matches && panel && panel.getAttribute("data-mode") !== "drawer" && isOpen()) close(false);
+            };
+            if (wide.addEventListener) wide.addEventListener("change", onWide);
+        }
+        return { open: open, close: close, isOpen: isOpen, reveal: reveal };
+    }
+
     function boot(doc) {
+        var drawer = doc && doc.querySelector("[data-catalog-filter-panel]") ? setupDrawer(doc) : null;
         if (!doc || !doc.querySelector("[data-product-catalog][data-catalog-ajax]")) return null;
         if (typeof global.fetch !== "function") return null;
         var loader = createLoader(global.fetch.bind(global));
@@ -140,8 +273,15 @@
                 var next = parsed.querySelector("[data-product-catalog][data-catalog-ajax]");
                 if (!next) throw new Error("catalog-fragment");
                 var imported = doc.importNode ? doc.importNode(next, true) : next.cloneNode(true);
+                var drawerWasOpen = !!(drawer && drawer.isOpen());
                 root.replaceWith(imported);
+                if (drawer) drawer.reveal();
+                if (drawerWasOpen) {
+                    if (drawerPanel(doc)) { drawer.open(null, { focus: false }); options.focus = false; }
+                    else drawer.close(false);
+                }
                 syncHeadMetadata(doc, parsed);
+                syncLanguageLinks(doc, parsed);
                 var status = ensureStatus(imported);
                 announce(status.live, imported.dataset.catalogUpdated || "");
                 if (options.history === "replace") global.history.replaceState({ yikaiCatalog: true }, "", finalUrl.href);
@@ -238,7 +378,7 @@
 
     var api = {
         buildFormUrl: buildFormUrl, createLoader: createLoader, controlledLink: controlledLink,
-        syncHeadMetadata: syncHeadMetadata, boot: boot,
+        syncHeadMetadata: syncHeadMetadata, boot: boot, setupDrawer: setupDrawer, syncLanguageLinks: syncLanguageLinks,
     };
     global.YikaiProductCatalog = api;
     if (typeof module !== "undefined" && module.exports) module.exports = api;

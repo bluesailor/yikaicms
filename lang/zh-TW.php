@@ -8918,6 +8918,8 @@ return [
     'catalog_ajax_retry' => '重試',
     'catalog_price_min' => '最低價格',
     'catalog_price_max' => '最高價格',
+    'catalog_spec_min' => ':name最小值',
+    'catalog_spec_max' => ':name最大值',
     'catalog_category_toggle' => '展開或收起 :name 的子分類',
     'form_invalid_request' => '無效請求',
     'form_invalid_template' => '無效表單',

@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => '다시 시도',
     'catalog_price_min' => '최저 가격',
     'catalog_price_max' => '최고 가격',
+    'catalog_spec_min' => ':name 최솟값',
+    'catalog_spec_max' => ':name 최댓값',
     'catalog_category_toggle' => ':name의 하위 카테고리를 펼치거나 접습니다',
     'form_invalid_request' => '유효하지 않은 요청입니다.',
     'form_invalid_template' => '유효하지 않은 폼입니다.',

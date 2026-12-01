@@ -124,3 +124,56 @@ test('boot quietly leaves native GET navigation in place when fetch is unavailab
         global.fetch = savedFetch;
     }
 });
+
+test('2.3.3 spec range fields collapse to spec_x=min~max, spec keys sort by code before sort, ~ and , stay readable', () => {
+    const savedLocation = global.location;
+    global.location = new URL('https://example.test/product.html');
+    try {
+        const href = buildFormUrl('/product.html', [
+            ['keyword', 'pump'], ['spec_temp', '-20~'], ['spec_material', 'ss304,steel'], ['sort', 'newest'],
+            ['spec_length[min]', ' 10 '], ['spec_length[max]', '50'], ['spec_weight[min]', ''], ['spec_weight[max]', ''], ['page', '3'],
+        ]);
+        assert.equal(href, 'https://example.test/product.html?keyword=pump&spec_length=10~50&spec_material=ss304,steel&spec_temp=-20~&sort=newest');
+        assert.equal(buildFormUrl('/product.html', [['spec_length[max]', '30']]), 'https://example.test/product.html?spec_length=~30');
+        assert.equal(buildFormUrl('/product.html', [['spec_length[min]', ''], ['spec_length[max]', '']]), 'https://example.test/product.html');
+    } finally {
+        if (savedLocation === undefined) delete global.location;
+        else global.location = savedLocation;
+    }
+});
+
+test('2.3.3 AJAX metadata sync adds, updates and removes the robots meta of spec-filtered pages', () => {
+    const element = (attrs) => ({
+        attrs: { ...attrs }, removed: false,
+        getAttribute(name) { return this.attrs[name] ?? null; },
+        setAttribute(name, value) { this.attrs[name] = String(value); },
+        remove() { this.removed = true; current.robots = null; },
+    });
+    const current = { canonical: element({ href: '/product.html?spec_x=1' }), robots: null };
+    const doc = {
+        title: 'Old',
+        head: { appendChild(node) { current.robots = node; } },
+        importNode(node) { return element(node.attrs); },
+        querySelector(selector) { return selector.startsWith('link') ? current.canonical : current.robots; },
+    };
+    const parsed = (robots) => ({
+        title: 'New',
+        querySelector(selector) { return selector.startsWith('link') ? element({ href: '/product.html' }) : (robots ? element({ name: 'robots', content: robots }) : null); },
+    });
+    syncHeadMetadata(doc, parsed('noindex,follow'));
+    assert.equal(current.robots.getAttribute('content'), 'noindex,follow');
+    assert.equal(current.canonical.getAttribute('href'), '/product.html');
+    syncHeadMetadata(doc, parsed('noindex'));
+    assert.equal(current.robots.getAttribute('content'), 'noindex');
+    syncHeadMetadata(doc, parsed(null));
+    assert.equal(current.robots, null);
+});
+
+test('2.3.3 AJAX navigation refreshes the header language links so filters follow a language switch', () => {
+    const { syncLanguageLinks } = require('../../assets/js/product-catalog-filter');
+    const link = (lang, href) => ({ attrs: { hreflang: lang, href }, getAttribute(n) { return this.attrs[n] ?? null; }, setAttribute(n, v) { this.attrs[n] = v; } });
+    const current = [link('en', '/en/product-en.html'), link('ja', '/ja/product-ja.html'), link('en', '/en/product-en.html')];
+    const fetched = [link('en', '/en/product-en.html?spec_material=ss304'), link('ja', '/ja/product-ja.html?spec_material=ss304')];
+    syncLanguageLinks({ querySelectorAll: () => current }, { querySelectorAll: () => fetched });
+    assert.deepEqual(current.map(a => a.getAttribute('href')), ['/en/product-en.html?spec_material=ss304', '/ja/product-ja.html?spec_material=ss304', '/en/product-en.html?spec_material=ss304']);
+});

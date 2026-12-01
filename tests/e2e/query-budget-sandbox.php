@@ -30,6 +30,8 @@ const BUDGET = [
     'plain-cards' => 40, 'component-cards' => 41,
     // 2.1.1：同一循环，每行两个实例固定在 v1、v2 / 组件套组件；2026-10-15 实测 38 / 35（24 个实例，固定的每个版本读一次快照 + 整页一次修订表检查）
     'pinned-cards' => 43, 'nested-cards' => 41,
+    // 2.3.3 结构化参数筛选（设计 §7.4）：不超过产品列表 + 3（定义表一次、选项计数一次、数值上下界一次；筛选条件本身是列表 / 计数查询里的 EXISTS）
+    'product-list-spec' => 57, 'product-list-spec-tag' => 57, 'product-list-tag' => 57,
 ];
 const N1_SLACK = 4;
 
@@ -41,6 +43,7 @@ const N1_SLACK = 4;
 const ASSET_BUDGET = [
     'home' => [604, 20], 'home-en' => [604, 20], 'page' => [596, 13], 'product' => [436, 14], 'product-list' => [364, 11],
     'news-list' => [350, 10], 'article' => [350, 10], 'case-list' => [350, 10], 'search' => [350, 10],
+    'product-list-spec' => [364, 11], 'product-list-spec-tag' => [364, 11], 'product-list-tag' => [364, 11],
     'plain-cards' => [350, 10], 'component-cards' => [350, 10], 'pinned-cards' => [350, 10], 'nested-cards' => [350, 10],
 ];
 
@@ -112,7 +115,24 @@ if ($argv[1] === "seed") {
     if (!$article || !$product || !$case) { echo "{}"; exit(1); }
     foreach ($copy("contents", $article, "qb-article-", 30) as $id) for ($k = 1; $k <= 6; $k++) setMeta("content", $id, "qb_field_" . $k, "v" . $k);
     foreach ($copy("contents", $case, "qb-case-", 30) as $id) for ($k = 1; $k <= 6; $k++) setMeta("content", $id, "qb_field_" . $k, "v" . $k);
-    foreach ($copy("products", $product, "qb-product-", 30) as $id) for ($k = 1; $k <= 6; $k++) setMeta("product", $id, "qb_field_" . $k, "v" . $k);
+    $qbProducts = $copy("products", $product, "qb-product-", 30);
+    foreach ($qbProducts as $id) for ($k = 1; $k <= 6; $k++) setMeta("product", $id, "qb_field_" . $k, "v" . $k);
+    // 2.3.3：四个可筛选参数（选项、数值、范围、是否），30 个产品都有值；一个标签、一个品牌供组合筛选
+    require_once ROOT_PATH . "/includes/ProductSpecs.php";
+    ProductSpecDefs::create(["code" => "material", "value_type" => "option", "filterable" => 1, "labels" => ["zh-CN" => "材质", "en" => "Material"],
+        "options" => [["code" => "ss304", "labels" => ["zh-CN" => "304"]], ["code" => "steel", "labels" => ["zh-CN" => "碳钢"]]]]);
+    ProductSpecDefs::create(["code" => "length", "value_type" => "number", "unit" => "mm", "filterable" => 1, "labels" => ["zh-CN" => "长度"]]);
+    ProductSpecDefs::create(["code" => "temp", "value_type" => "range", "unit" => "℃", "filterable" => 1, "labels" => ["zh-CN" => "温度"]]);
+    ProductSpecDefs::create(["code" => "sealed", "value_type" => "bool", "filterable" => 1, "labels" => ["zh-CN" => "密封"]]);
+    $qbBrand = (int) db()->insert("brands", ["name" => "QB Brand", "slug" => "qb-brand", "lang" => "zh-CN", "status" => 1, "sort_order" => 0]);
+    $qbTag = (int) db()->insert("product_tags", ["name" => "QB tag", "slug" => "qb-tag", "group_name" => "QB", "lang" => "zh-CN", "status" => 1, "sort_order" => 0]);
+    foreach ($qbProducts as $i => $id) {
+        ProductSpecValues::replace($id, "zh-CN", [ProductSpecValues::entry("material", "", $i % 2 ? "steel" : "ss304"),
+            ProductSpecValues::entry("length", "", "", "", (string) (10 + $i), (string) (10 + $i)), ProductSpecValues::entry("temp", "", "", "", "-20", (string) (40 + $i)),
+            ProductSpecValues::entry("sealed", "", "1")]);
+        db()->update("products", ["brand_id" => $qbBrand], "id = ?", [$id]);
+        db()->insert("product_tag_map", ["product_id" => $id, "tag_id" => $qbTag]);
+    }
     // v2.1 组件：同一个 12 行产品循环，一页放普通卡片、一页放组件卡片——组件不能带来按实例的查询
     require_once ROOT_PATH . "/includes/builder/bootstrap.php";
     $master = BloxComponents::processMaster(json_encode(["schema" => 1,
@@ -159,7 +179,8 @@ if ($argv[1] === "seed") {
     $nested = $loopPage("qb-nested-cards", ["id" => "qbo-card", "type" => "component", "data" => ["component" => $outerUuid]]);
     settingModel()->rotateHtmlCacheGeneration();
     echo json_encode(["article" => contentDefaultPrettyUrl($article + ["type" => "article"]), "product" => productPrettyUrl($product),
-        "plain_cards" => $plain, "component_cards" => $components, "pinned_cards" => $pinned, "nested_cards" => $nested], JSON_UNESCAPED_SLASHES);
+        "plain_cards" => $plain, "component_cards" => $components, "pinned_cards" => $pinned, "nested_cards" => $nested,
+        "brand" => $qbBrand, "tag" => $qbTag], JSON_UNESCAPED_SLASHES);
 } elseif ($argv[1] === "pagesize") {
     foreach (["product", "article", "case"] as $kind) settingModel()->set("catalog_" . $kind . "_page_size", $argv[2]);
     settingModel()->rotateHtmlCacheGeneration();
@@ -195,9 +216,12 @@ try {
         'product' => $seed['product'], 'case-list' => '/cases.html', 'page' => '/about/company.html', 'search' => '/search.php?keyword=qb', 'sitemap' => '/sitemap.xml',
         'plain-cards' => $seed['plain_cards'], 'component-cards' => $seed['component_cards'],
         'pinned-cards' => $seed['pinned_cards'], 'nested-cards' => $seed['nested_cards'],
+        'product-list-spec' => '/product.html?spec_length=10~50&spec_material=ss304',
+        'product-list-tag' => '/product.html?brand=' . $seed['brand'] . '&tag=' . $seed['tag'] . '&sort=newest',
+        'product-list-spec-tag' => '/product.html?brand=' . $seed['brand'] . '&tag=' . $seed['tag'] . '&spec_material=ss304,steel&spec_sealed=1&spec_temp=0~&sort=newest',
     ];
     // 搜索每页条数不随栏目设置变，结果链接也不带别名，不参与「条目多了查询数不涨」的对比
-    $listPages = ['news-list', 'product-list', 'case-list'];
+    $listPages = ['news-list', 'product-list', 'case-list', 'product-list-spec', 'product-list-tag', 'product-list-spec-tag'];
     /** 请求一次（先热一次：首个请求会建缓存表等），返回这次请求的语句数 */
     $sqlLog = $site . '/storage/logs/query-sql.log';
     $measure = static function (string $path, string $keep) use ($port, $counts, $sqlLog, $site): array {
@@ -259,6 +283,14 @@ try {
     foreach ($listPages as $name) {
         $check($listed[$name][24] > $listed[$name][6], "$name lists more entries at page size 24 ({$listed[$name][6]} → {$listed[$name][24]})");
         $check($table[$name][24] - $table[$name][6] <= N1_SLACK, "$name has no per-item queries (6 → 24 items: {$table[$name][6]} → {$table[$name][24]})");
+    }
+    // 2.3.3：结构化参数筛选不超过不带筛选的产品列表 + 3（设计 §7.4）
+    foreach ([6, 24] as $size) {
+        // 同样的标签 + 品牌 + 排序，带与不带结构化参数筛选相比
+        foreach (['product-list-spec' => 'product-list', 'product-list-spec-tag' => 'product-list-tag'] as $name => $base) {
+            $check($table[$name][$size] <= $table[$base][$size] + 3,
+                "$name costs at most 3 queries more than $base at page size $size ({$table[$base][$size]} → {$table[$name][$size]})");
+        }
     }
     // 组件卡片页 vs 普通卡片页：同样 12 行循环，组件整页最多多一次查询（母版目录按请求只取一次）
     $componentRendered = substr_count(http($port, $seed['component_cards'])['body'], 'data-yk-component=');

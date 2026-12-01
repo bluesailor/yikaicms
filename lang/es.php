@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => 'Reintentar',
     'catalog_price_min' => 'Precio mínimo',
     'catalog_price_max' => 'Precio máximo',
+    'catalog_spec_min' => ':name mínimo',
+    'catalog_spec_max' => ':name máximo',
     'catalog_category_toggle' => 'Expandir o contraer las subcategorías de :name',
     'form_invalid_request' => 'Solicitud no válida',
     'form_invalid_template' => 'Formulario no válido',

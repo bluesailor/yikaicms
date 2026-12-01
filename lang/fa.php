@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => 'تلاش دوباره',
     'catalog_price_min' => 'حداقل قیمت',
     'catalog_price_max' => 'حداکثر قیمت',
+    'catalog_spec_min' => 'حداقل :name',
+    'catalog_spec_max' => 'حداکثر :name',
     'catalog_category_toggle' => 'باز یا بسته کردن زیردسته‌های :name',
     'form_invalid_request' => 'درخواست نامعتبر.',
     'form_invalid_template' => 'فرم نامعتبر.',

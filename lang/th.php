@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => 'ลองใหม่',
     'catalog_price_min' => 'ราคาต่ำสุด',
     'catalog_price_max' => 'ราคาสูงสุด',
+    'catalog_spec_min' => ':name ต่ำสุด',
+    'catalog_spec_max' => ':name สูงสุด',
     'catalog_category_toggle' => 'ขยายหรือย่อหมวดหมู่ย่อยของ :name',
     'form_invalid_request' => 'คำขอไม่ถูกต้อง',
     'form_invalid_template' => 'แบบฟอร์มไม่ถูกต้อง',

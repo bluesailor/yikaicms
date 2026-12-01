@@ -47,6 +47,8 @@ final class ProductSpecDefs
 
     /** @var array<int,array<string,mixed>>|null */
     private static ?array $cache = null;
+    /** 本进程读定义表失败过（表还没建）：目录不再重试 */
+    private static bool $unavailable = false;
 
     /** @return array<int,array<string,mixed>> 全部定义（id => 定义），按 sort_order、id 排序 */
     public static function all(): array
@@ -71,6 +73,30 @@ final class ProductSpecDefs
         return $out;
     }
 
+    /**
+     * 产品目录可用的筛选参数（启用且勾了「可筛选」）：代码 => 定义，按定义顺序。
+     * 目录每个请求都会走到这里：只读一次定义表（与 all() 共用缓存），不先查表是否存在（那是两条查询）；
+     * 文件已更新、迁移还没跑时读表失败，按「没有筛选参数」处理，目录照 2.3.2 工作。
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    public static function filterable(): array
+    {
+        if (self::$unavailable) return [];
+        try {
+            $out = [];
+            foreach (self::all() as $def) {
+                if ((int) $def['status'] === 1 && (int) $def['filterable'] === 1 && in_array($def['value_type'], self::FILTERABLE_TYPES, true)) {
+                    $out[(string) $def['code']] = $def;
+                }
+            }
+            return $out;
+        } catch (\Throwable) {
+            self::$unavailable = true;
+            return [];
+        }
+    }
+
     public static function find(int $id): ?array
     {
         return self::all()[$id] ?? null;
@@ -85,6 +111,7 @@ final class ProductSpecDefs
     public static function forget(): void
     {
         self::$cache = null;
+        self::$unavailable = false;
     }
 
     /**

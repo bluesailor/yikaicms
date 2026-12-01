@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => 'Thử lại',
     'catalog_price_min' => 'Giá thấp nhất',
     'catalog_price_max' => 'Giá cao nhất',
+    'catalog_spec_min' => ':name tối thiểu',
+    'catalog_spec_max' => ':name tối đa',
     'catalog_category_toggle' => 'Mở rộng hoặc thu gọn danh mục con của :name',
     'form_invalid_request' => 'Yêu cầu không hợp lệ',
     'form_invalid_template' => 'Biểu mẫu không hợp lệ',

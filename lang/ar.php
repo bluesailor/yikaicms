@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => 'إعادة المحاولة',
     'catalog_price_min' => 'أدنى سعر',
     'catalog_price_max' => 'أعلى سعر',
+    'catalog_spec_min' => 'الحد الأدنى لـ :name',
+    'catalog_spec_max' => 'الحد الأقصى لـ :name',
     'catalog_category_toggle' => 'توسيع أو طي الفئات الفرعية لـ :name',
     'form_invalid_request' => 'طلب غير صالح.',
     'form_invalid_template' => 'نموذج غير صالح.',

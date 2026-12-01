@@ -110,7 +110,7 @@ $productCategoryId = (int) ($_vars['productCategoryId'] ?? 0);
 $GLOBALS['currentProductCategoryId'] = $productCategoryId;   // 栏目导航元素据此高亮当前产品分类
 $currentSort = is_scalar($_vars['currentSort'] ?? null) ? (string) $_vars['currentSort'] : 'default';
 foreach (['enabledSorts', 'whereConditions',
-          'facetBrands', 'facetTagGroups', 'facetPrice', 'filterActive',
+          'facetBrands', 'facetTagGroups', 'facetPrice', 'facetSpecs', 'filterActive',
           'selBrandIds', 'selTagIds', 'filterPriceMin', 'filterPriceMax'] as $_k) {
     if (array_key_exists($_k, $_vars)) {
         $$_k = $_vars[$_k];
@@ -128,6 +128,12 @@ unset($_request, $_vars, $_k, $keywordRaw);
 
 if ($isProductType) {
     $canonicalUrl = siteBaseUrl() . ProductCatalogRequest::pageUrl($channel, $productCategory, $page, $catalogQuery);
+    // 2.3.3（设计 D5）：结构化参数筛选页不进索引、canonical 指向不带筛选的目录页；组合无穷多，不能让爬虫逐个收录
+    if (!empty($catalogQuery['spec'])) {
+        $canonicalUrl = siteBaseUrl() . ProductCatalogRequest::unfilteredUrl($channel, $productCategory, $catalogQuery);
+        $metaRobots = 'noindex,follow';
+        if (!headers_sent()) header('X-Robots-Tag: noindex, follow');
+    }
     // 产品分类页、单个产品标签页用分类 / 标签自己的名称与 SEO 设置（此前一律是「产品中心」栏目的标题）
     if ($productCategory !== null) {
         $pageTitle = trim((string) ($productCategory['seo_title'] ?? '')) ?: (string) $productCategory['name'];
@@ -638,6 +644,17 @@ $horizRootChannel = $channel;
         </div>
         <?php endif; ?>
 
+        <?php // 2.3.3 顶栏布局的筛选：按钮打开抽屉（没有脚本时面板显示在列表上方）
+        if ($isProductType && (!empty($facetBrands) || !empty($facetTagGroups) || !empty($facetSpecs))
+            && ($__pfPath = theme_path_optional('partials/product-filter.php'))) {
+            $productFilterMode = 'drawer';
+            $productFilterPart = 'button';
+            require $__pfPath;
+            echo '<div class="mb-6">';
+            $productFilterPart = 'panel';
+            require $__pfPath;
+            echo '</div>';
+        } ?>
         <?php /* 产品顶栏模式：全宽4列网格 */ ?>
         <?php if (!empty($contents)): ?>
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">

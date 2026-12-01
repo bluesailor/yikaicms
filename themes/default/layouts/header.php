@@ -111,6 +111,7 @@ function getChannelUrl(array $channel): string {
     <?php endif; ?>
     <title><?php echo e($fullTitle); ?></title>
     <link rel="canonical" href="<?php echo e($canonicalUrl); ?>">
+    <?php if (!empty($metaRobots)): ?><meta name="robots" content="<?php echo e((string) $metaRobots); ?>"><?php endif; ?>
     <?php echo renderHreflangs(); ?>
     <?php // 没设置且根目录无 favicon.ico 时整条省略：不给客户官网塞厂商图标，
           // 浏览器默认图标比显示别人的品牌好。 ?>

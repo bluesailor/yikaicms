@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => 'Yeniden dene',
     'catalog_price_min' => 'Minimum fiyat',
     'catalog_price_max' => 'Maksimum fiyat',
+    'catalog_spec_min' => 'En düşük :name',
+    'catalog_spec_max' => 'En yüksek :name',
     'catalog_category_toggle' => ':name için alt kategorileri aç veya kapat',
     'form_invalid_request' => 'Geçersiz istek.',
     'form_invalid_template' => 'Geçersiz form.',

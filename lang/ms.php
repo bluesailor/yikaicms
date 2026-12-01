@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => 'Cuba semula',
     'catalog_price_min' => 'Harga minimum',
     'catalog_price_max' => 'Harga maksimum',
+    'catalog_spec_min' => ':name minimum',
+    'catalog_spec_max' => ':name maksimum',
     'catalog_category_toggle' => 'Kembangkan atau runtuhkan subkategori untuk :name',
     'form_invalid_request' => 'Permintaan tidak sah.',
     'form_invalid_template' => 'Borang tidak sah.',

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/frontend_preview.php';
+require_once __DIR__ . '/ProductSpecs.php';
 
 /** One normalization contract for product queries, generated links and HTML cache identities. */
 final class ProductCatalogRequest
@@ -9,10 +10,16 @@ final class ProductCatalogRequest
     private const MAX_IDS = 50;
     private const SORTS = ['default', 'recommend_first', 'newest', 'updated', 'views', 'price_asc', 'price_desc'];
     private const FILTER_KEYS = ['keyword', 'cat', 'sort', 'brand', 'tag', 'pmin', 'pmax', 'page'];
+    /** 结构化参数筛选（2.3.3 设计 §7.1）：一次最多 5 个参数、每个参数最多 20 个选项 */
+    public const MAX_SPEC_PARAMS = 5;
+    public const MAX_SPEC_OPTIONS = 20;
+    private const SPEC_KEY = '/^spec_([a-z][a-z0-9_]{1,63})$/D';
+    private const SPEC_NUMBER = '-?\d{1,12}(?:\.\d{1,6})?';
 
     /**
      * @param array<array-key,mixed> $input
-     * @return array{page:int,keyword:string,cat:string,sort:string,brand:string,tag:string,pmin:string,pmax:string,brand_ids:list<int>,tag_ids:list<int>}
+     * spec：规范化后的 spec_<代码> 查询参数（按代码排序，值已排序/规范）；spec_filters：给 ProductModel 的条件。
+     * @return array{page:int,keyword:string,cat:string,sort:string,brand:string,tag:string,pmin:string,pmax:string,brand_ids:list<int>,tag_ids:list<int>,spec:array<string,string>,spec_filters:list<array<string,mixed>>}
      */
     public static function normalize(array $input): array
     {
@@ -24,10 +31,11 @@ final class ProductCatalogRequest
         $tagIds = self::ids($input['tag'] ?? '') ?? [];
         $pmin = self::price($input['pmin'] ?? '') ?? '';
         $pmax = self::price($input['pmax'] ?? '') ?? '';
+        [$spec, $specFilters] = self::specFilters($input);
         return [
             'page' => $page, 'keyword' => $keyword, 'cat' => $cat, 'sort' => $sort,
             'brand' => implode(',', $brandIds), 'tag' => implode(',', $tagIds), 'pmin' => $pmin, 'pmax' => $pmax,
-            'brand_ids' => $brandIds, 'tag_ids' => $tagIds,
+            'brand_ids' => $brandIds, 'tag_ids' => $tagIds, 'spec' => $spec, 'spec_filters' => $specFilters,
         ];
     }
 
@@ -38,6 +46,9 @@ final class ProductCatalogRequest
         foreach (['keyword', 'brand', 'tag', 'pmin', 'pmax'] as $key) {
             $value = (string) ($normalized[$key] ?? '');
             if ($value !== '') $query[$key] = $value;
+        }
+        foreach ((array) ($normalized['spec'] ?? []) as $key => $value) {
+            if (is_string($key) && is_string($value) && $value !== '') $query[$key] = $value;
         }
         $sort = (string) ($normalized['sort'] ?? 'default');
         if ($sort !== '' && $sort !== 'default') $query['sort'] = $sort;
@@ -122,9 +133,21 @@ final class ProductCatalogRequest
     public static function normalizeCacheQuery(array $input): ?array
     {
         $allowed = array_merge(self::FILTER_KEYS, ['yk_route', 'id', 'slug', 'parent', 'lang', '_lang', 'q', 's']);
-        foreach (array_keys($input) as $key) if (!in_array((string) $key, $allowed, true)) return null;
+        $specKeys = 0;
+        foreach (array_keys($input) as $key) {
+            if (preg_match(self::SPEC_KEY, (string) $key) === 1) { $specKeys++; continue; }
+            if (!in_array((string) $key, $allowed, true)) return null;
+        }
+        if ($specKeys > self::MAX_SPEC_PARAMS) return null;
         $query = [];
         foreach ($input as $key => $raw) {
+            if (preg_match(self::SPEC_KEY, (string) $key) === 1) {
+                // 无效的参数不能与「没筛选」共用一个缓存身份：整串作废
+                $one = self::specFilters([(string) $key => $raw])[0];
+                if (!isset($one[(string) $key])) return null;
+                $query[(string) $key] = $one[(string) $key];
+                continue;
+            }
             if (is_array($raw) || is_object($raw)) return null;
             $value = match ((string) $key) {
                 'page' => ($page = self::positivePage($raw)) === null ? null : (string) $page,
@@ -168,6 +191,135 @@ final class ProductCatalogRequest
         $html = [];
         foreach ($attributes as $name => $value) $html[] = $name . '="' . e($value) . '"';
         return implode(' ', $html);
+    }
+
+    /**
+     * spec_<代码> 参数：定义必须存在、启用、可筛选；选项 / 是否给逗号列表（去重、排序），数值 / 范围给「最小~最大」
+     * （一侧可省略；表单不带脚本时也接受 spec_x[min] / spec_x[max]）。无效的参数整个丢掉（与品牌、标签一致），
+     * 按代码排序后最多留 5 个——同样的筛选得出同样的网址。
+     *
+     * @param array<array-key,mixed> $input
+     * @return array{0:array<string,string>,1:list<array<string,mixed>>} [查询参数, 给 ProductModel 的条件]
+     */
+    public static function specFilters(array $input): array
+    {
+        $found = [];
+        foreach ($input as $key => $raw) {
+            if (preg_match(self::SPEC_KEY, (string) $key, $m) === 1) $found[$m[1]] = $raw;
+        }
+        if ($found === []) return [[], []];
+        $defs = ProductSpecDefs::filterable();
+        ksort($found, SORT_STRING);
+        $query = [];
+        $filters = [];
+        foreach ($found as $code => $raw) {
+            $def = $defs[$code] ?? null;
+            if ($def === null || count($query) >= self::MAX_SPEC_PARAMS) continue;
+            $type = (string) $def['value_type'];
+            if ($type === 'option' || $type === 'bool') {
+                $keys = self::specOptions($raw, $type === 'bool' ? ['0', '1'] : ProductSpecDefs::optionCodes($def));
+                if ($keys === null) continue;
+                $query['spec_' . $code] = implode(',', $keys);
+                $filters[] = ['code' => $code, 'def_id' => (int) $def['id'], 'type' => $type, 'keys' => $keys];
+                continue;
+            }
+            $range = self::specRange($raw);
+            if ($range === null) continue;
+            $query['spec_' . $code] = ($range[0] ?? '') . '~' . ($range[1] ?? '');
+            $filters[] = ['code' => $code, 'def_id' => (int) $def['id'], 'type' => $type, 'min' => $range[0], 'max' => $range[1]];
+        }
+        return [$query, $filters];
+    }
+
+    /**
+     * 筛选查询参数按规范顺序排列：keyword、brand、tag、pmin、pmax、spec_*（按代码）、sort，其余在后。
+     * 面板里切换一个选项时用它，切换出来的链接与分页、规范网址一字不差。
+     * @param array<string,string> $query
+     * @return array<string,string>
+     */
+    public static function orderQuery(array $query): array
+    {
+        $out = [];
+        foreach (['keyword', 'brand', 'tag', 'pmin', 'pmax'] as $key) {
+            if (isset($query[$key])) $out[$key] = $query[$key];
+        }
+        $spec = array_filter($query, static fn (string $key): bool => preg_match(self::SPEC_KEY, $key) === 1, ARRAY_FILTER_USE_KEY);
+        ksort($spec, SORT_STRING);
+        $tail = array_intersect_key($query, ['sort' => 1]) + array_intersect_key($query, ['page' => 1]);
+        return $out + $spec + $tail + $query;
+    }
+
+    /**
+     * 请求里写的 spec_* 是不是规范写法（顺序、排序、去重、数值写法都一致，没有无效项）。
+     * 不是的话目录页 302 到规范网址，地址栏里的筛选链接总是同一个。
+     *
+     * @param array<array-key,mixed> $input 原始 GET
+     * @param array<array-key,mixed> $normalized
+     */
+    public static function specIsCanonical(array $input, array $normalized): bool
+    {
+        $raw = [];
+        foreach ($input as $key => $value) {
+            if (preg_match(self::SPEC_KEY, (string) $key) !== 1) continue;
+            if (!is_scalar($value)) return false;
+            $raw[(string) $key] = (string) $value;
+        }
+        return $raw === (array) ($normalized['spec'] ?? []);
+    }
+
+    /**
+     * 不带任何筛选的目录第 1 页（结构化参数筛选页的 canonical，设计 D5）。只留路由本身的身份：分类、登记的标签页。
+     * @param array<string,mixed> $channel
+     * @param array<string,mixed>|null $category
+     * @param array<array-key,mixed> $normalized
+     */
+    public static function unfilteredUrl(array $channel, ?array $category, array $normalized): string
+    {
+        $base = ['cat' => (string) ($normalized['cat'] ?? '')];
+        $tagIds = (array) ($normalized['tag_ids'] ?? []);
+        if ($category === null && count($tagIds) === 1 && !isDynamicUrlMode()
+            && productRouteModel()->pathFor('product_tag', (int) $tagIds[0]) !== '') {
+            $base['tag'] = (string) (int) $tagIds[0];
+            $base['tag_ids'] = [(int) $tagIds[0]];
+        }
+        return self::pageUrl($channel, $category, 1, $base);
+    }
+
+    /**
+     * @param list<string> $allowed
+     * @return list<string>|null
+     */
+    private static function specOptions(mixed $raw, array $allowed): ?array
+    {
+        if (!is_scalar($raw)) return null;
+        $keys = [];
+        foreach (explode(',', trim((string) $raw)) as $part) {
+            $part = trim($part);
+            if ($part !== '' && in_array($part, $allowed, true)) $keys[$part] = $part;
+        }
+        if ($keys === [] || count($keys) > self::MAX_SPEC_OPTIONS) return null;
+        $keys = array_values($keys);
+        sort($keys, SORT_STRING);
+        return $keys;
+    }
+
+    /** @return array{0:?string,1:?string}|null 规范化的 [最小, 最大]，至少一侧有值且最小 ≤ 最大 */
+    private static function specRange(mixed $raw): ?array
+    {
+        if (is_array($raw)) {
+            $min = $raw['min'] ?? '';
+            $max = $raw['max'] ?? '';
+            if (!is_scalar($min) || !is_scalar($max) || array_diff(array_keys($raw), ['min', 'max']) !== []) return null;
+            $raw = trim((string) $min) . '~' . trim((string) $max);
+        }
+        if (!is_scalar($raw)) return null;
+        $text = str_replace(' ', '', (string) $raw);
+        if (preg_match('/^(' . self::SPEC_NUMBER . ')?~(' . self::SPEC_NUMBER . ')?$/D', $text, $m) !== 1) return null;
+        $min = ($m[1] ?? '') !== '' ? ProductSpecValues::canonicalNumber($m[1]) : null;
+        $max = ($m[2] ?? '') !== '' ? ProductSpecValues::canonicalNumber($m[2]) : null;
+        if ($min === null && $max === null) return null;
+        if ($min !== null && $max !== null && (float) $min > (float) $max) return null;
+        return [$min, $max];
     }
 
     /** @return list<int>|null */

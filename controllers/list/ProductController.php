@@ -48,6 +48,19 @@ final class ProductController extends ListController
             }
         }
 
+        // 2.3.3：spec_* 不是规范写法（顺序、写法、无效项、不带脚本的 [min]/[max] 表单）时 302 到规范网址，
+        // 同样的筛选在地址栏、分享链接、分页与缓存键里都是同一个网址。后台预览与命令行不跳。
+        if (!ProductCatalogRequest::specIsCanonical($_GET, $catalogQuery) && PHP_SAPI !== 'cli' && !headers_sent()
+            && adminDraftPreviewQuery() === [] && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+            header('Cache-Control: no-store');
+            header('Location: ' . ProductCatalogRequest::pageUrl($channel, $productCategory, $page, $catalogQuery), true, 302);
+            exit;
+        }
+        // 参数代码与选项代码不分语言：切换语言时把结构化参数筛选（和排序）带到另一种语言的目录页
+        if ($catalogQuery['spec'] !== [] && class_exists('LocalizedUrl')) {
+            LocalizedUrl::carryQuery(ProductCatalogRequest::filterQuery(['spec' => $catalogQuery['spec'], 'sort' => $catalogQuery['sort']]));
+        }
+
         // 2.1：产品分类页按分类的翻译组给 hreflang / 语言切换（覆盖 list.php 登记的栏目）。
         // 与列表栏目一样不做跳转：分类不是本语言时不登记，仍按路径
         if ($productCategory !== null && class_exists('LocalizedUrl')
@@ -104,7 +117,13 @@ final class ProductController extends ListController
         $facetBrands    = $model->facetBrands($productCategoryId);
         $facetTagGroups = $model->facetTagGroups($productCategoryId);
         $facetPrice     = $model->facetPriceRange($productCategoryId);
-        $filterActive   = (bool) ($brandIds || $selTagIds || $priceMin !== '' || $priceMax !== '');
+        $filterActive   = (bool) ($brandIds || $selTagIds || $priceMin !== '' || $priceMax !== '' || $catalogQuery['spec'] !== []);
+        // 2.3.3 结构化参数（设计 §7）：参数之间 AND、参数内 OR；面板数据按当前分类与语言统计
+        if ($catalogQuery['spec_filters'] !== []) {
+            $where['spec_filters'] = $catalogQuery['spec_filters'];
+        }
+        $specDefs   = ProductSpecDefs::filterable();
+        $facetSpecs = $specDefs !== [] ? self::specFacets($specDefs, $model->facetSpecs($productCategoryId, $specDefs), $catalogQuery['spec_filters']) : [];
 
         // Sort options enabled in the admin settings, used by the view.
         $sortOptionsJson = (string) config('product_sort_options', '["default","newest","views"]');
@@ -122,6 +141,7 @@ final class ProductController extends ListController
             'facetBrands'     => $facetBrands,
             'facetTagGroups'  => $facetTagGroups,
             'facetPrice'      => $facetPrice,
+            'facetSpecs'      => $facetSpecs,
             'filterActive'    => $filterActive,
             'selBrandIds'     => $brandIds,
             'selTagIds'       => $selTagIds,
@@ -141,5 +161,51 @@ final class ProductController extends ListController
             'contents'          => getProducts($productCategoryId, $perPage, $offset, $where),
             'total'             => getProductsCount($productCategoryId, $where),
         ];
+    }
+
+    /**
+     * 筛选面板用的结构化参数块（按定义顺序）：标签与选项名按本站内容语言取，选中的选项即使计数为 0 也显示（可取消）。
+     *
+     * @param array<string,array<string,mixed>> $defs
+     * @param array{options:array<int,array<string,int>>,bounds:array<int,array{min:string,max:string}>} $facets
+     * @param list<array<string,mixed>> $selected
+     * @return list<array<string,mixed>>
+     */
+    private static function specFacets(array $defs, array $facets, array $selected): array
+    {
+        $lang = siteLang();
+        $chosen = [];
+        foreach ($selected as $filter) $chosen[(string) $filter['code']] = $filter;
+        $blocks = [];
+        foreach ($defs as $code => $def) {
+            $id = (int) $def['id'];
+            $type = (string) $def['value_type'];
+            $pick = $chosen[$code] ?? null;
+            $block = ['code' => $code, 'param' => 'spec_' . $code, 'type' => $type, 'label' => ProductSpecDefs::label($def, $lang),
+                'unit' => (string) $def['unit'], 'active' => $pick !== null];
+            if ($type === 'option' || $type === 'bool') {
+                $counts = $facets['options'][$id] ?? [];
+                $keys = (array) ($pick['keys'] ?? []);
+                $choices = $type === 'bool' ? ['1' => __('yes'), '0' => __('no')] : [];
+                if ($type === 'option') foreach (ProductSpecDefs::optionCodes($def) as $option) $choices[$option] = ProductSpecDefs::optionLabel($def, $option, $lang);
+                $options = [];
+                foreach ($choices as $option => $label) {
+                    $on = in_array((string) $option, $keys, true);
+                    $count = (int) ($counts[(string) $option] ?? 0);
+                    if ($count > 0 || $on) $options[] = ['code' => (string) $option, 'label' => $label, 'cnt' => $count, 'on' => $on];
+                }
+                if ($options === []) continue;
+                $block['options'] = $options;
+            } else {
+                $bounds = $facets['bounds'][$id] ?? null;
+                if ($bounds === null && $pick === null) continue;
+                $block['lo'] = $bounds['min'] ?? '';
+                $block['hi'] = $bounds['max'] ?? '';
+                $block['min'] = (string) ($pick['min'] ?? '');
+                $block['max'] = (string) ($pick['max'] ?? '');
+            }
+            $blocks[] = $block;
+        }
+        return $blocks;
     }
 }

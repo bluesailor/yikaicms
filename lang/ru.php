@@ -8917,6 +8917,8 @@ return [
     'catalog_ajax_retry' => 'Повторить',
     'catalog_price_min' => 'Минимальная цена',
     'catalog_price_max' => 'Максимальная цена',
+    'catalog_spec_min' => ':name от',
+    'catalog_spec_max' => ':name до',
     'catalog_category_toggle' => 'Развернуть или свернуть подкатегории :name',
     'form_invalid_request' => 'Недопустимый запрос',
     'form_invalid_template' => 'Недопустимая форма',

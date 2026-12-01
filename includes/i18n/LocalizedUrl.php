@@ -29,6 +29,8 @@ final class LocalizedUrl
 
     /** @var array<string,array{siblings:callable,url:callable}> 插件登记的实体类型 */
     private static array $kinds = [];
+    /** @var array<string,string> 语言切换时带到目标语言目录页的查询参数（2.3.3 结构化参数筛选） */
+    private static array $carry = [];
 
     /**
      * 插件实体接入多语言网址：$siblings($row) 返回同一翻译组里已发布的行（含自己，每行要有 lang），
@@ -79,6 +81,16 @@ final class LocalizedUrl
     public static function reset(): void
     {
         self::$entity = null;
+        self::$carry = [];
+    }
+
+    /**
+     * 目录页的筛选参数不分语言（结构化参数与选项按代码）：登记后，语言切换到本页其他语言版本时带上它们。
+     * 去不到对应版本、退回该语言首页时不带。 @param array<string,string> $query
+     */
+    public static function carryQuery(array $query): void
+    {
+        self::$carry = $query;
     }
 
     /**
@@ -172,7 +184,23 @@ final class LocalizedUrl
     {
         if (self::$entity === null || self::$entity['page'] > 1) return null;
         $alternates = self::alternates(self::$entity['kind'], self::$entity['row']);
-        return $alternates[$lang] ?? langUrl('/', $lang);
+        if (!isset($alternates[$lang])) return langUrl('/', $lang);
+        return self::$carry === [] ? $alternates[$lang] : self::withQuery($alternates[$lang], self::$carry);
+    }
+
+    /** @param array<string,string> $extra */
+    private static function withQuery(string $url, array $extra): string
+    {
+        $hash = '';
+        if (($pos = strpos($url, '#')) !== false) { $hash = substr($url, $pos); $url = substr($url, 0, $pos); }
+        $base = $url;
+        $query = [];
+        if (($pos = strpos($url, '?')) !== false) {
+            parse_str(substr($url, $pos + 1), $query);
+            $base = substr($url, 0, $pos);
+        }
+        $encoded = http_build_query(array_merge($query, $extra), '', '&', PHP_QUERY_RFC3986);
+        return $base . ($encoded !== '' ? '?' . $encoded : '') . $hash;
     }
 
     /**

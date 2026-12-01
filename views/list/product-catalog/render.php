@@ -45,6 +45,14 @@ $pcToolbarVariant = $pcNav === 'sidebar' ? 'main' : 'full';
         <?php endif; ?>
 
         <div class="flex-1 min-w-0">
+            <?php // 2.3.3 筛选入口：侧栏模式在窄屏把侧栏面板收进抽屉；顶栏 / 工具栏模式原来没有筛选，面板在任何宽度都是抽屉
+            if ($isProductType && ($__pfPath = theme_path_optional('partials/product-filter.php'))) {
+                $productFilterMode = $pcUsesSidebar && $pcShowNav ? 'sidebar' : 'drawer';
+                $productFilterPart = 'button';
+                require $__pfPath;
+                $productFilterPart = 'panel';
+                if (!($pcUsesSidebar && $pcShowNav)) require $__pfPath;
+            } ?>
             <?php if ($pcNav === 'top' && $pcShowNav): ?>
             <div class="mb-6" data-catalog-region="categories"><?php require __DIR__ . '/nav.php'; ?></div>
             <?php endif; ?>

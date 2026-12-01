@@ -164,6 +164,78 @@ class ProductModel extends Model
                 array_push($params, ...$ids);
             }
         }
+
+        // 2.3.3 结构化参数：每个参数一个 EXISTS → 参数之间 AND；选项 value_key IN(...) → 同一参数内 OR；
+        // 数值 / 范围按区间相交（产品的 [num_min, num_max] 与请求的 [最小, 最大] 有交集）。
+        // 值按规范键存（翻译组共用 lang = ''），走 idx_spec_filter / idx_spec_num 或唯一键 uk_spec_value 的前缀。
+        if (!empty($filters['spec_filters']) && is_array($filters['spec_filters'])) {
+            $values = DB_PREFIX . 'product_spec_values';
+            // getCount 不用别名：子查询里裸写 id 会绑到 v.id，所以用表名限定
+            $q = $alias !== '' ? $alias : $this->tableName() . '.';
+            $productKey = "CASE WHEN {$q}translation_group_id > 0 THEN {$q}translation_group_id ELSE {$q}id END";
+            foreach ($filters['spec_filters'] as $filter) {
+                if (!is_array($filter) || (int) ($filter['def_id'] ?? 0) <= 0) continue;
+                $cond = ['v.def_id = ?', "v.lang = ''"];
+                $bind = [(int) $filter['def_id']];
+                if (isset($filter['keys']) && is_array($filter['keys'])) {
+                    $keys = array_values(array_filter(array_map('strval', $filter['keys']), static fn (string $k): bool => $k !== ''));
+                    if ($keys === []) continue;
+                    $cond[] = 'v.value_key IN (' . implode(',', array_fill(0, count($keys), '?')) . ')';
+                    array_push($bind, ...$keys);
+                } else {
+                    $min = $filter['min'] ?? null;
+                    $max = $filter['max'] ?? null;
+                    if ($min === null && $max === null) continue;
+                    if ($min !== null) { $cond[] = 'v.num_max >= ?'; $bind[] = (string) $min; }
+                    if ($max !== null) { $cond[] = 'v.num_min <= ?'; $bind[] = (string) $max; }
+                }
+                $where[] = "EXISTS (SELECT 1 FROM {$values} v WHERE " . implode(' AND ', $cond) . " AND v.product_key = {$productKey})";
+                array_push($params, ...$bind);
+            }
+        }
+    }
+
+    /**
+     * 筛选面板的结构化参数数据（设计 §7.2，D7：只按当前分类与语言统计，不随其他已选条件缩小）。
+     * 两条查询：选项 / 是否每个值的产品数（一条分组查询），数值 / 范围的上下界（一条）。没有可筛选参数时不查。
+     *
+     * @param array<string,array<string,mixed>> $defs ProductSpecDefs::filterable()
+     * @return array{options:array<int,array<string,int>>,bounds:array<int,array{min:string,max:string}>}
+     */
+    public function facetSpecs(int $categoryId, array $defs): array
+    {
+        $out = ['options' => [], 'bounds' => []];
+        $keyed = [];
+        $numeric = [];
+        foreach ($defs as $def) {
+            if (in_array($def['value_type'], ['option', 'bool'], true)) $keyed[] = (int) $def['id'];
+            elseif (in_array($def['value_type'], ['number', 'range'], true)) $numeric[] = (int) $def['id'];
+        }
+        if ($keyed === [] && $numeric === []) return $out;
+        [$catSql, $catParams] = $this->facetCategoryClause($categoryId);
+        if ($this->facetLangEnabled()) {
+            $catSql .= ' AND p.lang = ?';
+            $catParams[] = siteLang();
+        }
+        $from = "FROM {$this->tableName()} p
+               JOIN " . DB_PREFIX . "product_spec_values v
+                 ON v.product_key = CASE WHEN p.translation_group_id > 0 THEN p.translation_group_id ELSE p.id END";
+        $base = "v.lang = '' AND p.status = 1 AND p.deleted_at IS NULL{$catSql}";
+        if ($keyed !== []) {
+            $ph = implode(',', array_fill(0, count($keyed), '?'));
+            $rows = db()->fetchAll("SELECT v.def_id, v.value_key, COUNT(DISTINCT p.id) AS cnt {$from}
+                WHERE v.def_id IN ({$ph}) AND {$base} GROUP BY v.def_id, v.value_key", array_merge($keyed, $catParams));
+            foreach ($rows as $row) $out['options'][(int) $row['def_id']][(string) $row['value_key']] = (int) $row['cnt'];
+        }
+        if ($numeric !== []) {
+            $ph = implode(',', array_fill(0, count($numeric), '?'));
+            $rows = db()->fetchAll("SELECT v.def_id, MIN(v.num_min) AS lo, MAX(v.num_max) AS hi {$from}
+                WHERE v.def_id IN ({$ph}) AND {$base} AND v.num_min IS NOT NULL GROUP BY v.def_id", array_merge($numeric, $catParams));
+            foreach ($rows as $row) {
+                $out['bounds'][(int) $row['def_id']] = ['min' => ProductSpecValues::canonicalNumber((string) $row['lo']), 'max' => ProductSpecValues::canonicalNumber((string) $row['hi'])];
+            }
+        }
+        return $out;
     }
 
     /**

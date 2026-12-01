@@ -8,6 +8,8 @@
  *   旧网址一跳 301 到规范网址且保留查询串；canonical 自洽（规范网址本身 200、不再跳）；hreflang 目标都直接 200；
  *   站点地图只出规范网址（跳转来源、被登记网址取代的默认网址、回收站内容都不进，条目都直接 200）；
  *   分页链接直接 200、不退回旧路径；目录级跳转不成环；子目录不出现重复前缀 /sub/sub。
+ *   2.3.3 产品目录结构化参数筛选：筛选页 200、noindex、canonical 指向不带筛选的目录；非规范写法一跳 302 到规范网址；
+ *   筛选页里的分页、排序与语言切换链接都带着筛选、直接 200。
  *
  * 用法：php tests/e2e/url-matrix-sandbox.php <仓库目录> [只跑的组号,逗号分隔]
  *   沙盒复制 git ls-files 列出的文件：新文件要先 git add。全部通过时删除沙盒，失败时保留供排查。
@@ -150,6 +152,22 @@ if ($argv[1] === "seed") {
     // WordPress 旧网址：?p=4242 → 文章 A
     setMeta("wp_import", 4242, "post", (string) $a["id"]);
     settingModel()->set("wp_legacy_urls", "1");
+    // 2.3.3 产品目录筛选：两个可筛选参数，值放在规范键上（演示产品与 30 个复制品，凑够分页）
+    require_once ROOT_PATH . "/includes/ProductSpecs.php";
+    ProductSpecDefs::create(["code" => "material", "value_type" => "option", "filterable" => 1, "labels" => ["zh-CN" => "材质", "en" => "Material", "ja" => "材質"],
+        "options" => [["code" => "ss304", "labels" => ["zh-CN" => "304 不锈钢", "en" => "Stainless 304"]], ["code" => "steel", "labels" => ["zh-CN" => "碳钢", "en" => "Steel"]]]]);
+    ProductSpecDefs::create(["code" => "length", "value_type" => "number", "unit" => "mm", "filterable" => 1, "labels" => ["zh-CN" => "长度", "en" => "Length"]]);
+    $productRow = db()->fetchOne("SELECT * FROM {$t}products WHERE lang = 'zh-CN' AND status = 1 ORDER BY id LIMIT 1");
+    $copyProduct = $productRow; unset($copyProduct["id"]);
+    for ($i = 1; $i <= 30; $i++) {
+        $id = (int) db()->insert("products", array_merge($copyProduct, ["slug" => "matrix-product-" . $i, "title" => "Matrix product " . $i, "translation_group_id" => 0]));
+        db()->update("products", ["translation_group_id" => $id], "id = ?", [$id]);
+    }
+    foreach (db()->fetchAll("SELECT id, translation_group_id FROM {$t}products WHERE lang = 'zh-CN' AND deleted_at IS NULL") as $i => $row) {
+        $key = (int) $row["translation_group_id"] ?: (int) $row["id"];
+        ProductSpecValues::replace($key, "zh-CN", [ProductSpecValues::entry("material", "", "ss304"), ProductSpecValues::entry("length", "", "", "", (string) (10 + $i), (string) (10 + $i))]);
+    }
+    settingModel()->set("catalog_product_page_size", "6");
     settingModel()->set("html_cache_enabled", "0");
     settingModel()->rotateHtmlCacheGeneration();
     echo json_encode(["a" => (int) $a["id"], "aSlug" => $a["slug"], "defaultA" => $defaultA, "b" => (int) $b["id"], "bSlug" => $b["slug"],
@@ -163,6 +181,9 @@ if ($argv[1] === "seed") {
     settingModel()->set("language_domains_enabled", $lang === "domain" ? "1" : "0");
     settingModel()->rotateHtmlCacheGeneration();
     echo "ok";
+} elseif ($argv[1] === "catalog") {
+    $channel = db()->fetchOne("SELECT * FROM {$t}channels WHERE type = 'product' AND parent_id = 0 AND lang = 'zh-CN' AND status = 1 ORDER BY id LIMIT 1");
+    echo channelUrl($channel);
 }
 PHP;
 
@@ -307,6 +328,49 @@ try {
             $noDouble($r, 'page 2');
         } else {
             echo "     (no page-2 link on news list — skipped)\n";
+        }
+
+        // 8. 2.3.3 产品目录结构化参数筛选：规范网址、noindex、canonical；分页 / 排序 / 语言切换带着筛选
+        $catalog = $B . trim((string) shell_exec(escapeshellarg($php) . ' ' . escapeshellarg($d['site'] . '/e2e-driver.php') . ' catalog ""'));
+        $join = static fn(string $url, string $query): string => $url . (str_contains($url, '?') ? '&' : '?') . $query;
+        $filtered = $join($catalog, 'spec_length=10~200&spec_material=ss304');
+        $plainList = $get($catalog);
+        $r = $get($filtered);
+        $check($r['status'] === 200, "$label spec-filtered catalog is 200 directly", $filtered . ' → ' . $r['status'] . ' ' . $r['location']);
+        $check(str_contains($r['body'], '<meta name="robots" content="noindex,follow">') && stripos($r['headers'], 'X-Robots-Tag: noindex') !== false,
+            "$label spec-filtered catalog is noindex,follow", substr($r['headers'], 0, 300));
+        $check($canonicalOf($r['body']) !== '' && $canonicalOf($r['body']) === $canonicalOf($plainList['body']), "$label spec-filtered canonical is the unfiltered catalog",
+            $canonicalOf($r['body']) . ' vs ' . $canonicalOf($plainList['body']));
+        $check(!str_contains($plainList['body'], 'name="robots"'), "$label unfiltered catalog stays indexable");
+        $noDouble($r, 'spec catalog');
+        $odd = $get($join($catalog, 'spec_material=ss304&spec_length=10.0~200'));
+        $check($odd['status'] === 302 && str_contains($odd['location'], 'spec_length=10~200&spec_material=ss304'), "$label non-canonical spec query 302s to the canonical URL", $odd['status'] . ' ' . $odd['location']);
+        $noDouble($odd, 'spec redirect');
+        $links = static function (string $body, string $pattern): array {
+            preg_match_all('/href="([^"]+)"/', $body, $m);
+            return array_values(array_filter(array_map('html_entity_decode', $m[1]), static fn(string $h): bool => preg_match($pattern, $h) === 1));
+        };
+        $pageTwo = $links($r['body'], '#(?:page[=/-]|_)2#');
+        $check($pageTwo !== [] && str_contains($pageTwo[0], 'spec_length=10~200') && str_contains($pageTwo[0], 'spec_material=ss304'), "$label catalog page-2 link keeps the spec filters", implode(' ', array_slice($pageTwo, 0, 2)));
+        if ($pageTwo !== []) {
+            $p2 = $get($pageTwo[0]);
+            $check($p2['status'] === 200, "$label spec-filtered page 2 is 200 directly", $pageTwo[0] . ' → ' . $p2['status'] . ' ' . $p2['location']);
+        }
+        $sortLinks = $links($r['body'], '#[?&]sort=#');
+        $check($sortLinks !== [] && str_contains(rawurldecode($sortLinks[0]), 'spec_length=10~200') && str_contains(rawurldecode($sortLinks[0]), 'spec_material=ss304'), "$label sort links keep the spec filters", implode(' ', array_slice($sortLinks, 0, 2)));
+        if ($sortLinks !== []) {
+            [$sorted, $sortHops] = $follow($sortLinks[0]);
+            $check($sorted['status'] === 200 && $sortHops <= 1, "$label sorted spec catalog is served (≤ 1 canonical redirect)", $sortLinks[0] . ' → ' . $sorted['status']);
+        }
+        if ($combo['lang'] !== 'single') {
+            $enLinks = $links($r['body'], $combo['lang'] === 'domain' ? '#^http://en\.test#' : ($combo['mode'] === 'query' ? '#lang=en#' : '#' . preg_quote($B, '#') . '/en/#'));
+            $enLinks = array_values(array_filter($enLinks, static fn(string $h): bool => str_contains($h, 'spec_')));
+            $check($enLinks !== [] && str_contains($enLinks[0], 'spec_length=10~200') && str_contains($enLinks[0], 'spec_material=ss304'), "$label language switch to en keeps the spec filters", implode(' ', array_slice($enLinks, 0, 2)));
+            if ($enLinks !== []) {
+                $en = $get($enLinks[0]);
+                $check($en['status'] === 200 && str_contains($en['body'], 'noindex,follow'), "$label en spec-filtered catalog is 200 directly", $enLinks[0] . ' → ' . $en['status'] . ' ' . $en['location']);
+                $noDouble($en, 'en spec catalog');
+            }
         }
     }
 } finally {
