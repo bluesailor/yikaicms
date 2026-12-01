@@ -419,7 +419,7 @@ test('legacy shared statistics: custom labels and numbers survive, old inherited
   const { labels } = JSON.parse(fixture('stats-legacy'));
   const languages = ['zh-CN', 'en', 'ja'];
   const custom = 'Custom for all languages';
-  const expected = (lang, fourth = custom) => [labels[lang][0], labels[lang][1], labels[lang][2], fourth];
+  const expected = (lang, fourth = custom, second = labels[lang][1]) => [labels[lang][0], second, labels[lang][2], fourth];
 
   // Upgraded published document: item 3's old English copy follows each language; item 4's custom label is shared
   const before = await publicStats(browser, baseURL, languages);
@@ -432,18 +432,21 @@ test('legacy shared statistics: custom labels and numbers survive, old inherited
   expect((await canvasStats(page)).labels).toEqual(expected('en'));
   await editStatLabel(page, 3, 'EN custom 4');
   await saveDraft(page);
+  // Item 2 is stored as an empty item, which PHP returns to the editor as []. A field set on it must survive saving.
+  await editStatLabel(page, 1, 'EN item 2 edit');
+  await saveDraft(page);
 
-  for (const [lang, fourth] of [['ja', custom], ['zh-CN', custom], ['en', 'EN custom 4']]) {
+  for (const [lang, fourth, second] of [['ja', custom, undefined], ['zh-CN', custom, undefined], ['en', 'EN custom 4', 'EN item 2 edit']]) {
     await page.evaluate(() => localStorage.clear());
     await openHome(page, lang);
     const stats = await canvasStats(page);
-    expect(stats.labels, lang).toEqual(expected(lang, fourth));
+    expect(stats.labels, lang).toEqual(expected(lang, fourth, second));
     expect(stats.numbers[0], lang).toBe('25+');
   }
 
   await publishFromEditor(page);
   const after = await publicStats(browser, baseURL, languages);
-  expect(after.en.labels).toEqual(expected('en', 'EN custom 4'));
+  expect(after.en.labels).toEqual(expected('en', 'EN custom 4', 'EN item 2 edit'));
   expect(after.ja.labels).toEqual(expected('ja'));
   expect(after['zh-CN'].labels).toEqual(expected('zh-CN'));
   for (const lang of languages) expect(after[lang].numbers, lang).toEqual(before[lang].numbers);

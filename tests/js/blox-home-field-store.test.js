@@ -135,3 +135,17 @@ test("structuralItems materializes sparse column edits before structural takeove
 
     assert.deepEqual(store.structuralItems(seeds, [seeds[1]], true, 12), [seeds[1]]);
 });
+
+test("an item stored as an empty PHP array still keeps a field set on it", () => {
+    // PHP encodes an empty associative array as [], so a statistics item whose only key was removed on save
+    // (for example a per-language label) comes back to the editor as []. A field name set on a JavaScript
+    // array is dropped by JSON.stringify, which silently lost the edit.
+    const element = JSON.parse('{"data":{"block_type":"stats","stats_items":[[],[],[],{"label":"Custom"}]}}');
+
+    assert.equal(store.setValue(element, "stats_items.1.label", "Edited", {}), true);
+    const serialized = JSON.parse(JSON.stringify(element));
+
+    assert.deepEqual(serialized.data.stats_items[1], { label: "Edited" });
+    assert.deepEqual(serialized.data.stats_items[0], []);
+    assert.deepEqual(serialized.data.stats_items[3], { label: "Custom" });
+});
