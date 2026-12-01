@@ -17,6 +17,7 @@ let pageErrors;
 let phpErrors;
 
 test.beforeEach(({ page }, testInfo) => {
+  pageErrors = null;
   test.skip(testInfo.project.name !== 'desktop-1440', 'editor language flows are exercised on the desktop baseline');
   pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
@@ -24,6 +25,8 @@ test.beforeEach(({ page }, testInfo) => {
 });
 
 test.afterEach(() => {
+  // Skipped on tablet/mobile before anything was prepared (same guard as blox-recovery.spec).
+  if (pageErrors === null) return;
   try {
     expect(pageErrors, 'browser page errors').toEqual([]);
     expect(fixture('errors'), 'PHP error log grew').toBe(phpErrors);
