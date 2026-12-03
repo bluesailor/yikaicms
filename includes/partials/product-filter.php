@@ -119,7 +119,7 @@ $chipClass = static fn (bool $on): string => 'inline-flex items-center px-3 py-1
         </div>
         <?php endforeach; ?>
 
-        <?php // ---- 结构化参数（2.3.3）：选项 / 是否为切换链接，数值 / 范围为最小–最大 ---- ?>
+        <?php // ---- 结构化参数（2.3.4）：选项 / 是否为切换链接，数值 / 范围为最小–最大 ---- ?>
         <?php foreach ($facetSpecs as $spec): ?>
         <div class="px-4 py-3" data-catalog-spec="<?php echo e((string) $spec['code']); ?>">
             <div class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2" id="yk-spec-<?php echo e((string) $spec['code']); ?>">

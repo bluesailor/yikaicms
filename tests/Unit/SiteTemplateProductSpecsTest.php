@@ -1,6 +1,6 @@
 <?php
 /**
- * 整站模板里的结构化产品参数（2.3.3 core_data.product_specs）：导出 → 全新安装 → 导入的往返、
+ * 整站模板里的结构化产品参数（2.3.4 core_data.product_specs）：导出 → 全新安装 → 导入的往返、
  * 2.3.2 格式包照常导入、覆盖导入清空被替换目录的参数、坏摘要 / 不支持的契约版本 / 无效引用在写入前拒绝、
  * 导入中途失败时目录与参数一起回滚。完整流程在独立进程里跑（tests/fixtures/site-template-specs-probe.php，SQLite；
  * 设 SITE_TEMPLATE_MYSQL=1 可对一次性 MySQL 库跑同一脚本）。

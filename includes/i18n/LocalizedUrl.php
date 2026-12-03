@@ -29,7 +29,7 @@ final class LocalizedUrl
 
     /** @var array<string,array{siblings:callable,url:callable}> 插件登记的实体类型 */
     private static array $kinds = [];
-    /** @var array<string,string> 语言切换时带到目标语言目录页的查询参数（2.3.3 结构化参数筛选） */
+    /** @var array<string,string> 语言切换时带到目标语言目录页的查询参数（2.3.4 结构化参数筛选） */
     private static array $carry = [];
 
     /**

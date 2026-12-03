@@ -10339,7 +10339,7 @@ voltage|電圧|220V',
     'admin_toolbar_item_visit' => 'サイトを表示',
     'admin_toolbar_item_cache' => 'キャッシュ',
     'admin_toolbar_item_ai' => 'AI アシスタント',
-    // 2.3.3 structured product parameters
+    // 2.3.4 structured product parameters
     'pspec_title' => '製品パラメーター',
     'pspec_settings_tip' => '材質・寸法・温度範囲などのパラメーターをコードで一元管理し、製品編集画面で値を入力します。',
     'pspec_manage' => 'パラメーターを管理',

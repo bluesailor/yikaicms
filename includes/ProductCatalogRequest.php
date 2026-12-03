@@ -10,7 +10,7 @@ final class ProductCatalogRequest
     private const MAX_IDS = 50;
     private const SORTS = ['default', 'recommend_first', 'newest', 'updated', 'views', 'price_asc', 'price_desc'];
     private const FILTER_KEYS = ['keyword', 'cat', 'sort', 'brand', 'tag', 'pmin', 'pmax', 'page'];
-    /** 结构化参数筛选（2.3.3 设计 §7.1）：一次最多 5 个参数、每个参数最多 20 个选项 */
+    /** 结构化参数筛选（2.3.4 设计 §7.1）：一次最多 5 个参数、每个参数最多 20 个选项 */
     public const MAX_SPEC_PARAMS = 5;
     public const MAX_SPEC_OPTIONS = 20;
     private const SPEC_KEY = '/^spec_([a-z][a-z0-9_]{1,63})$/D';

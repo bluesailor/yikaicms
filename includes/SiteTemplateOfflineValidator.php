@@ -91,7 +91,7 @@ final class SiteTemplateOfflineValidator
             }
             if ($manifest['version'] !== SiteTemplateProductSpecs::MANIFEST_VERSION && ($manifest['version'] === 2) !== !empty($manifest['plugin_data'])) throw new RuntimeException('Invalid plugin-data format contract');
             try {
-                SiteTemplateProductSpecs::validate($manifest);   // core_data.product_specs (2.3.3): contract, version, checksum, references
+                SiteTemplateProductSpecs::validate($manifest);   // core_data.product_specs (2.3.4): contract, version, checksum, references
             } catch (RuntimeException $error) {
                 throw new RuntimeException('Invalid structured product specifications (' . $error->getMessage() . ')');
             }

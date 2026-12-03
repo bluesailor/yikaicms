@@ -1,6 +1,6 @@
 <?php
 /**
- * 产品编辑页的「参数」面板（2.3.3 结构化参数），放在旧规格参数编辑器上方。
+ * 产品编辑页的「参数」面板（2.3.4 结构化参数），放在旧规格参数编辑器上方。
  *
  * 提交约定（ProductEditDraft::form / ProductSpecValues::postedInput）：
  *   spec[代码] = 选项代码列表 / 数值 / {min,max} / '1' '0' / 文本，__present_spec[代码] = 1（控件出现过；空值 = 清除）；

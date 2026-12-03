@@ -52,7 +52,7 @@ final class ProductCatalogElementTest extends TestCase
         self::assertStringContainsString('/admin/blox_editor.php?id=', $admin);
     }
 
-    /** 2.3.4：经典布局从控制器取的筛选变量，Blox 产品目录的运行时上下文一个都不能少（2.3.3 漏了 facetSpecs）。 */
+    /** 2.3.4：经典布局从控制器取的筛选变量，Blox 产品目录的运行时上下文一个都不能少（结构化参数 step 7 漏了 facetSpecs）。 */
     public function testBloxCatalogContextCarriesEveryControllerFacet(): void
     {
         $list = (string) file_get_contents(ROOT_PATH . '/list.php');

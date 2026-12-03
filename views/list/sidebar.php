@@ -201,7 +201,7 @@ $productCatalogGridClass = [
 
             <?php /* 右侧产品列表 */ ?>
             <div class="flex-1 min-w-0">
-                <?php // 窄屏「筛选」按钮：侧栏面板收进抽屉（2.3.3），宽屏隐藏
+                <?php // 窄屏「筛选」按钮：侧栏面板收进抽屉（2.3.4），宽屏隐藏
                 if ($productCatalogHasSidebar && $productCatalogShowCategories && $isProductType && ($__pfPath = theme_path_optional('partials/product-filter.php'))) {
                     $productFilterMode = 'sidebar';
                     $productFilterPart = 'button';

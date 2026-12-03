@@ -1,6 +1,6 @@
 <?php
 /**
- * 整站模板里的结构化产品参数（2.3.3）：manifest 的 core_data.product_specs 区块。
+ * 整站模板里的结构化产品参数（2.3.4）：manifest 的 core_data.product_specs 区块。
  *
  * - 两张参数表不是可移植表（SiteTemplateData::TABLES 与 site-template-schema 不变），所以已有的整站模板照常导入。
  * - 站里有参数定义时才导出这个区块，manifest 版本记为 3；没有定义的站导出的包与 2.3.2 完全相同（版本 1 / 2）。

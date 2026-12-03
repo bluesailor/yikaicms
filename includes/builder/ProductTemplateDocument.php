@@ -74,7 +74,7 @@ final class ProductTemplateDocument
             $specs[] = ['name' => $name, 'value' => $value];
         }
 
-        // 2.3.3 结构化参数（已格式化，见 ProductSpecValues::displayRows）：产品参数元素先列它们，再列旧规格行
+        // 2.3.4 结构化参数（已格式化，见 ProductSpecValues::displayRows）：产品参数元素先列它们，再列旧规格行
         $specRows = [];
         foreach (is_array($input['spec_rows'] ?? null) ? $input['spec_rows'] : [] as $row) {
             if (!is_array($row)) continue;

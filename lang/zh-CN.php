@@ -10267,7 +10267,7 @@ voltage|电压|220V',
     'admin_toolbar_item_visit' => '访问前台',
     'admin_toolbar_item_cache' => '缓存',
     'admin_toolbar_item_ai' => 'AI 助手',
-    // 2.3.3 structured product parameters
+    // 2.3.4 structured product parameters
     'pspec_title' => '产品参数',
     'pspec_settings_tip' => '按参数代码统一管理材质、尺寸、温度范围等参数，产品编辑页按参数填写。',
     'pspec_manage' => '管理参数',

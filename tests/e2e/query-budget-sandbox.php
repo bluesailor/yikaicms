@@ -30,7 +30,7 @@ const BUDGET = [
     'plain-cards' => 40, 'component-cards' => 41,
     // 2.1.1：同一循环，每行两个实例固定在 v1、v2 / 组件套组件；2026-10-15 实测 38 / 35（24 个实例，固定的每个版本读一次快照 + 整页一次修订表检查）
     'pinned-cards' => 43, 'nested-cards' => 41,
-    // 2.3.3 结构化参数筛选（设计 §7.4）：不超过产品列表 + 3（定义表一次、选项计数一次、数值上下界一次；筛选条件本身是列表 / 计数查询里的 EXISTS）
+    // 2.3.4 结构化参数筛选（设计 §7.4）：不超过产品列表 + 3（定义表一次、选项计数一次、数值上下界一次；筛选条件本身是列表 / 计数查询里的 EXISTS）
     'product-list-spec' => 57, 'product-list-spec-tag' => 57, 'product-list-tag' => 57,
 ];
 const N1_SLACK = 4;
@@ -117,7 +117,7 @@ if ($argv[1] === "seed") {
     foreach ($copy("contents", $case, "qb-case-", 30) as $id) for ($k = 1; $k <= 6; $k++) setMeta("content", $id, "qb_field_" . $k, "v" . $k);
     $qbProducts = $copy("products", $product, "qb-product-", 30);
     foreach ($qbProducts as $id) for ($k = 1; $k <= 6; $k++) setMeta("product", $id, "qb_field_" . $k, "v" . $k);
-    // 2.3.3：四个可筛选参数（选项、数值、范围、是否），30 个产品都有值；一个标签、一个品牌供组合筛选
+    // 2.3.4：四个可筛选参数（选项、数值、范围、是否），30 个产品都有值；一个标签、一个品牌供组合筛选
     require_once ROOT_PATH . "/includes/ProductSpecs.php";
     ProductSpecDefs::create(["code" => "material", "value_type" => "option", "filterable" => 1, "card" => 1, "labels" => ["zh-CN" => "材质", "en" => "Material"],
         "options" => [["code" => "ss304", "labels" => ["zh-CN" => "304"]], ["code" => "steel", "labels" => ["zh-CN" => "碳钢"]]]]);
@@ -290,7 +290,7 @@ try {
     foreach (array_keys($cardLabels) as $name) foreach ([6, 24] as $size) {
         $check($cardLabels[$name][$size] >= $listed[$name][$size] && $listed[$name][$size] > 0, "$name shows spec labels on every listed product at page size $size ({$cardLabels[$name][$size]} label lists, {$listed[$name][$size]} products)");
     }
-    // 2.3.3：结构化参数筛选不超过不带筛选的产品列表 + 3（设计 §7.4）
+    // 2.3.4：结构化参数筛选不超过不带筛选的产品列表 + 3（设计 §7.4）
     foreach ([6, 24] as $size) {
         // 同样的标签 + 品牌 + 排序，带与不带结构化参数筛选相比
         foreach (['product-list-spec' => 'product-list', 'product-list-spec-tag' => 'product-list-tag'] as $name => $base) {

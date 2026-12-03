@@ -185,7 +185,7 @@ final class SiteTemplateService
         }
         $pluginPackage = SiteTemplatePluginData::package($pluginData);
         $files += $pluginPackage['files'];
-        // 结构化产品参数（2.3.3）：有定义才写 core_data 并记为版本 3；没有定义的站导出的包与之前完全相同
+        // 结构化产品参数（2.3.4）：有定义才写 core_data 并记为版本 3；没有定义的站导出的包与之前完全相同
         $productSpecs = SiteTemplateProductSpecs::export($data);
         $manifest = ['format' => 'yikaicms-site-template',
             'version' => $productSpecs !== null ? SiteTemplateProductSpecs::MANIFEST_VERSION : ($pluginData === [] ? 1 : 2), 'cms' => CMS_VERSION,

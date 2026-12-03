@@ -165,7 +165,7 @@ class ProductModel extends Model
             }
         }
 
-        // 2.3.3 结构化参数：每个参数一个 EXISTS → 参数之间 AND；选项 value_key IN(...) → 同一参数内 OR；
+        // 2.3.4 结构化参数：每个参数一个 EXISTS → 参数之间 AND；选项 value_key IN(...) → 同一参数内 OR；
         // 数值 / 范围按区间相交（产品的 [num_min, num_max] 与请求的 [最小, 最大] 有交集）。
         // 值按规范键存（翻译组共用 lang = ''），走 idx_spec_filter / idx_spec_num 或唯一键 uk_spec_value 的前缀。
         if (!empty($filters['spec_filters']) && is_array($filters['spec_filters'])) {

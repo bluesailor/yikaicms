@@ -1,6 +1,6 @@
 <?php
 /**
- * Whole-site template round trip for structured product specs (2.3.3, core_data.product_specs).
+ * Whole-site template round trip for structured product specs (2.3.4, core_data.product_specs).
  * SQLite temp file by default; SITE_TEMPLATE_MYSQL=1 uses a uniquely named database on SITE_TEMPLATE_DB_HOST/PORT
  * (an owned, disposable instance — see tests/fixtures/site-template-probe.php for the same convention).
  * Prints one JSON line {passed, checks:[...]}; exit 1 on the first failed check.
@@ -171,7 +171,7 @@ try {
     check(json_decode(json_encode($block['payload']), true) !== null && SiteTemplateProductSpecs::checksum(json_decode(json_encode($block['payload']), true)) === $block['schema']['sha256'],
         'checksum is stable across a JSON round trip');
 
-    // Same site without definitions: the package keeps the pre-2.3.3 format (version 1, no core_data)
+    // Same site without definitions: the package keeps the pre-2.3.4 format (version 1, no core_data)
     $backup = SiteTemplateProductSpecs::backup();
     db()->execute('DELETE FROM ' . DB_PREFIX . 'product_spec_values');
     db()->execute('DELETE FROM ' . DB_PREFIX . 'product_spec_defs');

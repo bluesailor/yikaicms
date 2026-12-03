@@ -4,7 +4,7 @@
     var SPEC_RANGE = /^(spec_[a-z][a-z0-9_]{1,63})\[(min|max)\]$/;
     var SPEC_KEY = /^spec_[a-z][a-z0-9_]{1,63}$/;
 
-    // 结构化参数（2.3.3）：数值表单的 spec_x[min] / spec_x[max] 合成 spec_x=min~max；spec_* 按代码排序、放在 sort 前，
+    // 结构化参数（2.3.4）：数值表单的 spec_x[min] / spec_x[max] 合成 spec_x=min~max；spec_* 按代码排序、放在 sort 前，
     // 与服务端的规范网址一致（不一致时服务端会 302 到规范网址）。「~」「,」不转义，链接好读也好分享。
     function buildFormUrl(action, entries) {
         var url = new URL(action || global.location.href, global.location.href);
@@ -111,7 +111,7 @@
         var canonicalHref = nextCanonical ? nextCanonical.getAttribute("href") : "";
         var canonical = doc.querySelector("link[rel=\"canonical\"]");
         if (canonical && canonicalHref) canonical.setAttribute("href", canonicalHref);
-        // 结构化参数筛选页是 noindex,follow（2.3.3），清掉筛选后去掉
+        // 结构化参数筛选页是 noindex,follow（2.3.4），清掉筛选后去掉
         var nextRobots = parsed.querySelector("meta[name=\"robots\"]");
         var robots = doc.querySelector("meta[name=\"robots\"]");
         if (nextRobots && robots) robots.setAttribute("content", nextRobots.getAttribute("content") || "");
@@ -120,7 +120,7 @@
         if (typeof parsed.title === "string" && parsed.title !== "") doc.title = parsed.title;
     }
 
-    // 语言切换链接在页头、不在目录区域里：AJAX 换了筛选后按取回的页面更新（2.3.3：筛选随语言切换带过去）
+    // 语言切换链接在页头、不在目录区域里：AJAX 换了筛选后按取回的页面更新（2.3.4：筛选随语言切换带过去）
     var LANGUAGE_LINKS = "[data-yk-language-menu] a[hreflang],[data-yk-language-switcher] a[hreflang]";
     function syncLanguageLinks(doc, parsed) {
         if (!doc || !parsed) return;
@@ -135,7 +135,7 @@
         });
     }
 
-    // ---- 筛选抽屉（2.3.3）：窄屏的侧栏面板、顶栏布局的面板。没有脚本时面板原位显示；有脚本时由这里的样式收起 ----
+    // ---- 筛选抽屉（2.3.4）：窄屏的侧栏面板、顶栏布局的面板。没有脚本时面板原位显示；有脚本时由这里的样式收起 ----
     // 按钮在标记里带 hidden（没有脚本时不出现）；Tailwind 的 [hidden] 是 display:none!important，样式盖不过，所以由脚本去掉 hidden、交给下面的样式控制
     var DRAWER_CSS = ""
         + ".yk-catalog-js [data-catalog-drawer-open],.yk-catalog-js [data-catalog-drawer-close]{display:none}"

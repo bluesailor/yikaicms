@@ -10197,7 +10197,7 @@ e.g. steel|Stainless steel',
     'admin_toolbar_item_visit' => 'Visit Site',
     'admin_toolbar_item_cache' => 'Cache',
     'admin_toolbar_item_ai' => 'AI Assistant',
-    // 2.3.3 structured product parameters
+    // 2.3.4 structured product parameters
     'pspec_title' => 'Product parameters',
     'pspec_settings_tip' => 'Manage parameters such as material, size or temperature range by code; values are entered on the product edit page.',
     'pspec_manage' => 'Manage parameters',

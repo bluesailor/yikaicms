@@ -1,10 +1,10 @@
 <?php
 /**
- * 2.3.3 structured spec values through the product edit draft on the owned, disposable MySQL site.
+ * 2.3.4 structured spec values through the product edit draft on the owned, disposable MySQL site.
  * Included by product-drafts-mysql.php (guards, $check, $output, $action and the `worker` action live there).
  *
  *   spec-drafts   draft / preview / apply / restore, two language versions applying at once,
- *                 forced failure while writing values, drafts and history saved before 2.3.3
+ *                 forced failure while writing values, drafts and history saved before 2.3.4
  *   spec-preview  child process: preview context of one version, built by ProductEditDraft::previewContext()
  */
 declare(strict_types=1);
@@ -154,7 +154,7 @@ $race = static function (array $jobs, int|array $lockIds, ?Closure $change = nul
 $entry = static fn (string $def, string $lang = '', string $key = '', string $text = '', ?string $num = null): array
     => ProductSpecValues::entry($def, $lang, $key, $text, $num, $num);
 
-// ── 1. Drafts and revisions saved before 2.3.3 (snapshots without specv/smap, 2.3.2 fingerprint formula) ──
+// ── 1. Drafts and revisions saved before 2.3.4 (snapshots without specv/smap, 2.3.2 fingerprint formula) ──
 $legacyFingerprint = static function (array $snapshot): string {
     $fields = array_map(static fn (mixed $value): string => (string) $value, $snapshot['fields']);
     ksort($fields);
@@ -174,19 +174,19 @@ $legacyHistoryId = (int) $db->getPdo()->lastInsertId();
 $db->insert('content_revisions', ['target_type' => 'product_edit_draft', 'target_id' => $solo, 'lang' => 'zh-CN',
     'snapshot' => json_encode($legacyDraft, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'summary' => 'legacy', 'admin_id' => 1, 'admin_name' => 'legacy', 'created_at' => 1]);
 $check(ProductEditDraft::snapshot(contentRevisionModel()->productEditDraft($solo))['base'] === ProductEditDraft::fingerprint(ProductEditDraft::live(productModel()->find($solo))),
-    'a working draft saved before 2.3.3 is still current after the upgrade');
+    'a working draft saved before 2.3.4 is still current after the upgrade');
 $preview = $runPhp('spec-preview', ['id' => $solo, 'revision' => 0, 'siblings' => []]);
-$check($preview['ok'] && !$preview['has_specv'] && $preview['self'] === [] && $preview['map'] === '', 'preview of a pre-2.3.3 draft falls back to the (empty) published values');
+$check($preview['ok'] && !$preview['has_specv'] && $preview['self'] === [] && $preview['map'] === '', 'preview of a pre-2.3.4 draft falls back to the (empty) published values');
 $save($job($solo, 'apply', ['length' => '12']));
-$check(productModel()->find($solo)['title'] === '旧草稿标题（2.3.2 保存）' && contentRevisionModel()->productEditDraft($solo) === null, 'a pre-2.3.3 draft applies normally');
+$check(productModel()->find($solo)['title'] === '旧草稿标题（2.3.2 保存）' && contentRevisionModel()->productEditDraft($solo) === null, 'a pre-2.3.4 draft applies normally');
 $check($values($solo) === [['code' => 'length', 'lang' => '', 'value_key' => '', 'value_text' => '', 'num_min' => '12.000000', 'num_max' => '12.000000', 'sort_order' => 0]],
-    'values posted with the pre-2.3.3 draft are published with it');
+    'values posted with the pre-2.3.4 draft are published with it');
 $save($job($solo, 'restore') + ['revision' => $legacyHistoryId]);
 $restored = ProductEditDraft::snapshot(contentRevisionModel()->productEditDraft($solo));
 $check($restored['fields']['title'] === '旧草稿产品' && $restored['specv'] === [$entry('length', '', '', '', '12')],
-    'restoring a pre-2.3.3 history entry keeps the current structured values (absent = not part of that version)');
+    'restoring a pre-2.3.4 history entry keeps the current structured values (absent = not part of that version)');
 $save($job($solo, 'apply'));
-$check(productModel()->find($solo)['title'] === '旧草稿产品' && count($values($solo)) === 1, 'applying the restored pre-2.3.3 version leaves the values in place');
+$check(productModel()->find($solo)['title'] === '旧草稿产品' && count($values($solo)) === 1, 'applying the restored pre-2.3.4 version leaves the values in place');
 
 // ── 2. Draft → private preview → apply → restore on the canonical row ──
 $save($job($zh, 'apply', ['material' => ['ss304'], 'length' => '25 mm', 'note' => '中文说明']));
@@ -209,7 +209,7 @@ $check(ProductSpecValues::forProduct($zh, 'zh-CN') === ProductSpecValues::sort([
 $check(metaModel()->get('product', $zh, ProductSpecValues::LEGACY_MAP_META) === '{"Power":"length"}', 'apply publishes the legacy-row map');
 $history = contentRevisionModel()->listFor('product_edit', $zh);
 $previewHistory = $runPhp('spec-preview', ['id' => $zh, 'revision' => $firstHistory, 'siblings' => []]);
-$check($previewHistory['ok'] && $previewHistory['has_specv'] && $previewHistory['self'] === [], 'preview of the first 2.3.3 history entry shows its (empty) values');
+$check($previewHistory['ok'] && $previewHistory['has_specv'] && $previewHistory['self'] === [], 'preview of the first 2.3.4 history entry shows its (empty) values');
 $save($job($zh, 'restore') + ['revision' => (int) $history[0]['id']]);
 $check(ProductEditDraft::snapshot(contentRevisionModel()->productEditDraft($zh))['specv'] === $published, 'restore puts the matching earlier values into the working draft');
 $check(in_array($entry('length', '', '', '', '30'), ProductSpecValues::forProduct($zh, 'zh-CN'), true), 'restore alone does not publish');

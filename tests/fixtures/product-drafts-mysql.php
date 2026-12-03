@@ -447,7 +447,7 @@ if ($action === 'provision') {
         && $beforeHistory === contentRevisionModel()->listFor('product_edit', DRAFT_PROBE_ID)
         && metaModel()->get('product', DRAFT_PROBE_ID, 'draft_note') === 'Original note', 'failed apply preserves metadata, the current draft and history');
 } elseif ($action === 'spec-drafts') {
-    // 2.3.3 structured values in drafts, preview, apply and restore (own file: shares $check / $output with this one)
+    // 2.3.4 structured values in drafts, preview, apply and restore (own file: shares $check / $output with this one)
     require __DIR__ . '/product-spec-drafts-mysql.php';
 }
 

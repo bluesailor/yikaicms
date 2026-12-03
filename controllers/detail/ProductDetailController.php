@@ -60,7 +60,7 @@ final class ProductDetailController extends DetailController
             'prevProduct'     => $prevProduct,
             'nextProduct'     => $nextProduct,
             'productImages'   => $this->parseImages($product),
-            // 2.3.3：结构化参数行在前（spec_rows），旧规格行在后（specs）。对应到参数的旧规格行只在那个参数真的显示时才隐藏
+            // 2.3.4：结构化参数行在前（spec_rows），旧规格行在后（specs）。对应到参数的旧规格行只在那个参数真的显示时才隐藏
             'specs'           => $this->legacySpecs((string) ($product['specs'] ?? ''), $specRows, ProductSpecValues::legacyMapFor($product)),
             'spec_rows'       => $specRows,
         ];
@@ -111,7 +111,7 @@ final class ProductDetailController extends DetailController
      * 规格参数 → [{name, value, stored}] 统一结构（stored = 存储里的名字，旧规格行与参数的对应关系按它记）。
      * 支持四种存储格式：
      *   1. [{name,value}] 列表：直接用
-     *   2. [{key,value}] 列表（旧 CSV 导入）：key 作名称（2.3.3 修正：以前名称是空的）
+     *   2. [{key,value}] 列表（旧 CSV 导入）：key 作名称（2.3.4 修正：以前名称是空的）
      *   3. {key: value} 平面对象（产品编辑器格式）：键映射为预置显示名（缺省用键名），空值跳过
      *   4. 纯文本每行 key:value：按行解析
      * @return array<int,array{name:string,value:string,stored:string}>

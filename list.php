@@ -128,7 +128,7 @@ unset($_request, $_vars, $_k, $keywordRaw);
 
 if ($isProductType) {
     $canonicalUrl = siteBaseUrl() . ProductCatalogRequest::pageUrl($channel, $productCategory, $page, $catalogQuery);
-    // 2.3.3（设计 D5）：结构化参数筛选页不进索引、canonical 指向不带筛选的目录页；组合无穷多，不能让爬虫逐个收录
+    // 2.3.4（设计 D5）：结构化参数筛选页不进索引、canonical 指向不带筛选的目录页；组合无穷多，不能让爬虫逐个收录
     if (!empty($catalogQuery['spec'])) {
         $canonicalUrl = siteBaseUrl() . ProductCatalogRequest::unfilteredUrl($channel, $productCategory, $catalogQuery);
         $metaRobots = 'noindex,follow';
@@ -355,7 +355,7 @@ if ($hasPublishedProductBlox && is_array($productBloxContent)) {
         'facetBrands' => $facetBrands ?? [],
         'facetTagGroups' => $facetTagGroups ?? [],
         'facetPrice' => $facetPrice ?? ['min' => 0, 'max' => 0],
-        'facetSpecs' => $facetSpecs ?? [],   // 2.3.4：Blox 产品目录也显示结构化参数筛选（2.3.3 step 7 漏传，只有经典布局有）
+        'facetSpecs' => $facetSpecs ?? [],   // 2.3.4：Blox 产品目录也显示结构化参数筛选（结构化参数 step 7 漏传，只有经典布局有）
         'filterActive' => $filterActive ?? false,
         'selBrandIds' => $selBrandIds ?? [],
         'selTagIds' => $selTagIds ?? [],
@@ -645,7 +645,7 @@ $horizRootChannel = $channel;
         </div>
         <?php endif; ?>
 
-        <?php // 2.3.3 顶栏布局的筛选：按钮打开抽屉（没有脚本时面板显示在列表上方）
+        <?php // 2.3.4 顶栏布局的筛选：按钮打开抽屉（没有脚本时面板显示在列表上方）
         if ($isProductType && (!empty($facetBrands) || !empty($facetTagGroups) || !empty($facetSpecs))
             && ($__pfPath = theme_path_optional('partials/product-filter.php'))) {
             $productFilterMode = 'drawer';

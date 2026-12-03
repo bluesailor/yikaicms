@@ -46,7 +46,7 @@ return [
         'includes/TranslationState.php',
         'includes/ProductEditDraft.php',
         'includes/ProductSpecs.php',
-        'admin/product_specs.php',          // 2.3.3 参数定义页（产品设置链接进来）
+        'admin/product_specs.php',          // 2.3.4 参数定义页（产品设置链接进来）
         'admin/includes/product_spec_panel.php', // product_edit.php 无条件 require：参数面板
         'includes/partials/product-spec-cards.php', // 2.3.4 产品卡片参数标签（经典卡片、Blox 目录卡片共用）
         'includes/DeliveryChecklist.php',
@@ -102,7 +102,7 @@ return [
         'includes/SiteTemplateData.php',
         'config/site-template-schema.php',
         'includes/SiteTemplatePluginData.php',
-        'includes/SiteTemplateProductSpecs.php',   // SiteTemplateArchive 无条件 require：整站包 core_data.product_specs（2.3.3）
+        'includes/SiteTemplateProductSpecs.php',   // SiteTemplateArchive 无条件 require：整站包 core_data.product_specs（2.3.4）
         'includes/SiteTemplateArchive.php',
         'includes/SiteTemplateService.php',
         'includes/DefaultLangShadow.php',  // SiteTemplateService 与迁移 20260810 共用的默认语言归位规则

@@ -30,7 +30,7 @@ function customRouteQuery(): array
     $params = [];
     parse_str((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_QUERY), $params);
     $kept = array_filter(array_intersect_key($params, array_flip(['keyword', 'sort', 'brand', 'tag', 'pmin', 'pmax', 'page', 'preview'])), 'is_scalar');
-    // 2.3.3 结构化参数筛选 spec_<代码>；不带脚本的数值表单是 spec_x[min] / spec_x[max]，由目录页规范化后跳到 spec_x=min~max
+    // 2.3.4 结构化参数筛选 spec_<代码>；不带脚本的数值表单是 spec_x[min] / spec_x[max]，由目录页规范化后跳到 spec_x=min~max
     foreach ($params as $key => $value) {
         if (preg_match('/^spec_[a-z][a-z0-9_]{1,63}$/D', (string) $key) !== 1) continue;
         if (is_scalar($value) || (is_array($value) && array_filter($value, static fn (mixed $v): bool => !is_scalar($v)) === [])) $kept[(string) $key] = $value;

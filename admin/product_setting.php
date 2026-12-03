@@ -214,7 +214,7 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
 
             <hr>
 
-            <?php /* 结构化产品参数（2.3.3）：定义在单独的页面管理，与这里同一条权限规则 */ ?>
+            <?php /* 结构化产品参数（2.3.4）：定义在单独的页面管理，与这里同一条权限规则 */ ?>
             <div class="flex items-start justify-between gap-4" data-testid="product-specs-link">
                 <div>
                     <span class="font-medium text-gray-800"><?php echo e(__('pspec_title')); ?></span>

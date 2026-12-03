@@ -81,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $id = ProductEditDraft::save($id, $data, (array) ($_POST['ext_fields'] ?? []), $saveMode, postInt('restore_revision'));
     } catch (ProductSpecError $e) {
-        // Structured parameter value rejected (2.3.3): "<parameter>: <reason>" in the admin language.
+        // Structured parameter value rejected (2.3.4): "<parameter>: <reason>" in the admin language.
         error($e->display(getLang()));
     } catch (InvalidArgumentException $e) {
         $key = $e->getMessage();
@@ -140,7 +140,7 @@ $recentTags = $allTags;
 usort($recentTags, fn($a, $b) => $b['latest'] - $a['latest']);
 $recentTags = array_slice($recentTags, 0, 10);
 
-// 结构化参数面板（2.3.3）：显示工作草稿里的值；草稿早于 2.3.3（没有 specv）或没有草稿时显示已发布的值。
+// 结构化参数面板（2.3.4）：显示工作草稿里的值；草稿早于 2.3.4（没有 specv）或没有草稿时显示已发布的值。
 // 选项 / 数值 / 范围 / 是否 由同一产品的各语言版本共用，文本只属于当前语言。
 $specPanel = null;
 if (ProductSpecValues::ready()) {
@@ -970,7 +970,7 @@ function formatSpecValue(value) {
     return String(value);
 }
 
-// The parameter panel (2.3.3) lists the same legacy rows for mapping; refresh it whenever this editor re-renders.
+// The parameter panel (2.3.4) lists the same legacy rows for mapping; refresh it whenever this editor re-renders.
 var renderLegacySpecRows = renderSpecs;
 renderSpecs = function () {
     renderLegacySpecRows();

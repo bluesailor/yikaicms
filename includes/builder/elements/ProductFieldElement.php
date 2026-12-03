@@ -64,7 +64,7 @@ final class ProductFieldElement extends AbstractElement
             $controls[] = $control;
         }
         if ($this->field === 'specs') {
-            // 2.3.3：表格（默认，与以前相同）或定义列表 <dl>
+            // 2.3.4：表格（默认，与以前相同）或定义列表 <dl>
             array_unshift($controls, ['key' => 'spec_markup', 'type' => 'select', 'label' => __('blox_product_specs_markup'),
                 'default' => 'table', 'options' => [
                     'table' => __('blox_product_specs_markup_table'),
@@ -127,7 +127,7 @@ final class ProductFieldElement extends AbstractElement
                 break;
 
             case 'specs':
-                // 2.3.3：结构化参数在前（data-spec 带参数代码），旧规格行在后；只有旧规格的产品输出与以前逐字节相同
+                // 2.3.4：结构化参数在前（data-spec 带参数代码），旧规格行在后；只有旧规格的产品输出与以前逐字节相同
                 $items = [];
                 foreach (is_array($context['spec_rows'] ?? null) ? $context['spec_rows'] : [] as $row) {
                     if (is_array($row)) $items[] = [(string) ($row['label'] ?? ''), (string) ($row['value'] ?? ''), (string) ($row['code'] ?? '')];

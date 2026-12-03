@@ -8,7 +8,7 @@
  *   旧网址一跳 301 到规范网址且保留查询串；canonical 自洽（规范网址本身 200、不再跳）；hreflang 目标都直接 200；
  *   站点地图只出规范网址（跳转来源、被登记网址取代的默认网址、回收站内容都不进，条目都直接 200）；
  *   分页链接直接 200、不退回旧路径；目录级跳转不成环；子目录不出现重复前缀 /sub/sub。
- *   2.3.3 产品目录结构化参数筛选：筛选页 200、noindex、canonical 指向不带筛选的目录；非规范写法一跳 302 到规范网址；
+ *   2.3.4 产品目录结构化参数筛选：筛选页 200、noindex、canonical 指向不带筛选的目录；非规范写法一跳 302 到规范网址；
  *   筛选页里的分页、排序与语言切换链接都带着筛选、直接 200。
  *
  * 用法：php tests/e2e/url-matrix-sandbox.php <仓库目录> [只跑的组号,逗号分隔]
@@ -152,7 +152,7 @@ if ($argv[1] === "seed") {
     // WordPress 旧网址：?p=4242 → 文章 A
     setMeta("wp_import", 4242, "post", (string) $a["id"]);
     settingModel()->set("wp_legacy_urls", "1");
-    // 2.3.3 产品目录筛选：两个可筛选参数，值放在规范键上（演示产品与 30 个复制品，凑够分页）
+    // 2.3.4 产品目录筛选：两个可筛选参数，值放在规范键上（演示产品与 30 个复制品，凑够分页）
     require_once ROOT_PATH . "/includes/ProductSpecs.php";
     ProductSpecDefs::create(["code" => "material", "value_type" => "option", "filterable" => 1, "labels" => ["zh-CN" => "材质", "en" => "Material", "ja" => "材質"],
         "options" => [["code" => "ss304", "labels" => ["zh-CN" => "304 不锈钢", "en" => "Stainless 304"]], ["code" => "steel", "labels" => ["zh-CN" => "碳钢", "en" => "Steel"]]]]);
@@ -330,7 +330,7 @@ try {
             echo "     (no page-2 link on news list — skipped)\n";
         }
 
-        // 8. 2.3.3 产品目录结构化参数筛选：规范网址、noindex、canonical；分页 / 排序 / 语言切换带着筛选
+        // 8. 2.3.4 产品目录结构化参数筛选：规范网址、noindex、canonical；分页 / 排序 / 语言切换带着筛选
         $catalog = $B . trim((string) shell_exec(escapeshellarg($php) . ' ' . escapeshellarg($d['site'] . '/e2e-driver.php') . ' catalog ""'));
         $join = static fn(string $url, string $query): string => $url . (str_contains($url, '?') ? '&' : '?') . $query;
         $filtered = $join($catalog, 'spec_length=10~200&spec_material=ss304');

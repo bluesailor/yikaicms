@@ -101,7 +101,7 @@
                 <file name="plugins/shop/front/checkout.php" />
                 <file name="plugins/shop/front/order.php" />
                 <file name="plugins/shop/front/member-orders.php" />
-                <!-- 2.3.3 产品参数定义页：$pageTitle/$currentMenu/$productNavActiveRoute 供 header.php 与 product_nav.php 使用 -->
+                <!-- 2.3.4 产品参数定义页：$pageTitle/$currentMenu/$productNavActiveRoute 供 header.php 与 product_nav.php 使用 -->
                 <file name="admin/product_specs.php" />
             </errorLevel>
         </UnusedVariable>
@@ -185,7 +185,7 @@
                 <file name="admin/theme_content.php" />
                 <!-- 2.3.1 新增独立入口（后台顶栏设置） -->
                 <file name="admin/toolbar_prefs_api.php" />
-                <!-- 2.3.3 新增独立入口（产品参数定义） -->
+                <!-- 2.3.4 新增独立入口（产品参数定义） -->
                 <file name="admin/product_specs.php" />
                 <!-- 不要在此登记 admin/blox_editor.php 等不随仓库分发的文件：
                      Psalm 在解析配置时就要求 <file> 路径真实存在，文件不在仓库里

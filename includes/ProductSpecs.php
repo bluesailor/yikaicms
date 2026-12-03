@@ -1,6 +1,6 @@
 <?php
 /**
- * 结构化产品参数（2.3.3）：参数定义与已发布参数值。
+ * 结构化产品参数（2.3.4）：参数定义与已发布参数值。
  *
  * - 定义全站一份（不分语言），名称与选项名称按语言存在 JSON 里。
  * - 值挂在产品的规范键上（translation_group_id 大于 0 用它，否则用产品 id）：
@@ -36,7 +36,7 @@ final class ProductSpecDefs
 {
     public const TYPES = ['option', 'number', 'range', 'bool', 'text'];
     public const FILTERABLE_TYPES = ['option', 'number', 'range', 'bool'];
-    public const TRANSLATE_RULES = ['', 'keep', 'label', 'value'];   // 2.4.0 预留，2.3.3 不读
+    public const TRANSLATE_RULES = ['', 'keep', 'label', 'value'];   // 2.4.0 预留，2.3.4 不读
     public const MAX_DEFINITIONS = 200;
     public const MAX_OPTIONS = 200;
     public const MAX_LABEL = 100;
@@ -593,12 +593,12 @@ final class ProductSpecValues
         try {
             return self::forProduct(self::productKey($product), (string) ($product['lang'] ?? ''));
         } catch (\Throwable) {
-            return [];   // 还没升级到 2.3.3 的库（表不存在）：没有结构化参数
+            return [];   // 还没升级到 2.3.4 的库（表不存在）：没有结构化参数
         }
     }
 
     /**
-     * 产品详情的结构化参数行（2.3.3 Phase B）：按定义顺序，只含启用的定义；值已格式化（选项名称、数值加单位、范围、是 / 否、
+     * 产品详情的结构化参数行（2.3.4 Phase B）：按定义顺序，只含启用的定义；值已格式化（选项名称、数值加单位、范围、是 / 否、
      * 本语言文本）。数据来自 forDisplay()：前台读已发布的值，管理员私有预览读正在预览的版本（只对那个产品）。
      * 表不存在或出错时返回 []，产品页照旧只显示旧规格。
      *

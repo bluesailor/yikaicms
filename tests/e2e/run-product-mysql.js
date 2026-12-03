@@ -45,7 +45,7 @@ try {
   run(['tests/fixtures/product-drafts-mysql.php', 'verify-partial'], '07-resumed-upgrade-preservation', true);
   run(['tests/fixtures/product-drafts-mysql.php', 'translation-workers'], '08-translation-workers', true);
   run(['tests/fixtures/product-drafts-mysql.php', 'concurrency'], '09-concurrency', true);
-  // 2.3.3 structured values: two language versions, forced failure while writing values, pre-2.3.3 drafts and history
+  // 2.3.4 structured values: two language versions, forced failure while writing values, pre-2.3.4 drafts and history
   run(['tests/fixtures/product-drafts-mysql.php', 'spec-drafts'], '10-spec-drafts', true);
   report.passed = true;
 } catch (error) {

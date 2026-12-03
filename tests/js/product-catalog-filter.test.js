@@ -125,7 +125,7 @@ test('boot quietly leaves native GET navigation in place when fetch is unavailab
     }
 });
 
-test('2.3.3 spec range fields collapse to spec_x=min~max, spec keys sort by code before sort, ~ and , stay readable', () => {
+test('2.3.4 spec range fields collapse to spec_x=min~max, spec keys sort by code before sort, ~ and , stay readable', () => {
     const savedLocation = global.location;
     global.location = new URL('https://example.test/product.html');
     try {
@@ -142,7 +142,7 @@ test('2.3.3 spec range fields collapse to spec_x=min~max, spec keys sort by code
     }
 });
 
-test('2.3.3 AJAX metadata sync adds, updates and removes the robots meta of spec-filtered pages', () => {
+test('2.3.4 AJAX metadata sync adds, updates and removes the robots meta of spec-filtered pages', () => {
     const element = (attrs) => ({
         attrs: { ...attrs }, removed: false,
         getAttribute(name) { return this.attrs[name] ?? null; },
@@ -169,7 +169,7 @@ test('2.3.3 AJAX metadata sync adds, updates and removes the robots meta of spec
     assert.equal(current.robots, null);
 });
 
-test('2.3.3 AJAX navigation refreshes the header language links so filters follow a language switch', () => {
+test('2.3.4 AJAX navigation refreshes the header language links so filters follow a language switch', () => {
     const { syncLanguageLinks } = require('../../assets/js/product-catalog-filter');
     const link = (lang, href) => ({ attrs: { hreflang: lang, href }, getAttribute(n) { return this.attrs[n] ?? null; }, setAttribute(n, v) { this.attrs[n] = v; } });
     const current = [link('en', '/en/product-en.html'), link('ja', '/ja/product-ja.html'), link('en', '/en/product-en.html')];

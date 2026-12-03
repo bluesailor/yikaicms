@@ -1,6 +1,6 @@
 <?php
 /**
- * 结构化产品参数（2.3.3）：迁移、安装 SQL 一致、定义校验与「有值后锁定」、值的解析 / 规范化 / 发布前复核 / 替换。
+ * 结构化产品参数（2.3.4）：迁移、安装 SQL 一致、定义校验与「有值后锁定」、值的解析 / 规范化 / 发布前复核 / 替换。
  */
 
 declare(strict_types=1);
@@ -31,8 +31,8 @@ final class ProductSpecsTest extends TestCase
         $ext = $legacy['ext'];
         ksort($ext);
         $v232 = hash('sha256', json_encode([$fields, $legacy['route'], $legacy['time'], $ext], JSON_THROW_ON_ERROR));
-        self::assertSame($v232, \ProductEditDraft::fingerprint($legacy), 'snapshot saved before 2.3.3');
-        self::assertSame($v232, \ProductEditDraft::fingerprint($legacy + ['specv' => [], 'smap' => []]), '2.3.3 snapshot without structured data');
+        self::assertSame($v232, \ProductEditDraft::fingerprint($legacy), 'snapshot saved before 2.3.4');
+        self::assertSame($v232, \ProductEditDraft::fingerprint($legacy + ['specv' => [], 'smap' => []]), '2.3.4 snapshot without structured data');
 
         $a = $legacy + ['specv' => [ProductSpecValues::entry('material', '', 'ss304'), ['def' => 'length', 'min' => '25.000', 'max' => 25.0]], 'smap' => []];
         $b = $legacy + ['specv' => [ProductSpecValues::entry('length', '', '', '', '25', '25'), ProductSpecValues::entry('material', '', 'ss304')], 'smap' => []];
@@ -40,7 +40,7 @@ final class ProductSpecsTest extends TestCase
         self::assertSame(\ProductEditDraft::fingerprint($a), \ProductEditDraft::fingerprint($b), 'entry order and number spelling do not matter');
         self::assertNotSame(\ProductEditDraft::fingerprint($b), \ProductEditDraft::fingerprint(array_replace($b, ['smap' => ['Power' => 'length']])), 'the legacy map counts');
 
-        self::assertSame(['product_meta' => $legacy['ext']], \ProductEditDraft::previewContext($legacy), 'pre-2.3.3 version: preview reads published values');
+        self::assertSame(['product_meta' => $legacy['ext']], \ProductEditDraft::previewContext($legacy), 'pre-2.3.4 version: preview reads published values');
         $context = \ProductEditDraft::previewContext(array_replace($b, ['smap' => ['Power' => 'length']]));
         self::assertSame(ProductSpecValues::canonicalList($b['specv']), $context['product_specv']);
         self::assertSame('{"Power":"length"}', $context['product_meta'][ProductSpecValues::LEGACY_MAP_META]);

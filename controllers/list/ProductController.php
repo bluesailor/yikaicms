@@ -48,7 +48,7 @@ final class ProductController extends ListController
             }
         }
 
-        // 2.3.3：spec_* 不是规范写法（顺序、写法、无效项、不带脚本的 [min]/[max] 表单）时 302 到规范网址，
+        // 2.3.4：spec_* 不是规范写法（顺序、写法、无效项、不带脚本的 [min]/[max] 表单）时 302 到规范网址，
         // 同样的筛选在地址栏、分享链接、分页与缓存键里都是同一个网址。后台预览与命令行不跳。
         if (!ProductCatalogRequest::specIsCanonical($_GET, $catalogQuery) && PHP_SAPI !== 'cli' && !headers_sent()
             && adminDraftPreviewQuery() === [] && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
@@ -118,7 +118,7 @@ final class ProductController extends ListController
         $facetTagGroups = $model->facetTagGroups($productCategoryId);
         $facetPrice     = $model->facetPriceRange($productCategoryId);
         $filterActive   = (bool) ($brandIds || $selTagIds || $priceMin !== '' || $priceMax !== '' || $catalogQuery['spec'] !== []);
-        // 2.3.3 结构化参数（设计 §7）：参数之间 AND、参数内 OR；面板数据按当前分类与语言统计
+        // 2.3.4 结构化参数（设计 §7）：参数之间 AND、参数内 OR；面板数据按当前分类与语言统计
         if ($catalogQuery['spec_filters'] !== []) {
             $where['spec_filters'] = $catalogQuery['spec_filters'];
         }

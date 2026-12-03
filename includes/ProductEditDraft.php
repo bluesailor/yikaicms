@@ -7,7 +7,7 @@ require_once __DIR__ . '/ProductSpecs.php';
  * Private working copy and history for the product edit form.
  *
  * Snapshot: {fields, route, time, ext, specv, smap, base}. specv = structured spec values of this row (shared values of the
- * translation group + this language's text values), smap = spec_legacy_map meta (2.3.3). Snapshots written before 2.3.3 have
+ * translation group + this language's text values), smap = spec_legacy_map meta (2.3.4). Snapshots written before 2.3.4 have
  * neither key: absent means "not part of this version" and the published values are kept.
  */
 final class ProductEditDraft
@@ -47,7 +47,7 @@ final class ProductEditDraft
         $ext = $snapshot['ext'];
         ksort($ext);
         $parts = [$fields, $snapshot['route'], $snapshot['time'], $ext];
-        // 2.3.3: structured values join the fingerprint only when present, so products without them keep the 2.3.2 value
+        // 2.3.4: structured values join the fingerprint only when present, so products without them keep the 2.3.2 value
         // and drafts saved before the upgrade are not reported as out of date.
         $specv = ProductSpecValues::canonicalList($snapshot['specv'] ?? []);
         $smap = $snapshot['smap'] ?? [];
@@ -66,8 +66,8 @@ final class ProductEditDraft
 
     /**
      * Extra keys of the private preview context (admin/draft_preview.php) for one product version: ext values for getMeta(),
-     * and, for versions saved by 2.3.3, the structured values (ProductSpecValues::forDisplay) and the legacy-row map.
-     * A version saved before 2.3.3 has neither key: the preview then shows the published values, as applying it would.
+     * and, for versions saved by 2.3.4, the structured values (ProductSpecValues::forDisplay) and the legacy-row map.
+     * A version saved before 2.3.4 has neither key: the preview then shows the published values, as applying it would.
      *
      * @return array{product_meta:array<string,mixed>,product_specv?:list<array<string,mixed>>}
      */
@@ -91,7 +91,7 @@ final class ProductEditDraft
 
     /**
      * Merge the posted form into a base snapshot (the working draft or the published version).
-     * $live supplies the structured values when the base predates 2.3.3 and has none.
+     * $live supplies the structured values when the base predates 2.3.4 and has none.
      */
     public static function form(array $data, array $posted, array $base, array $live = [], string $lang = ''): array
     {
@@ -180,7 +180,7 @@ final class ProductEditDraft
             if ($action === 'restore') {
                 $next = self::historyVersion($id, $revisionId);
                 if (!$row || !$next) throw new InvalidArgumentException('admin_bad_params');
-                // A version saved before 2.3.3 carries no structured values: restoring it keeps the published ones.
+                // A version saved before 2.3.4 carries no structured values: restoring it keeps the published ones.
                 $next += ['specv' => $live['specv'], 'smap' => $live['smap']];
             } else {
                 $next = self::form($data, $posted, $editingDraft && $draft ? $draft : $live, $live, $lang);
