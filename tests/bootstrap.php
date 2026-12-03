@@ -28,7 +28,25 @@ if (!defined('DEBUG'))      define('DEBUG', true);
 if (!defined('YIKAI_BLOX_FEATURE_POLICY_FILE')) define('YIKAI_BLOX_FEATURE_POLICY_FILE', ROOT_PATH . '/tests/fixtures/blox-feature-policy-entitled.php');
 
 // Composer autoloader (Yikai\Tests\* + dev deps).
-require_once ROOT_PATH . '/vendor/autoload.php';
+$composerLoader = require ROOT_PATH . '/vendor/autoload.php';
+// 本机工作树常把 vendor 联接到主目录，那份 autoload（含优化过的 classmap）把 Yikai\Tests\ 指向主目录的 tests/，
+// 用的就是别的版本的 TestCase 与测试库结构。这里改指本树的 tests/，测的始终是本树自己；vendor 就在本树时不起作用。
+if ($composerLoader instanceof \Composer\Autoload\ClassLoader) {
+    $testsPrefix = 'Yikai\\Tests\\';
+    $ownClasses = [];
+    foreach (array_keys($composerLoader->getClassMap()) as $class) {
+        if (str_starts_with($class, $testsPrefix)) {
+            $file = ROOT_PATH . '/tests/' . str_replace('\\', '/', substr($class, strlen($testsPrefix))) . '.php';
+            if (is_file($file)) {
+                $ownClasses[$class] = $file;
+            }
+        }
+    }
+    $composerLoader->addClassMap($ownClasses);
+    $composerLoader->addPsr4($testsPrefix, ROOT_PATH . '/tests/', true);
+    unset($testsPrefix, $ownClasses, $class, $file);
+}
+unset($composerLoader);
 require_once ROOT_PATH . '/tests/editor-source.php';
 
 // The CMS uses non-namespaced classes loaded via require_once. Pull the

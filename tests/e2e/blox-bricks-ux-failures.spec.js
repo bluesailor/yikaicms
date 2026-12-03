@@ -75,8 +75,11 @@ test('session expiry (real cleared session → login redirect) is reported disti
   await page.getByTestId('blox-save').click();
   await expect.poll(() => app(page, a => a.sessionExpired), { timeout: 10000 }).toBe(true);
   await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', 'failed');
-  // 明确的过期提示（zh 站点文案），不是一般"保存失败"
-  await expect(page.locator('text=登录已过期')).toBeVisible();
+  // 明确的过期提示（zh 站点文案），不是一般"保存失败"。只看保存提示（toast）：
+  // 清掉会话后画布预览也会报「登录已过期」（预览横幅与错误面板），按文字找会同时命中三处。
+  const expiredText = await app(page, a => a.uiText.sessionExpired);
+  expect(expiredText).toContain('登录已过期');
+  await expect(page.getByTestId('blox-toast')).toHaveText(expiredText);
   expect(await app(page, a => a.lastServerSaveAt)).toBe(0);
   expect(await app(page, a => JSON.stringify(a.sections).includes('故障场景二'))).toBe(true);
 
@@ -109,7 +112,7 @@ test('permission/CSRF style 403 is a plain failure with the server message, neve
   // 服务器 msg 报出来了，且没有被误报成登录过期
   await expect(page.locator('text=临时权限拒绝')).toBeVisible();
   expect(await app(page, a => a.sessionExpired)).toBe(false);
-  await expect(page.locator('text=登录已过期')).toBeHidden();
+  await expect(page.getByTestId('blox-toast')).not.toContainText('登录已过期');
   expect(await app(page, a => JSON.stringify(a.sections).includes('故障场景二乙'))).toBe(true);
 
   // 放行后就地重试成功
