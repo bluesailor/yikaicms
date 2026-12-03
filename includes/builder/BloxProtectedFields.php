@@ -25,22 +25,31 @@ final class BloxProtectedFields
         $before = [];
         $after = [];
         self::project($trusted, $denied, $before);
-        $stripped = self::project($sections, $denied, $after);
+        $submittedClasses = [];
+        $stripped = self::project($sections, $denied, $after, $submittedClasses);
         $alternative = $before;
+        $convertedClasses = [];
         if ($converted !== null && $converted !== $trusted) {
             $alternative = [];
-            self::project($converted, $denied, $alternative);
+            self::project($converted, $denied, $alternative, $convertedClasses);
         }
         foreach (array_keys($before + $alternative + $after) as $key) {
             $value = $after[$key] ?? null;
-            if ($value !== ($before[$key] ?? null) && $value !== ($alternative[$key] ?? null)) {
+            if ($value === ($before[$key] ?? null)) {
+                continue;
+            }
+            // The replacement class is part of the equivalent conversion, even though
+            // classes are not part of the protected style-preset projection.
+            if ($value !== ($alternative[$key] ?? null)
+                || !isset($convertedClasses[$key])
+                || ($submittedClasses[$key] ?? null) !== $convertedClasses[$key]) {
                 throw new RuntimeException(__('blox_protected_fields_changed'));
             }
         }
         return $stripped;
     }
 
-    private static function project(array $sections, array $denied, array &$protected): array
+    private static function project(array $sections, array $denied, array &$protected, ?array &$classReferences = null): array
     {
         $seen = [];
         foreach ($sections as &$section) {
@@ -61,7 +70,7 @@ final class BloxProtectedFields
                 $columnId = (string) ($column['id'] ?? $ci);
                 foreach ($column['elements'] ?? [] as $ei => $element) {
                     $section['columns'][$ci]['elements'][$ei] = self::element(
-                        $element, $sectionId . '/' . $columnId, $denied, $protected, $seen, false
+                        $element, $sectionId . '/' . $columnId, $denied, $protected, $seen, false, $classReferences
                     );
                 }
             }
@@ -81,10 +90,13 @@ final class BloxProtectedFields
         return $id;
     }
 
-    private static function element(array $element, string $parent, array $denied, array &$protected, array &$seen, bool $inLoop): array
+    private static function element(array $element, string $parent, array $denied, array &$protected, array &$seen, bool $inLoop, ?array &$classReferences): array
     {
         $id = self::identity($element, $seen);
         $data = $element['data'] ?? [];
+        if ($classReferences !== null && $id !== '' && is_array($data['_classes'] ?? null) && $data['_classes'] !== []) {
+            $classReferences['element:' . $id] = [$parent, $element['type'] ?? '', $data['_classes']];
+        }
         $fields = [];
         $keys = [];
         $loopHost = false;
@@ -144,7 +156,7 @@ final class BloxProtectedFields
         }
         foreach ($children as $index => $child) {
             if (is_array($child)) {
-                $data['children'][$index] = self::element($child, $id, $denied, $protected, $seen, $inLoop || $loopHost);
+                $data['children'][$index] = self::element($child, $id, $denied, $protected, $seen, $inLoop || $loopHost, $classReferences);
             }
         }
         if ($loopHost) {

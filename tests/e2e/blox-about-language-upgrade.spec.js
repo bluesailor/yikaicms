@@ -92,3 +92,68 @@ test('pre-fix published snapshot localizes without republishing or changing stor
   const urls = JSON.parse(fixture('converted'));
   await publicLanguages(browser, baseURL, urls, testInfo);
 });
+
+test('homepage About draft and publish isolate older Chinese and English bodies', async ({ page, browser, baseURL }, testInfo) => {
+  test.setTimeout(90_000);
+  fixture('converted');
+  const publicContext = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const visitor = await publicContext.newPage();
+  const originalChinese = '为客户提供专业服务。';
+  const originalEnglish = 'Professional services for our customers.';
+  const newChinese = '客户补丁的中文正文';
+  const newEnglish = 'Customer patch English body';
+  async function publicShows(url, body, absent) {
+    expect((await visitor.goto(url)).status()).toBe(200);
+    await expect(visitor.getByText(body, { exact: true })).toBeVisible();
+    await expect(visitor.getByText(absent, { exact: true })).toHaveCount(0);
+  }
+  async function openLanguage(language, body) {
+    await page.goto('/admin/blox_editor.php?home=1&lang=' + language);
+    await waitPreviewSettled(page);
+    await expect((await frame(page)).getByText(body, { exact: true })).toBeVisible();
+  }
+  async function editAndSave(body) {
+    await page.evaluate(value => {
+      const editor = window.Alpine.$data(document.body);
+      const element = editor.sections[0].columns[0].elements.find(el => el.id.endsWith('_body'));
+      element.data.html = '<p class="text-lg leading-relaxed">' + value + '</p>';
+    }, body);
+    await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', 'dirty');
+    const response = page.waitForResponse(res => res.url().includes('/blox_home_api.php')
+      && res.request().method() === 'POST' && !requestForm(res.request()).has('action'));
+    await page.getByTestId('blox-save').click();
+    expect((await (await response).json()).code).toBe(0);
+    await expectClean(page);
+  }
+  async function publish() {
+    page.once('dialog', dialog => dialog.accept());
+    const response = page.waitForResponse(res => res.url().includes('/blox_home_api.php')
+      && requestForm(res.request()).get('action') === 'publish');
+    await page.getByTestId('blox-publish').click();
+    expect((await (await response).json()).code).toBe(0);
+  }
+  try {
+    await openLanguage('zh-CN', originalChinese);
+    await editAndSave(newChinese);
+    await publicShows('/', originalChinese, newChinese);
+    await publicShows('/en/', originalEnglish, newChinese);
+    await openLanguage('en', originalEnglish);
+    await openLanguage('zh-CN', newChinese);
+    await publish();
+    await publicShows('/', newChinese, originalChinese);
+    await publicShows('/en/', originalEnglish, newChinese);
+    await openLanguage('en', originalEnglish);
+    await editAndSave(newEnglish);
+    await publicShows('/', newChinese, newEnglish);
+    await publicShows('/en/', originalEnglish, newEnglish);
+    await openLanguage('zh-CN', newChinese);
+    await openLanguage('en', newEnglish);
+    await publish();
+    await publicShows('/', newChinese, newEnglish);
+    await publicShows('/en/', newEnglish, newChinese);
+    await openLanguage('en', newEnglish);
+    await page.screenshot({ path: testInfo.outputPath('english-reopened.png') });
+  } finally {
+    await publicContext.close();
+  }
+});

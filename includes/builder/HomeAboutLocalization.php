@@ -76,6 +76,10 @@ final class HomeAboutLocalization
         $legacyByLanguage = [];
         $section = self::map($section, static function (array $element) use ($section, $language, $default, $forEditor, &$target, &$legacyByLanguage): array {
             $data = $element['data'];
+            if (array_key_exists(self::EDIT_KEY, $data)) {
+                // 编辑器提交的画布预览：字段已是编辑语言的显示值（含未保存的改动），不能再按存储值换一遍。
+                return $element;
+            }
             $synthesized = !array_key_exists(self::KEY, $data);
             if ($synthesized) {
                 // Old converters did not retain provenance. Only recognize their exact IDs and field values.
@@ -107,7 +111,8 @@ final class HomeAboutLocalization
                         break;
                     }
                 }
-                if ($authored === null || $authored === $language) {
+                // 写作语言本身的渲染不需要绑定；编辑器里仍要推断出来，保存时才能替其它语言记住译文锚点。
+                if ($authored === null || ($authored === $language && !$forEditor)) {
                     return $element;
                 }
                 $legacy = $legacyByLanguage[$authored];
@@ -120,72 +125,54 @@ final class HomeAboutLocalization
             }
             $binding = $data[self::KEY] ?? null;
             if (!is_array($binding) || !is_string($binding['lang'] ?? null)
-                || !LanguageRegistry::has($binding['lang']) || $binding['lang'] === $language
-                || !is_array($binding['fields'] ?? null)) {
+                || !LanguageRegistry::has($binding['lang']) || !is_array($binding['fields'] ?? null)) {
                 return $element;
             }
-            $target ??= HomeAboutContent::resolve(channelModel()->findBySlugLang('about'));
-            $shown = [];
-            foreach ($binding['fields'] as $field => $entry) {
-                $allowed = match ($element['type'] ?? '') {
-                    'heading' => ['text'], 'text' => ['html'], 'button' => ['text', 'url'], 'image' => ['alt'], default => [],
-                };
-                if (!in_array($field, $allowed, true) || !is_array($entry) || !is_string($entry['source'] ?? null)
-                    || ($data[$field] ?? null) !== $entry['source'] || !is_array($entry['parts'] ?? null)) {
-                    continue;
-                }
-                // 在该语言编辑器里改过的值（已过保存管线净化）优先于站点译文设置。
-                $override = $binding['overrides'][$language][$field] ?? null;
-                if (is_string($override)) {
-                    $data[$field] = $override;
-                    $shown[$field] = $override;
-                    continue;
-                }
-                // Edited fields detach automatically. A missing translation never erases the saved content.
-                $replacements = [];
-                $collisions = [];
-                foreach ($entry['parts'] as $key => $source) {
-                    $allowedKeys = match ($field) {
-                        'url' => ['override_button_url'], 'alt' => ['override_title'],
-                        'html' => ['override_content', 'override_tag_title', 'override_tag_description'],
-                        default => ($element['type'] ?? '') === 'button' ? ['override_button_text'] : ['override_title'],
-                    };
-                    if (!in_array($key, $allowedKeys, true) || !is_string($source) || $source === '' || !isset($target[$key]) || $target[$key] === '') {
-                        continue;
-                    }
-                    if ($field === 'html') {
-                        $needle = self::needle((string) $source);
-                        if ($needle === null || substr_count($entry['source'], $needle) !== 1) {
-                            // 退化串或多处命中：跳过，不做替换。
-                            continue;
-                        }
-                        if (isset($replacements[$needle]) && $replacements[$needle] !== '>' . self::escape($target[$key]) . '<') {
-                            // 标题与描述文本相同，但译文不同：strtr 无法按位置区分，
-                            // 两边都撤掉而不是让后者覆盖前者（F4）。
-                            $collisions[$needle] = true;
-                            continue;
-                        }
-                        $replacements[$needle] = '>' . self::escape($target[$key]) . '<';
-                    } elseif ($entry['source'] === $source) {
-                        $data[$field] = $target[$key];
-                    }
-                }
-                if ($field === 'html') {
-                    foreach (array_keys($collisions) as $needle) {
-                        unset($replacements[$needle]);
-                    }
-                    $data[$field] = $replacements === [] ? $entry['source'] : strtr($entry['source'], $replacements);
-                }
-                if ($data[$field] !== $entry['source']) {
-                    $shown[$field] = $data[$field];
-                }
+            $allowed = match ($element['type'] ?? '') {
+                'heading' => ['text'], 'text' => ['html'], 'button' => ['text', 'url'], 'image' => ['alt'], default => [],
+            };
+            $isSource = $binding['lang'] === $language;
+            if ($isSource && !$forEditor) {
+                return $element;
             }
-            if ($forEditor && $shown !== []) {
+            $target = $isSource ? $target : ($target ?? HomeAboutContent::resolve(channelModel()->findBySlugLang('about')));
+            $shown = [];
+            $shared = [];
+            foreach ($binding['fields'] as $field => $entry) {
+                if (!is_string($field) || !in_array($field, $allowed, true) || !is_array($entry)
+                    || !is_string($entry['source'] ?? null) || !is_array($entry['parts'] ?? null)
+                    || !is_string($data[$field] ?? null)) {
+                    continue;
+                }
+                $value = $data[$field];
+                // 仍跟着绑定的值：转换时的原文，或之后在写作语言编辑器里改出的新原文（current）。
+                $linked = $value === $entry['source'] || (is_string($entry['current'] ?? null) && $value === $entry['current']);
+                if ($isSource) {
+                    // 写作语言编辑器只标记仍跟着绑定的字段；保存时记下新原文，其它语言继续按旧原文取译文。
+                    if ($linked) {
+                        $shown[$field] = $value;
+                        $shared[$field] = $value;
+                    }
+                    continue;
+                }
+                // 在该语言编辑器里改过的值（已过保存管线净化）优先：写作语言之后怎么改都不影响它。
+                $override = $binding['overrides'][$language][$field] ?? null;
+                $display = is_string($override) ? $override
+                    : ($linked ? self::translate((string) ($element['type'] ?? ''), $field, $entry, (array) $target, $value) : $value);
+                $data[$field] = $display;
+                // 编辑器里每个绑定字段都带标记——包括回落显示原文的：在这里的改动只属于这一种语言。
+                $shown[$field] = $display;
+                $shared[$field] = $value;
+            }
+            if ($forEditor) {
+                if ($shown === []) {
+                    return $element;
+                }
                 if ($synthesized) {
                     // 旧快照的推断绑定只放进编辑标记：未改动保存时共享文档保持原样。
                     unset($data[self::KEY]);
                 }
-                $data[self::EDIT_KEY] = ['lang' => $language, 'binding' => $binding, 'shown' => $shown];
+                $data[self::EDIT_KEY] = ['lang' => $language, 'binding' => $binding, 'shown' => $shown, 'shared' => $shared];
             }
             $element['data'] = $data;
             return $element;
@@ -276,8 +263,12 @@ final class HomeAboutLocalization
     }
 
     /**
-     * After the save pipeline: edited fields become per-language overrides (already sanitized),
-     * and the shared document keeps the source text, so editing English never overwrites Chinese.
+     * After the save pipeline, by editing language:
+     * - another language: edited fields become that language's overrides (already sanitized) and the shared
+     *   document keeps its own text, so editing English never overwrites Chinese — also when English was
+     *   showing the Chinese text as a fallback;
+     * - the authoring language: the edited text stays in the shared document and is recorded as the binding's
+     *   current source, so other languages keep their translation (anchored to the original) and overrides.
      * @param array<int,mixed> $sections @return array<int,mixed>
      */
     public static function fromEditor(array $sections): array
@@ -296,22 +287,37 @@ final class HomeAboutLocalization
                 $element['data'] = $data;
                 $language = is_array($edit) && is_string($edit['lang'] ?? null) ? $edit['lang'] : '';
                 $binding = is_array($data[self::KEY] ?? null) ? $data[self::KEY] : ($edit['binding'] ?? null);
-                if (!LanguageRegistry::has($language) || !is_array($binding)
-                    || ($binding['lang'] ?? '') === $language || !is_array($binding['fields'] ?? null)) {
+                if (!LanguageRegistry::has($language) || !is_array($binding) || !is_string($binding['lang'] ?? null)
+                    || !LanguageRegistry::has($binding['lang']) || !is_array($binding['fields'] ?? null)) {
                     return $element;
                 }
+                $isSource = $binding['lang'] === $language;
                 $changed = (array) ($edit['changed'] ?? []);
+                $shared = is_array($edit['shared'] ?? null) ? $edit['shared'] : [];
                 $edited = false;
                 foreach ((array) ($edit['fields'] ?? []) as $field) {
-                    $source = $binding['fields'][$field]['source'] ?? null;
+                    $source = is_string($field) ? ($binding['fields'][$field]['source'] ?? null) : null;
                     if (!is_string($field) || !is_string($source) || !array_key_exists($field, $data)) {
                         continue;
                     }
-                    if (in_array($field, $changed, true) && is_string($data[$field])) {
+                    $isChanged = in_array($field, $changed, true) && is_string($data[$field]);
+                    if ($isSource) {
+                        if ($isChanged) {
+                            if ($data[$field] === $source) {
+                                unset($binding['fields'][$field]['current']);
+                            } else {
+                                $binding['fields'][$field]['current'] = $data[$field];
+                            }
+                            $edited = true;
+                        }
+                        continue;
+                    }
+                    if ($isChanged) {
                         $binding['overrides'][$language][$field] = $data[$field];
                         $edited = true;
                     }
-                    $data[$field] = $source;
+                    // 共享文档放回打开编辑器时存的值（标记来自客户端，再过一遍同一套净化）；旧标记没有它时用绑定原文。
+                    $data[$field] = self::sanitizeField($element, $field, $shared[$field] ?? $source);
                 }
                 if ($edited) {
                     $data[self::KEY] = $binding;
@@ -321,6 +327,56 @@ final class HomeAboutLocalization
             });
         }
         return $sections;
+    }
+
+    /** 译文：按转换时的原文定位站点值，换成当前语言的站点译文；没有可用译文时返回当前值。 @param array<string,mixed> $entry @param array<string,string> $target */
+    private static function translate(string $type, string $field, array $entry, array $target, string $value): string
+    {
+        $replacements = [];
+        $collisions = [];
+        $translated = $entry['source'];
+        foreach ($entry['parts'] as $key => $source) {
+            $allowedKeys = match ($field) {
+                'url' => ['override_button_url'], 'alt' => ['override_title'],
+                'html' => ['override_content', 'override_tag_title', 'override_tag_description'],
+                default => $type === 'button' ? ['override_button_text'] : ['override_title'],
+            };
+            if (!in_array($key, $allowedKeys, true) || !is_string($source) || $source === '' || !isset($target[$key]) || $target[$key] === '') {
+                continue;
+            }
+            if ($field === 'html') {
+                $needle = self::needle($source);
+                if ($needle === null || substr_count($entry['source'], $needle) !== 1) {
+                    // 退化串或多处命中：跳过，不做替换。
+                    continue;
+                }
+                if (isset($replacements[$needle]) && $replacements[$needle] !== '>' . self::escape($target[$key]) . '<') {
+                    // 标题与描述文本相同，但译文不同：strtr 无法按位置区分，
+                    // 两边都撤掉而不是让后者覆盖前者（F4）。
+                    $collisions[$needle] = true;
+                    continue;
+                }
+                $replacements[$needle] = '>' . self::escape($target[$key]) . '<';
+            } elseif ($entry['source'] === $source) {
+                $translated = $target[$key];
+            }
+        }
+        if ($field === 'html') {
+            foreach (array_keys($collisions) as $needle) {
+                unset($replacements[$needle]);
+            }
+            $translated = $replacements === [] ? $entry['source'] : strtr($entry['source'], $replacements);
+        }
+        // A missing translation never erases the saved content: it falls back to the current text.
+        return $translated !== $entry['source'] ? $translated : $value;
+    }
+
+    /** 与保存管线同一套元素净化，只取一个字段。 @param array<string,mixed> $element */
+    private static function sanitizeField(array $element, string $field, mixed $value): mixed
+    {
+        $probe = ['id' => 'probe', 'type' => (string) ($element['type'] ?? ''), 'data' => [$field => $value]];
+        $normalized = BloxDocumentPipeline::normalizeSections([['columns' => [['elements' => [$probe]]]]], 'home_about');
+        return $normalized[0]['columns'][0]['elements'][0]['data'][$field] ?? '';
     }
 
     /**

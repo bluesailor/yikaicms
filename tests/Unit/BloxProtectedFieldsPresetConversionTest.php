@@ -61,6 +61,7 @@ final class BloxProtectedFieldsPresetConversionTest extends TestCase
         $cases = [
             'switch to an unconverted preset' => self::sections(['_global_style' => 's_plain', '_global_style_snapshot' => self::SNAPSHOT]),
             'switch to another converted preset' => self::sections(['_global_style' => 's_alt', '_global_style_snapshot' => self::SNAPSHOT]),
+            'conversion preserves the replacement class' => self::sections([]),
             'edit the snapshot' => self::sections(['_global_style' => 's_card', '_global_style_snapshot' => ['background' => '#000000'] + self::SNAPSHOT]),
             'add a preset to another element' => self::sections(['_global_style' => 's_card', '_global_style_snapshot' => self::SNAPSHOT], ['_global_style' => 's_card']),
             'add a preset next to the conversion' => BloxPresetClasses::migrateSections(self::sections(['_global_style' => 's_card'], ['_global_style' => 's_plain']), self::MAP),
