@@ -44,20 +44,32 @@ final class ProductImportPackage
     public array $products = [];
     /** @var list<array{code:string,params:array<string,string>}> 读包时的问题（没有清单、格式不对、缺列…） */
     public array $errors = [];
+    /** @var list<array<string,mixed>> 2.3.4：products.json 顶层 spec_definitions（原样，预览时校验） */
+    public array $specDefinitions = [];
+    /**
+     * 2.3.4：表格里不认识的列（不再悄悄丢掉）。mapping：'' 还没选、'-' 不导入、其余是参数代码（由 $specColumns 决定）。
+     * @var list<array{header:string,mapping:string}>
+     */
+    public array $columns = [];
 
     private string $dir;
     private string $siteRoot;
+    /** @var array<string,string> 列名 => 参数代码 / '-'（不导入）；由预览界面选定，存进任务（spec_columns） */
+    private array $specColumns;
 
-    private function __construct(string $dir, string $siteRoot)
+    /** @param array<string,string> $specColumns */
+    private function __construct(string $dir, string $siteRoot, array $specColumns = [])
     {
         $this->dir = $dir;
         $this->siteRoot = $siteRoot;
+        $this->specColumns = $specColumns;
     }
 
-    public static function fromDirectory(string $dir, string $siteRoot): self
+    /** @param array<array-key,mixed> $specColumns 表格列 => 参数代码，或 '-' 不导入（只对表格包有用） */
+    public static function fromDirectory(string $dir, string $siteRoot, array $specColumns = []): self
     {
         $real = realpath($dir);
-        $package = new self($real === false ? '' : str_replace('\\', '/', $real), rtrim(str_replace('\\', '/', $siteRoot), '/'));
+        $package = new self($real === false ? '' : str_replace('\\', '/', $real), rtrim(str_replace('\\', '/', $siteRoot), '/'), self::columnMap($specColumns));
         if ($package->dir === '' || !is_dir($package->dir)) {
             $package->error('package_missing');
             return $package;
@@ -143,6 +155,40 @@ final class ProductImportPackage
                 $this->products[] = self::product($row);
             }
         }
+        foreach (is_array($data['spec_definitions'] ?? null) ? $data['spec_definitions'] : [] as $def) {
+            if (is_array($def)) $this->specDefinitions[] = $def;
+        }
+    }
+
+    /**
+     * 未定的列（预览里还没选「对应到哪个参数」或「不导入」）的个数；建任务前必须是 0。
+     */
+    public function undecidedColumns(): int
+    {
+        return count(array_filter($this->columns, static fn (array $column): bool => $column['mapping'] === ''));
+    }
+
+    /** @return array<string,string> 已选定的列对应（存进任务，后台执行时按同一对应读包） */
+    public function columnMapping(): array
+    {
+        $out = [];
+        foreach ($this->columns as $column) {
+            if ($column['mapping'] !== '') $out[$column['header']] = $column['mapping'];
+        }
+        return $out;
+    }
+
+    /** @param array<array-key,mixed> $raw @return array<string,string> */
+    private static function columnMap(array $raw): array
+    {
+        $out = [];
+        foreach ($raw as $header => $code) {
+            $header = trim((string) $header);
+            $code = is_string($code) ? trim($code) : '';
+            if ($header === '' || mb_strlen($header) > 200) continue;
+            if ($code === '-' || preg_match('/^[a-z][a-z0-9_]{1,63}$/D', $code) === 1) $out[$header] = $code;
+        }
+        return $out;
     }
 
     // ── 读表格 ───────────────────────────────────────────────────────
@@ -167,17 +213,36 @@ final class ProductImportPackage
             $this->error('table_unreadable', ['detail' => $message]);
         }
         $columns = [];
+        $extra = [];
         foreach ($table['headers'] as $index => $header) {
             $normalized = strtolower((string) preg_replace('/[\s_\-()（）]+/u', '', (string) $header));
+            $known = false;
             foreach (self::COLUMNS as $field => $aliases) {
-                if (!isset($columns[$field]) && in_array($normalized, array_map('strtolower', $aliases), true)) {
-                    $columns[$field] = $index;
+                if (in_array($normalized, array_map('strtolower', $aliases), true)) {
+                    $known = true;
+                    $columns[$field] ??= $index;
                 }
+            }
+            // 2.3.4：不认识的列列出来，由预览选「对应到参数」或「不导入」（以前悄悄丢掉）
+            $label = trim((string) $header);
+            if (!$known && $label !== '' && !isset($extra[$label])) {
+                $extra[$label] = $index;
+                $this->columns[] = ['header' => $label, 'mapping' => $this->specColumns[$label] ?? ''];
             }
         }
         if (!isset($columns['title'])) {
             $this->error('table_missing_title');
             return;
+        }
+        $specColumns = [];
+        foreach ($extra as $label => $index) {
+            $code = $this->specColumns[$label] ?? '';
+            if ($code === '' || $code === '-') continue;
+            if (isset($specColumns[$code])) {
+                $this->error('spec_column_duplicate', ['code' => $code, 'a' => $specColumns[$code][0], 'b' => $label]);
+                continue;
+            }
+            $specColumns[$code] = [$label, $index];
         }
         $categoryKeys = [];
         foreach (array_slice($table['rows'], 0, self::MAX_PRODUCTS) as $cells) {
@@ -195,12 +260,18 @@ final class ProductImportPackage
                     $categoryKey = $childKey;
                 }
             }
+            $specValues = [];
+            foreach ($specColumns as $code => [, $index]) {
+                $value = trim((string) ($cells[$index] ?? ''));
+                if ($value !== '') $specValues[$code] = $value;
+            }
             $this->products[] = self::product([
                 'key' => $cell('key'), 'source_url' => $cell('source_url'), 'slug' => $cell('slug'),
                 'category' => $categoryKey, 'title' => $cell('title'), 'model' => $cell('model'),
                 'cover' => $cell('cover'), 'images' => $cell('images'), 'param_images' => $cell('param_images'),
                 'summary' => $cell('summary'), 'content' => $cell('content'), 'specs' => $cell('specs'),
                 'status' => $cell('status') === '' ? 1 : (int) $cell('status'), 'sort_order' => (int) $cell('sort_order'),
+                'spec_values' => $specValues,
             ]);
         }
         if (count($table['rows']) > self::MAX_PRODUCTS) {
@@ -259,7 +330,20 @@ final class ProductImportPackage
             'specs' => self::normalizeSpecs($row['specs'] ?? []),
             'status' => isset($row['status']) ? (((int) $row['status']) === 0 ? 0 : 1) : 1,
             'sort_order' => (int) ($row['sort_order'] ?? 0),
+            'spec_values' => self::specValues($row['spec_values'] ?? []),
         ];
+    }
+
+    /** @return array<string,mixed> 2.3.4 结构化参数：参数代码 => 原值（预览与执行时按定义换算） */
+    private static function specValues(mixed $value): array
+    {
+        $out = [];
+        foreach (is_array($value) ? $value : [] as $code => $item) {
+            if (is_string($code) && trim($code) !== '' && (is_scalar($item) || is_array($item))) {
+                $out[trim($code)] = $item;
+            }
+        }
+        return $out;
     }
 
     /**

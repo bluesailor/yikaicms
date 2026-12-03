@@ -12,6 +12,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/ProductImportSpecs.php';
+
 interface ProductImportSite
 {
     /** @return list<array{id:int,slug:string,name:string,parent_id:int,image:string}> 本语言的产品分类 */
@@ -40,6 +42,28 @@ interface ProductImportSite
     public function product(int $id): ?array;
 }
 
+/**
+ * 2.3.4：结构化参数与身份核对要的本站数据。单独一个接口，旧的 ProductImportSite 实现（测试替身）不用跟着改；
+ * 没实现它的站点按「本站没有参数定义」预览，身份核对只比三种匹配各自的第一条。
+ */
+interface ProductImportSpecSite
+{
+    /** 导入的语言（选项名称、文本值按它） */
+    public function specLang(): string;
+
+    /** @return array<string,array<string,mixed>> 代码 => 本站参数定义；表还没建时 [] */
+    public function specDefinitions(): array;
+
+    /** @return list<array<string,mixed>> 这款产品已发布的参数值（共用的 + 本语言文本），条目格式 */
+    public function specValues(int $productId): array;
+
+    /** 与这款产品共用参数值的其他语言版本数 */
+    public function translationCount(int $productId): int;
+
+    /** @return list<array{id:int,title:string,slug:string}> 型号 + 名称相同的全部产品（判断是否有歧义） */
+    public function productsByModelTitle(string $model, string $title): array;
+}
+
 final class ProductImportPlanner
 {
     public const MIN_IMAGE_SIDE = 300;
@@ -61,6 +85,22 @@ final class ProductImportPlanner
      */
     public function plan(): array
     {
+        // ── 结构化参数（2.3.4）：包里的定义、表格列对应 ──
+        $specSite = $this->site instanceof ProductImportSpecSite ? $this->site : null;
+        $specLang = $specSite?->specLang() ?? $this->package->lang;
+        $siteDefs = $specSite?->specDefinitions() ?? [];
+        $spec = ProductImportSpecs::definitions($this->package->specDefinitions, $siteDefs, $specLang);
+        $specDefs = $spec['defs'];
+        $columns = [];
+        foreach ($this->package->columns as $column) {
+            $suggestion = ProductImportSpecs::suggest($column['header'], $specDefs, $specLang);
+            $columns[] = $column + ['suggestion' => $suggestion];
+        }
+        $specLabels = [];
+        foreach ($specDefs as $code => $def) {
+            $specLabels[$code] = ProductSpecDefs::label($def, $specLang);
+        }
+
         $siteCategories = $this->site->categories();
         $siteBySlug = [];
         foreach ($siteCategories as $category) {
@@ -202,16 +242,24 @@ final class ProductImportPlanner
                 $warnings[] = self::issue('content_external_image', ['count' => (string) $product['content_external']]);
             }
 
-            // 重复：导入键 → 别名 → 型号 + 名称
-            $match = null;
-            $matchedBy = '';
-            if ($product['key'] !== '' && ($match = $this->site->productByImportKey($product['key'])) !== null) {
-                $matchedBy = 'key';
-            } elseif ($product['slug'] !== '' && ($match = $this->site->productBySlug($product['slug'])) !== null) {
-                $matchedBy = 'slug';
-            } elseif ($product['model'] !== '' && $product['title'] !== ''
-                && ($match = $this->site->productByModelTitle($product['model'], $product['title'])) !== null) {
-                $matchedBy = 'model_title';
+            // 重复：导入键 → 别名 → 型号 + 名称（优先级不变）。
+            // 2.3.4：三种都查；指向不同的产品、或只靠型号 + 名称而它对上了好几款，就是身份冲突——这一行不导入，绝不合并。
+            [$match, $matchedBy, $conflictIds] = $this->identity($product, $specSite);
+            if ($conflictIds !== []) {
+                $errors[] = self::issue('identity_conflict', ['ids' => implode(', ', $conflictIds)]);
+            }
+
+            // 结构化参数：包里给了的参数换算成值（出错的参数是这一行的错误）
+            $specPatch = [];
+            if ($product['spec_values'] !== []) {
+                $parsed = ProductImportSpecs::patch($product['spec_values'], $specDefs, $specLang);
+                $specPatch = $parsed['patch'];
+                array_push($errors, ...$parsed['errors']);
+                foreach (array_keys($specPatch) as $code) {
+                    if ((int) ($specDefs[$code]['status'] ?? 1) !== 1) {
+                        $errors[] = self::issue('spec_value', ['name' => $specLabels[$code] ?? $code, 'message' => __('spec_def_disabled')]);
+                    }
+                }
             }
 
             // 与本站比较：哪些字段真的变了；全没变的更新行，预览里默认跳过
@@ -224,6 +272,17 @@ final class ProductImportPlanner
                         $warnings[] = self::issue('edited_on_site');
                     }
                 }
+                if ($specPatch !== [] && $specSite !== null) {
+                    $before = $specSite->specValues((int) $match['id']);
+                    $specChanged = ProductImportSpecs::changedCodes($before, ProductImportSpecs::merge($before, $specPatch, $specDefs, $specLang));
+                    $changes = array_merge($changes ?? [], array_map(static fn (string $code): string => 'spec:' . $code, $specChanged));
+                    // 改了各语言共用的值：其他语言版本跟着变
+                    $shared = array_filter($specChanged, static fn (string $code): bool => ($specDefs[$code]['value_type'] ?? '') !== 'text');
+                    $siblings = $shared !== [] ? $specSite->translationCount((int) $match['id']) : 0;
+                    if ($siblings > 0) {
+                        $warnings[] = self::issue('spec_shared_change', ['count' => (string) $siblings]);
+                    }
+                }
             }
 
             $products[] = [
@@ -234,6 +293,7 @@ final class ProductImportPlanner
                 'action' => $errors !== [] ? 'error' : ($match !== null ? 'update' : 'create'),
                 'match' => $match === null ? null : $match + ['by' => $matchedBy],
                 'changes' => $changes,
+                'spec' => array_keys($specPatch),
                 'images' => $images,
                 'errors' => $errors,
                 'warnings' => $warnings,
@@ -251,7 +311,50 @@ final class ProductImportPlanner
             $summary['unchanged'] += $product['changes'] === [] ? 1 : 0;
             $summary['warnings'] += $product['warnings'] !== [] ? 1 : 0;
         }
-        return ['categories' => $categories, 'products' => $products, 'summary' => $summary, 'errors' => $this->package->errors];
+        return ['categories' => $categories, 'products' => $products, 'summary' => $summary,
+            'errors' => array_merge($this->package->errors, $spec['errors']),
+            // 2.3.4：包里的参数定义（create / existing / conflict / invalid）、不认识的表格列（未定的不能建任务）、参数名称
+            'spec_definitions' => $spec['rows'], 'columns' => $columns, 'columns_undecided' => $this->package->undecidedColumns(),
+            'spec_labels' => $specLabels];
+    }
+
+    /**
+     * 导入键 → 别名 → 型号 + 名称，第一种对上的就是要更新的产品（与 2.0 相同）；另外返回冲突的产品 id：
+     * 三种匹配指向不同的产品，或者只靠型号 + 名称、而它对上了不止一款。
+     *
+     * @param array<string,mixed> $product
+     * @return array{0:?array{id:int,title:string,slug:string},1:string,2:list<int>}
+     */
+    private function identity(array $product, ?ProductImportSpecSite $specSite): array
+    {
+        $found = [];
+        if ($product['key'] !== '' && ($row = $this->site->productByImportKey($product['key'])) !== null) {
+            $found['key'] = [$row];
+        }
+        if ($product['slug'] !== '' && ($row = $this->site->productBySlug($product['slug'])) !== null) {
+            $found['slug'] = [$row];
+        }
+        if ($product['model'] !== '' && $product['title'] !== '') {
+            $rows = $specSite !== null ? $specSite->productsByModelTitle($product['model'], $product['title'])
+                : array_values(array_filter([$this->site->productByModelTitle($product['model'], $product['title'])]));
+            if ($rows !== []) $found['model_title'] = $rows;
+        }
+        if ($found === []) {
+            return [null, '', []];
+        }
+        $by = (string) array_key_first($found);
+        $match = $found[$by][0];
+        $strong = array_values(array_unique(array_map(static fn (array $rows): int => (int) $rows[0]['id'], array_intersect_key($found, ['key' => 1, 'slug' => 1]))));
+        $loose = array_map(static fn (array $row): int => (int) $row['id'], $found['model_title'] ?? []);
+        $conflict = count($strong) > 1                                   // 导入键与别名指向不同的产品
+            || ($strong !== [] && $loose !== [] && !in_array($strong[0], $loose, true))   // 型号 + 名称对上的不是这一款
+            || ($strong === [] && count($loose) > 1);                    // 只靠型号 + 名称，却对上好几款
+        if (!$conflict) {
+            return [$match, $by, []];
+        }
+        $ids = array_values(array_unique(array_merge($strong, $loose)));
+        sort($ids);
+        return [$match, $by, $ids];
     }
 
     /**

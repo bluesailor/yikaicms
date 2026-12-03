@@ -84,6 +84,13 @@ abstract class TestCase extends BaseTestCase
         if (function_exists('mediaAltForget')) {
             mediaAltForget();
         }
+        // 结构化参数「表在不在」与定义缓存：上一个用例建过参数表，下一个用例的库里可能没有（导入执行器据此走 v3 路径）
+        if (class_exists('ProductSpecValues', false)) {
+            \ProductSpecValues::forget();
+        }
+        if (class_exists('ProductSpecDefs', false)) {
+            \ProductSpecDefs::forget();
+        }
         $pdo = db()->getPdo();
         if ($pdo->inTransaction()) {
             $pdo->rollBack();

@@ -5,10 +5,45 @@
 
 declare(strict_types=1);
 
-final class ProductImportSiteDb implements ProductImportSite
+final class ProductImportSiteDb implements ProductImportSite, ProductImportSpecSite
 {
     public function __construct(private string $lang, private string $siteRoot)
     {
+    }
+
+    public function specLang(): string
+    {
+        return $this->lang;
+    }
+
+    public function specDefinitions(): array
+    {
+        if (!ProductSpecValues::ready()) return [];
+        ProductSpecDefs::forget();
+        return ProductSpecDefs::byCode();
+    }
+
+    public function specValues(int $productId): array
+    {
+        if (!ProductSpecValues::ready()) return [];
+        $row = db()->fetchOne('SELECT id, translation_group_id, lang FROM ' . DB_PREFIX . 'products WHERE id = ?', [$productId]);
+        return is_array($row) ? ProductSpecValues::forProduct(ProductSpecValues::productKey($row), (string) $row['lang']) : [];
+    }
+
+    public function translationCount(int $productId): int
+    {
+        $row = db()->fetchOne('SELECT id, translation_group_id FROM ' . DB_PREFIX . 'products WHERE id = ?', [$productId]);
+        if (!is_array($row)) return 0;
+        $key = ProductSpecValues::productKey($row);
+        return (int) db()->fetchColumn('SELECT COUNT(*) FROM ' . DB_PREFIX . 'products WHERE (id = ? OR translation_group_id = ?) AND id <> ? AND deleted_at IS NULL',
+            [$key, $key, $productId]);
+    }
+
+    public function productsByModelTitle(string $model, string $title): array
+    {
+        $rows = db()->fetchAll('SELECT id, title, slug FROM ' . DB_PREFIX . 'products WHERE model = ? AND title = ? AND lang = ? AND deleted_at IS NULL ORDER BY id LIMIT 20',
+            [$model, $title, $this->lang]);
+        return array_values(array_filter(array_map(self::match(...), $rows)));
     }
 
     public function categories(): array
