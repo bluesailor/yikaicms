@@ -19,7 +19,7 @@ declare(strict_types=1);
 
 final class ProductImportAccess
 {
-    public const ACTIONS = ['import', 'export', 'undo', 'create_category', 'create_media'];
+    public const ACTIONS = ['import', 'export', 'undo', 'create_category', 'create_media', 'create_spec_definition'];
 
     /** @var array<string,list<string>> 动作 => 需要同时具备的权限键 */
     public const REQUIRES = [
@@ -33,6 +33,8 @@ final class ProductImportAccess
         'create_category' => ['edit_product'],
         // 批量往媒体库加图：要媒体库权限（产品编辑页里单张插图不需要，但一个包可以带上千张）
         'create_media' => ['edit_product', 'media'],
+        // 2.3.4：从导入包新建结构化参数定义（设计 §5.6；页面仍只给超级管理员，D10）
+        'create_spec_definition' => ['edit_product'],
     ];
 
     /** @var array<string,string> 接口（?handler=）=> 动作。没列在这里的接口一律拒绝 */
@@ -94,10 +96,15 @@ final class ProductImportAccess
             $anyRow = true;
             if (!$media && self::hasPackageImage((array) ($row['images'] ?? []))) $media = true;
         }
+        $specDefinitions = false;
+        foreach ((array) ($plan['spec_definitions'] ?? []) as $definition) {
+            if (($definition['action'] ?? '') === 'create') $specDefinitions = true;
+        }
         $out = [];
-        // 没有任何一行要执行时，分类也不会建
+        // 没有任何一行要执行时，分类与参数定义也不会建
         if ($categories && $anyRow) $out[] = 'create_category';
         if ($media && $anyRow) $out[] = 'create_media';
+        if ($specDefinitions && $anyRow) $out[] = 'create_spec_definition';
         return $out;
     }
 

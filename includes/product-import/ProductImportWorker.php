@@ -222,7 +222,7 @@ final class ProductImportWorker
         $id = (string) $job['id'];
         $job['owner'] = ['via' => $via, 'pid' => getmypid(), 'since' => time()];
         $this->jobs->save($job);
-        $runner = new ProductImportRunner(ProductImportPackage::fromDirectory((string) $job['package'], $this->siteRoot), $this->siteRoot);
+        $runner = new ProductImportRunner(ProductImportPackage::fromDirectory((string) $job['package'], $this->siteRoot, (array) ($job['spec_columns'] ?? [])), $this->siteRoot);
         $runner->onWrite($this->afterWrite);
         $lastSave = microtime(true);
         $checkpoint = function (array $current, bool $now) use (&$lastSave): void {
@@ -260,7 +260,7 @@ final class ProductImportWorker
         unset($job['owner']);
         $this->jobs->save($job);
         $package = is_dir((string) $job['package']) ? (string) $job['package'] : sys_get_temp_dir();
-        $runner = new ProductImportRunner(ProductImportPackage::fromDirectory($package, $this->siteRoot), $this->siteRoot);
+        $runner = new ProductImportRunner(ProductImportPackage::fromDirectory($package, $this->siteRoot, (array) ($job['spec_columns'] ?? [])), $this->siteRoot);
         $conflicts = $runner->undo($job);
         $this->jobs->save($job);
         $this->jobs->clearUndo($id);

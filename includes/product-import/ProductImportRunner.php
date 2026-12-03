@@ -14,9 +14,18 @@
  * - 新建的产品、分类、媒体在同一个数据库事务里打上「属于哪个任务的哪一行」的标记（metas import_job）；
  *   续跑时先按标记找，找到就认领，不再新建——写进库、还没来得及记进任务文件就中断，也不会重复。
  * - 更新产品前，先把原值记进任务并存盘（$checkpoint），再改库：中断后撤销仍能恢复到导入前。
+ *
+ * 结构化参数（2.3.4，任务格式 v3）：
+ * - 包里本站没有的参数定义先建好（打 import_job 标记，中断后认领）；撤销时没有值再用它才删。
+ * - 参数值与产品行在同一个事务里写；只改包里给了的参数（见 ProductImportSpecs）。
+ * - 更新：原值（spec_before：共用的值 + 本语言文本）和要写的值（spec_after）都在改库之前存盘。
+ *   撤销时现值等于 spec_after 才恢复，等于 spec_before 算已恢复，别的值说明导入后有人改过——记为冲突，整款不动。
+ * - v2 任务（升级前建的）照原来的格式执行与撤销，不读也不写参数值。
  */
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/ProductImportSpecs.php';
 
 final class ProductImportRunner
 {
@@ -26,8 +35,10 @@ final class ProductImportRunner
     private const PRODUCT_FIELDS = ['title', 'category_id', 'model', 'cover', 'images', 'summary', 'content', 'specs'];
     /** 新建的行属于哪个任务（metas.meta_key）；值：产品 "<任务>#<行号>"，分类 "<任务>#cat:<键>"，媒体 "<任务>" */
     public const TAG = 'import_job';
-    /** 任务格式版本：2 = 2.3.0 起（后台执行、可续跑）；没有这个键的是升级前建的任务 */
+    /** 任务格式版本：2 = 2.3.0 起（后台执行、可续跑）；没有这个键的是升级前建的任务。后台执行只要求 ≥ 2 */
     public const VERSION = 2;
+    /** 2.3.4 起新建的任务：带结构化参数（定义、值、spec_before / spec_after）。v2 任务照旧执行与撤销 */
+    public const SPEC_VERSION = 3;
 
     /** @var null|Closure(array<string,mixed>, bool): void 存盘（第二个参数 true = 必须马上存，例如改库之前记下的原值） */
     private ?Closure $checkpoint = null;
@@ -46,9 +57,10 @@ final class ProductImportRunner
 
     /**
      * 由计划生成任务。$decisions：产品行号 => create|update|skip（不给就按计划）；有错误的行一律不导入。
-     * @param array<string,mixed> $plan @param array<int,string> $decisions @return array<string,mixed>
+     * $specColumns：预览里选定的表格列对应（后台执行时按同一对应读包）。
+     * @param array<string,mixed> $plan @param array<int,string> $decisions @param array<string,string> $specColumns @return array<string,mixed>
      */
-    public static function newJob(array $plan, array $decisions, string $packageDir, string $lang, int $adminId, string $name = ''): array
+    public static function newJob(array $plan, array $decisions, string $packageDir, string $lang, int $adminId, string $name = '', array $specColumns = []): array
     {
         $items = [];
         foreach ($plan['products'] as $row) {
@@ -77,11 +89,16 @@ final class ProductImportRunner
             $categories[] = ['key' => (string) $row['key'], 'action' => $row['errors'] === [] ? (string) $row['action'] : 'error',
                 'site_id' => (int) $row['site_id']];
         }
+        $specDefinitions = [];
+        foreach ((array) ($plan['spec_definitions'] ?? []) as $row) {
+            if (($row['action'] ?? '') === 'create') $specDefinitions[] = (string) $row['code'];
+        }
         $job = [
-            'id' => ProductImportJobs::newId(), 'v' => self::VERSION, 'name' => $name, 'status' => 'queued', 'lang' => $lang, 'admin_id' => $adminId,
+            'id' => ProductImportJobs::newId(), 'v' => self::SPEC_VERSION, 'name' => $name, 'status' => 'queued', 'lang' => $lang, 'admin_id' => $adminId,
             'package' => $packageDir, 'created_at' => time(), 'cursor' => 0, 'categories' => $categories, 'category_ids' => [], 'categories_done' => false,
+            'spec_columns' => $specColumns, 'spec_definitions' => $specDefinitions, 'spec_defs_done' => false,
             'images' => [], 'items' => $items,
-            'created' => ['categories' => [], 'products' => [], 'stamps' => [], 'media' => []], 'updated' => [],
+            'created' => ['categories' => [], 'products' => [], 'stamps' => [], 'media' => [], 'spec_defs' => [], 'spec_after' => []], 'updated' => [],
         ];
         $job['counts'] = self::counts($job);
         return $job;
@@ -100,6 +117,11 @@ final class ProductImportRunner
         }
         $this->checkpoint = $checkpoint;
         $job['status'] = 'running';
+        if ((int) ($job['v'] ?? 1) >= self::SPEC_VERSION && empty($job['spec_defs_done'])) {
+            $this->specDefinitions($job);
+            $job['spec_defs_done'] = true;
+            $this->save($job, true);
+        }
         // 升级前的任务没有 categories_done：建过分类（category_ids 非空）就算建完
         if (!($job['categories_done'] ?? ($job['category_ids'] !== []))) {
             $this->categories($job);
@@ -173,6 +195,7 @@ final class ProductImportRunner
     {
         $p = DB_PREFIX;
         $conflicts = [];
+        $specs = ProductSpecValues::ready();
         foreach (array_reverse($job['updated'], true) as $id => $record) {
             $id = (int) $id;
             $current = db()->fetchOne("SELECT * FROM {$p}products WHERE id = ?", [$id]);
@@ -183,23 +206,41 @@ final class ProductImportRunner
             foreach ($record['after'] as $field => $value) {
                 $changed = $changed || (string) $current[$field] !== (string) $value;
             }
-            if ($changed) {
-                // 已经恢复过（上一次撤销中途断了）：不算冲突
-                $restored = true;
-                foreach ($record['before'] as $field => $value) {
-                    $restored = $restored && (string) $current[$field] === (string) $value;
-                }
-                if (!$restored) $conflicts[] = ['id' => $id, 'title' => (string) $current['title']];
+            // 已经恢复过（上一次撤销中途断了）：不算冲突
+            $restored = true;
+            foreach ($record['before'] as $field => $value) {
+                $restored = $restored && (string) $current[$field] === (string) $value;
+            }
+            // v3：参数值。现值 = 导入写的 → 恢复；= 导入前的 → 已恢复；别的 → 导入后有人改过
+            $spec = 'none';
+            $specKey = ProductSpecValues::productKey($current);
+            if ($specs && is_array($record['spec_after'] ?? null) && is_array($record['spec_before'] ?? null)) {
+                $now = ProductSpecValues::forProduct($specKey, (string) $current['lang']);
+                $spec = ProductImportSpecs::same($now, $record['spec_after']) ? 'restore'
+                    : (ProductImportSpecs::same($now, $record['spec_before']) ? 'restored' : 'conflict');
+            }
+            if (($changed && !$restored) || $spec === 'conflict') {
+                $conflicts[] = ['id' => $id, 'title' => (string) $current['title']];
                 continue;
             }
-            productModel()->updateById($id, $record['before'] + ['updated_at' => time()]);
-            foreach ($record['metas_before'] as $key => $value) {
-                $value === null ? metaModel()->del('product', $id, $key) : metaModel()->set('product', $id, $key, $value);
+            if ($changed && $spec !== 'restore') {
+                continue;
             }
+            self::transaction(static function () use ($id, $record, $changed, $spec, $specKey, $current): void {
+                if (!$changed) {
+                    productModel()->updateById($id, $record['before'] + ['updated_at' => time()]);
+                    foreach ($record['metas_before'] as $key => $value) {
+                        $value === null ? metaModel()->del('product', $id, $key) : metaModel()->set('product', $id, $key, $value);
+                    }
+                }
+                if ($spec === 'restore') {
+                    ProductSpecValues::replace($specKey, (string) $current['lang'], ProductSpecValues::canonicalList($record['spec_before']));
+                }
+            });
         }
         foreach ($job['created']['products'] as $id) {
             $id = (int) $id;
-            $current = db()->fetchOne("SELECT title, updated_at FROM {$p}products WHERE id = ?", [$id]);
+            $current = db()->fetchOne("SELECT title, updated_at, lang, translation_group_id FROM {$p}products WHERE id = ?", [$id]);
             if (!is_array($current)) {
                 continue;
             }
@@ -208,8 +249,21 @@ final class ProductImportRunner
                 $conflicts[] = ['id' => $id, 'title' => (string) $current['title']];
                 continue;
             }
-            productModel()->forceDeleteById($id);
-            metaModel()->del('product', $id);
+            // v3：参数值在别的语言版本里被改过（共用值），同样算改过
+            $written = $job['created']['spec_after'][$id] ?? null;
+            if ($specs && is_array($written)
+                && !ProductImportSpecs::same(ProductSpecValues::forProduct(ProductSpecValues::productKey($current + ['id' => $id]), (string) $current['lang']), $written)) {
+                $conflicts[] = ['id' => $id, 'title' => (string) $current['title']];
+                continue;
+            }
+            self::transaction(static function () use ($id, $specs, $p): void {
+                productModel()->forceDeleteById($id);
+                metaModel()->del('product', $id);
+                // 参数值挂在规范键上：这一组产品一行都不剩了才删（导入后有人加了译文就留着）
+                if ($specs && (int) db()->fetchColumn("SELECT COUNT(*) FROM {$p}products WHERE id = ? OR translation_group_id = ?", [$id, $id]) === 0) {
+                    db()->execute("DELETE FROM {$p}product_spec_values WHERE product_key = ?", [$id]);
+                }
+            });
             if (function_exists('productRouteModel')) {
                 productRouteModel()->remove('product', $id);
             }
@@ -233,6 +287,15 @@ final class ProductImportRunner
                 }
             }
         } while ($progress && $left !== []);
+        // 这一批新建的参数定义：没有任何值再用它才删（别的产品用上了就留着）
+        if ($specs && !empty($job['created']['spec_defs'])) {
+            ProductSpecDefs::forget();
+            foreach (array_map('intval', $job['created']['spec_defs']) as $defId) {
+                if (ProductSpecDefs::find($defId) === null || ProductSpecDefs::usage($defId) > 0) continue;
+                ProductSpecDefs::delete($defId);
+                metaModel()->del('product_spec_def', $defId);
+            }
+        }
         foreach ($job['created']['media'] as $id) {
             $media = db()->fetchOne("SELECT * FROM {$p}media WHERE id = ?", [(int) $id]);
             if (!is_array($media) || $this->imageInUse((string) $media['url'])) {
@@ -311,7 +374,58 @@ final class ProductImportRunner
         }
         $counts['categories_created'] = count($job['created']['categories']);
         $counts['media_created'] = count($job['created']['media']);
+        $counts['spec_definitions_created'] = count((array) ($job['created']['spec_defs'] ?? []));
         return $counts;
+    }
+
+    // ── 参数定义（v3）──
+
+    /** 包里本站没有的参数定义（预览时是 create 的）在导入产品前建好 @param array<string,mixed> $job */
+    private function specDefinitions(array &$job): void
+    {
+        $wanted = array_flip(array_map('strval', (array) ($job['spec_definitions'] ?? [])));
+        if ($wanted === [] || !ProductSpecValues::ready()) return;
+        $job['created']['spec_defs'] = (array) ($job['created']['spec_defs'] ?? []);
+        foreach ($this->package->specDefinitions as $raw) {
+            $code = is_string($raw['code'] ?? null) ? trim($raw['code']) : '';
+            if (!isset($wanted[$code])) continue;
+            $tag = $job['id'] . '#spec:' . $code;
+            $adopted = self::tagged('product_spec_def', $tag, 'product_spec_defs');
+            if ($adopted > 0) {
+                // 上次写进库后中断、没记进任务：认领
+                if (!in_array($adopted, array_map('intval', $job['created']['spec_defs']), true)) $job['created']['spec_defs'][] = $adopted;
+                continue;
+            }
+            ProductSpecDefs::forget();
+            // 预览之后有人建了同名定义：用本站的（值按本站的定义校验，不合的行失败）
+            if (ProductSpecDefs::findByCode($code) !== null) continue;
+            try {
+                $id = self::transaction(static function () use ($raw, $tag): int {
+                    $id = ProductSpecDefs::create(ProductImportSpecs::createInput($raw));
+                    metaModel()->set('product_spec_def', $id, self::TAG, $tag);
+                    return $id;
+                });
+            } catch (ProductSpecError) {
+                continue;   // 定义写不进去（例如到了上限）：用到它的行会因为参数不存在而失败
+            }
+            $this->wrote('spec_def', $id);
+            $job['created']['spec_defs'][] = $id;
+            $this->save($job, false);
+        }
+        ProductSpecDefs::forget();
+    }
+
+    /**
+     * 这一行包里给的参数 → 每个参数的条目；没给参数、v2 任务返回 []，参数不合本站定义返回 null（这一行失败）。
+     * @param array<string,mixed> $job @param array<string,mixed> $product
+     * @return array{0:?array<string,list<array<string,mixed>>>,1:array<string,array<string,mixed>>}
+     */
+    private static function specPatch(array $job, array $product): array
+    {
+        if ((int) ($job['v'] ?? 1) < self::SPEC_VERSION || ($product['spec_values'] ?? []) === []) return [[], []];
+        $defs = ProductSpecValues::ready() ? ProductSpecDefs::byCode() : [];
+        $parsed = ProductImportSpecs::patch((array) $product['spec_values'], $defs, (string) $job['lang']);
+        return [$parsed['errors'] === [] ? $parsed['patch'] : null, $defs];
     }
 
     // ── 分类 ──
@@ -407,6 +521,13 @@ final class ProductImportRunner
             $item['message'] = 'row_missing';
             return;
         }
+        // 参数先核对（不合本站定义的行不复制图片、不写库）
+        [$specPatch, $specDefs] = self::specPatch($job, $product);
+        if ($specPatch === null) {
+            $item['status'] = 'failed';
+            $item['message'] = 'spec_invalid';
+            return;
+        }
         try {
             $cover = $this->image($job, (string) $product['cover']);
             $images = [];
@@ -468,6 +589,20 @@ final class ProductImportRunner
             if ((string) $product['content'] !== '' || $params !== []) {
                 $fields['content'] = self::withParamBlock($content, $paramBlock);
             }
+            $specKey = ProductSpecValues::productKey($current);
+            $rowLang = (string) $current['lang'];
+            $v3 = (int) ($job['v'] ?? 1) >= self::SPEC_VERSION && ProductSpecValues::ready();
+            $specAfter = null;
+            if ($specPatch !== []) {
+                $live = ProductSpecValues::forProduct($specKey, $rowLang);
+                try {
+                    $specAfter = ProductSpecValues::validate(ProductImportSpecs::merge($live, $specPatch, $specDefs, $rowLang), $live, $rowLang);
+                } catch (ProductSpecError) {
+                    $item['status'] = 'failed';
+                    $item['message'] = 'spec_invalid';
+                    return;
+                }
+            }
             // 原值只记第一次（同一批里重试、中断后续跑都不覆盖），并且先存盘再改库：
             // 改完库、还没存任务就中断时，撤销仍能恢复到导入前的值
             if (!isset($job['updated'][$id])) {
@@ -480,16 +615,37 @@ final class ProductImportRunner
                     $metasBefore[$key] = metaModel()->get('product', $id, $key);
                 }
                 $job['updated'][$id] = ['before' => $before, 'metas_before' => $metasBefore, 'after' => []];
+                if ($v3) {
+                    $job['updated'][$id]['spec_before'] = ProductSpecValues::forProduct($specKey, $rowLang);
+                }
                 $this->save($job, true);
             }
             $job['updated'][$id]['after'] = array_intersect_key($fields, array_flip(self::PRODUCT_FIELDS)) + $job['updated'][$id]['after'];
-            self::transaction(static function () use ($id, $fields, $metas): void {
+            if ($specAfter !== null && ($job['updated'][$id]['spec_after'] ?? null) !== $specAfter) {
+                // 要写的参数值也先存盘：事务回滚时现值仍是 spec_before，撤销按「已恢复」处理
+                $job['updated'][$id]['spec_after'] = $specAfter;
+                $this->save($job, true);
+            }
+            self::transaction(static function () use ($id, $fields, $metas, $specAfter, $specKey, $rowLang): void {
                 productModel()->updateById($id, $fields + ['updated_at' => time()]);
                 foreach ($metas as $key => $value) {
                     metaModel()->set('product', $id, $key, $value);
                 }
+                if ($specAfter !== null) {
+                    ProductSpecValues::replace($specKey, $rowLang, $specAfter);
+                }
             });
         } else {
+            $specEntries = null;
+            if ($specPatch !== []) {
+                try {
+                    $specEntries = ProductSpecValues::validate(ProductImportSpecs::merge([], $specPatch, $specDefs, $lang), [], $lang);
+                } catch (ProductSpecError) {
+                    $item['status'] = 'failed';
+                    $item['message'] = 'spec_invalid';
+                    return;
+                }
+            }
             $tag = $job['id'] . '#' . $item['index'];
             $id = self::tagged('product', $tag, 'products') ?: $this->legacyCreated($job, $item);
             if ($id > 0) {
@@ -497,9 +653,11 @@ final class ProductImportRunner
                 $stamp = (int) db()->fetchColumn('SELECT updated_at FROM ' . DB_PREFIX . 'products WHERE id = ?', [$id]);
                 if (!in_array($id, array_map('intval', $job['created']['products']), true)) $job['created']['products'][] = $id;
                 $job['created']['stamps'][$id] ??= $stamp;
+                // 参数值与产品行是同一个事务写的：认领回来的产品，值就是这一行的
+                if ($specEntries !== null) $job['created']['spec_after'][$id] ??= $specEntries;
             } else {
                 $now = time();
-                $id = self::transaction(function () use ($fields, $lang, $product, $packageContent, $paramBlock, $job, $metas, $tag, $now): int {
+                $id = self::transaction(function () use ($fields, $lang, $product, $packageContent, $paramBlock, $job, $metas, $tag, $now, $specEntries): int {
                     $id = (int) productModel()->create($fields + [
                         'lang' => $lang, 'slug' => $this->uniqueSlug('products', (string) $product['slug'], (string) $product['title'], $lang),
                         'content' => self::withParamBlock($packageContent, $paramBlock),
@@ -509,10 +667,14 @@ final class ProductImportRunner
                     foreach ($metas + [self::TAG => $tag] as $key => $value) {
                         metaModel()->set('product', $id, $key, $value);
                     }
+                    if ($specEntries !== null) {
+                        ProductSpecValues::replace($id, $lang, $specEntries);   // 新产品还没有译文：规范键就是它自己
+                    }
                     return $id;
                 });
                 $job['created']['products'][] = $id;
                 $job['created']['stamps'][$id] = $now;
+                if ($specEntries !== null) $job['created']['spec_after'][$id] = $specEntries;
             }
         }
         $this->wrote('product', $id);

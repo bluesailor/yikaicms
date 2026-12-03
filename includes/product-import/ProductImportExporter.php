@@ -9,6 +9,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/ProductImportSpecs.php';
+
 final class ProductImportExporter
 {
     /** @var array<string,string> 本站网址 => 包内路径 */
@@ -93,6 +95,9 @@ final class ProductImportExporter
             $params = array_merge($params, $ids);
         }
         $products = [];
+        // 2.3.4 结构化参数：每款产品的已发布值（spec_values）+ 用到的定义（spec_definitions），线上导入时同样可比较、可撤销
+        $specDefs = ProductSpecValues::ready() ? ProductSpecDefs::byCode() : [];
+        $usedDefs = [];
         foreach (db()->fetchAll("SELECT * FROM {$p}products WHERE {$where} ORDER BY sort_order, id", $params) as $row) {
             $id = (int) $row['id'];
             $images = json_decode((string) $row['images'], true);
@@ -106,6 +111,9 @@ final class ProductImportExporter
                 }
             }
             $category = $byId[(int) $row['category_id']] ?? null;
+            $specValues = $specDefs === [] ? [] : ProductImportSpecs::exportValues(
+                ProductSpecValues::forProduct(ProductSpecValues::productKey($row), (string) $row['lang']), $specDefs, (string) $row['lang']);
+            $usedDefs += array_fill_keys(array_keys($specValues), true);
             $products[] = [
                 'key' => (string) metaModel()->get('product', $id, 'import_key', ''),
                 'source_url' => (string) metaModel()->get('product', $id, 'source_url', ''),
@@ -121,12 +129,16 @@ final class ProductImportExporter
                 'specs' => (object) ProductImportPackage::normalizeSpecs(json_decode((string) $row['specs'], true)),
                 'status' => (int) $row['status'],
                 'sort_order' => (int) $row['sort_order'],
-            ];
+            ] + ($specValues !== [] ? ['spec_values' => $specValues] : []);
         }
-        $zip->addFromString('products.json', (string) json_encode([
+        $manifest = [
             'format' => ProductImportPackage::FORMAT, 'version' => 1, 'lang' => $lang,
             'exported_at' => date('c'), 'categories' => $categories, 'products' => $products,
-        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+        ];
+        if ($usedDefs !== []) {
+            $manifest['spec_definitions'] = array_values(array_map(ProductImportSpecs::exportDefinition(...), array_intersect_key($specDefs, $usedDefs)));
+        }
+        $zip->addFromString('products.json', (string) json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
         if (!$zip->close()) {
             throw new RuntimeException('export_failed');
         }

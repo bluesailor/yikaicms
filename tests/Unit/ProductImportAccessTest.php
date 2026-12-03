@@ -27,9 +27,9 @@ final class ProductImportAccessTest extends TestCase
             'article editor' => [['edit_article', 'delete_article'], $none],
             'media manager only' => [['media'], $none],
             'can delete products but not edit' => [['delete_product'], $none],
-            'product editor' => [['edit_product'], ['import' => true, 'export' => true, 'create_category' => true] + $none],
-            'product editor who may delete' => [['edit_product', 'delete_product'], ['import' => true, 'export' => true, 'undo' => true, 'create_category' => true] + $none],
-            'product editor with media library' => [['edit_product', 'media'], ['import' => true, 'export' => true, 'create_category' => true, 'create_media' => true] + $none],
+            'product editor' => [['edit_product'], ['import' => true, 'export' => true, 'create_category' => true, 'create_spec_definition' => true] + $none],
+            'product editor who may delete' => [['edit_product', 'delete_product'], ['import' => true, 'export' => true, 'undo' => true, 'create_category' => true, 'create_spec_definition' => true] + $none],
+            'product editor with media library' => [['edit_product', 'media'], ['import' => true, 'export' => true, 'create_category' => true, 'create_media' => true, 'create_spec_definition' => true] + $none],
             'product editor with delete and media' => [['edit_product', 'delete_product', 'media'], array_fill_keys(ProductImportAccess::ACTIONS, true)],
             'super admin' => [['*'], array_fill_keys(ProductImportAccess::ACTIONS, true)],
         ];
@@ -109,6 +109,14 @@ final class ProductImportAccessTest extends TestCase
         self::assertSame([], ProductImportAccess::planNeeds(['categories' => [$category('create')], 'products' => [$row(0, 'create', 'site')]], [0 => 'skip']));
         // 有错的分类不会建
         self::assertSame([], ProductImportAccess::planNeeds(['categories' => [$category('create', [['code' => 'category_incomplete']])], 'products' => [$row(0, 'create', 'site')]]));
+
+        // 2.3.4：包里带新参数定义且至少有一行要执行时，才需要建参数定义
+        $specPlan = ['categories' => [], 'spec_definitions' => [['code' => 'material', 'action' => 'create'], ['code' => 'length', 'action' => 'existing']], 'products' => [$row(0, 'create', 'site')]];
+        self::assertSame(['create_spec_definition'], ProductImportAccess::planNeeds($specPlan));
+        self::assertSame([], ProductImportAccess::planNeeds($specPlan, [0 => 'skip']));
+        self::assertSame([], ProductImportAccess::planNeeds(['spec_definitions' => [['code' => 'length', 'action' => 'existing']]] + $specPlan));
+        self::assertSame([], ProductImportAccess::missing(['create_spec_definition'], self::account(['edit_product'])));
+        self::assertSame(['create_spec_definition'], ProductImportAccess::missing(['create_spec_definition'], self::account(['media'])));
 
         $needs = ['create_category', 'create_media'];
         self::assertSame(['create_media'], ProductImportAccess::missing($needs, self::account(['edit_product'])), '产品编辑能建分类，但带图导入还要媒体库权限');
