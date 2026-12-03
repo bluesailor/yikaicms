@@ -94,6 +94,8 @@ test('pre-fix published snapshot localizes without republishing or changing stor
 });
 
 test('homepage About draft and publish isolate older Chinese and English bodies', async ({ page, browser, baseURL }, testInfo) => {
+  // 编辑器的保存按钮在平板/手机上收在「更多操作」菜单里；与同目录其他编辑器语言流程一样只在桌面基线跑。
+  test.skip(testInfo.project.name !== 'desktop-1440', 'editor language flows are exercised on the desktop baseline');
   test.setTimeout(90_000);
   fixture('converted');
   const publicContext = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
