@@ -67,7 +67,9 @@ $pcCoverBlock = static function (string $extraClass = '') use ($pcCover, $pcTitl
     <?php
 };
 
-$pcTextBlock = static function (bool $featured) use ($pcTitle, $pcModel, $pcShowPrice, $pcPrice, $pcSummary, $pcAlignCls, $catalog): void {
+$pcSpecCards = $isProductType && !empty($item['spec_cards']) && is_array($item['spec_cards']) ? $item['spec_cards'] : [];
+
+$pcTextBlock = static function (bool $featured) use ($pcTitle, $pcModel, $pcShowPrice, $pcPrice, $pcSummary, $pcAlignCls, $pcSpecCards, $catalog): void {
     ?>
     <div class="p-<?php echo $featured ? '5' : '4'; ?> flex-1 flex flex-col <?php echo e($pcAlignCls); ?>">
         <?php if (!empty($catalog['show_title']) && $pcTitle !== ''): ?>
@@ -75,7 +77,7 @@ $pcTextBlock = static function (bool $featured) use ($pcTitle, $pcModel, $pcShow
         <?php endif; ?>
         <?php if ($pcModel !== ''): ?>
         <p class="text-xs text-gray-500 mt-1"><?php echo e($pcModel); ?></p>
-        <?php endif; ?>
+        <?php endif; if ($pcSpecCards !== []) { require_once ROOT_PATH . '/includes/partials/product-spec-cards.php'; echo renderProductSpecCards($pcSpecCards, $pcAlignCls !== '' ? 'justify-center' : ''); } ?>
         <?php if ($pcShowPrice): ?>
         <div class="mt-2 text-primary font-bold"><?php echo formatPrice($pcPrice); ?></div>
         <?php endif; ?>

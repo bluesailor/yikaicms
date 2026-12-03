@@ -97,6 +97,27 @@ final class ProductSpecDefs
         }
     }
 
+    /**
+     * 产品卡片上显示的参数（启用且勾了「卡片显示」）：id => 定义，按定义顺序。与 filterable() 同一缓存与容错：
+     * 表还没建时返回 []，卡片照 2.3.2 输出。
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    public static function cardDefs(): array
+    {
+        if (self::$unavailable) return [];
+        try {
+            $out = [];
+            foreach (self::all() as $id => $def) {
+                if ((int) $def['status'] === 1 && (int) $def['card'] === 1) $out[$id] = $def;
+            }
+            return $out;
+        } catch (\Throwable) {
+            self::$unavailable = true;
+            return [];
+        }
+    }
+
     public static function find(int $id): ?array
     {
         return self::all()[$id] ?? null;
@@ -403,6 +424,12 @@ final class ProductSpecValues
     public const MAX_TEXT = 500;
     /** 15 位有效数字：SQLite 用 REAL 存数值，超过这个精度两种数据库读出来会不一样 */
     public const MAX_DIGITS = 15;
+    /** 产品卡片最多显示的参数标签数（设计 §6） */
+    public const MAX_CARD_LABELS = 3;
+    /** 询盘参数快照的长度上限（字符，设计 §9） */
+    public const MAX_INQUIRY = 1000;
+    /** 询盘 extra 里的参数快照键 */
+    public const INQUIRY_KEY = 'product_specs';
 
     /** 旧规格行 → 参数的对应（metas，owner product，按产品行各存一份）：{"旧规格名": "参数代码"} */
     public const LEGACY_MAP_META = 'spec_legacy_map';
@@ -581,23 +608,123 @@ final class ProductSpecValues
     {
         try {
             if (!self::ready() || !isset($product['id'])) return [];
-            $entries = self::forDisplay($product);
-            if ($entries === []) return [];
-            $lang = $lang !== '' ? $lang : (string) ($product['lang'] ?? '');
-            $byDef = [];
-            foreach ($entries as $entry) $byDef[(string) $entry['def']][] = $entry;
-            $rows = [];
-            foreach (ProductSpecDefs::all() as $def) {
-                if ((int) $def['status'] !== 1 || !isset($byDef[$def['code']])) continue;
-                $value = self::formatValue($def, $byDef[$def['code']], $lang);
-                if ($value === '') continue;
-                $rows[] = ['code' => $def['code'], 'label' => ProductSpecDefs::label($def, $lang), 'value' => $value,
-                    'unit' => $def['unit'], 'group' => $def['group_code']];
-            }
-            return $rows;
+            return self::rows(self::forDisplay($product), $lang !== '' ? $lang : (string) ($product['lang'] ?? ''));
         } catch (\Throwable) {
             return [];
         }
+    }
+
+    /**
+     * 询盘里的参数快照（2.3.4 Phase B，设计 §9）：提交询盘时这个产品**已发布**的参数，按产品行的语言写成一行纯文本
+     * （「材质：304 不锈钢；长度：25 mm」/「Material: Stainless 304; Length: 25 mm」），只含启用的定义，最多 MAX_INQUIRY 个字符。
+     * 存进 forms.extra.product_specs 之后不再随产品变化。草稿、私有预览一律不读（这里不走 forDisplay()）。
+     * 没有值、表不存在或出错时返回 ''（询盘照 2.3.2 保存）。
+     */
+    public static function inquirySnapshot(array $product): string
+    {
+        try {
+            if (!isset($product['id']) || !self::ready()) return '';
+            $lang = (string) ($product['lang'] ?? '');
+            $entries = self::forProduct(self::productKey($product), $lang);
+            if ($entries === []) return '';
+            // 是 / 否按产品语言（不是提交请求的界面语言）
+            $rows = function_exists('withLanguageStrings') && $lang !== ''
+                ? withLanguageStrings($lang, static fn (): array => self::rows($entries, $lang))
+                : self::rows($entries, $lang);
+            $cjk = preg_match('/^(zh|ja)/', $lang) === 1;
+            $parts = array_map(static fn (array $row): string => $row['label'] . ($cjk ? '：' : ': ') . $row['value'], $rows);
+            $text = implode($cjk ? '；' : '; ', $parts);
+            return mb_strlen($text) > self::MAX_INQUIRY ? mb_substr($text, 0, self::MAX_INQUIRY - 1) . '…' : $text;
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    /**
+     * 条目 → 显示行：按定义顺序，只含启用的定义与非空的值。
+     *
+     * @param list<array<string,mixed>> $entries
+     * @return list<array{code:string,label:string,value:string,unit:string,group:string}>
+     */
+    private static function rows(array $entries, string $lang): array
+    {
+        if ($entries === []) return [];
+        $byDef = [];
+        foreach ($entries as $entry) $byDef[(string) $entry['def']][] = $entry;
+        $rows = [];
+        foreach (ProductSpecDefs::all() as $def) {
+            if ((int) $def['status'] !== 1 || !isset($byDef[$def['code']])) continue;
+            $value = self::formatValue($def, $byDef[$def['code']], $lang);
+            if ($value === '') continue;
+            $rows[] = ['code' => (string) $def['code'], 'label' => ProductSpecDefs::label($def, $lang), 'value' => $value,
+                'unit' => (string) $def['unit'], 'group' => (string) $def['group_code']];
+        }
+        return $rows;
+    }
+
+    /**
+     * 产品卡片的参数标签（2.3.4 Phase B）：给一页产品各加 spec_cards = [{code,label,value}]，最多 MAX_CARD_LABELS 个，
+     * 按定义顺序取「卡片显示」且有值的参数。整页只查一次值表；没有卡片参数时不查库、产品数组原样返回（卡片输出与 2.3.2 相同）。
+     * 只读已发布的值（与筛选、询盘同一份数据）：草稿与私有预览不影响卡片。出错时不加标签。
+     *
+     * @param list<array<string,mixed>> $products
+     * @return list<array<string,mixed>>
+     */
+    public static function withCardLabels(array $products): array
+    {
+        if ($products === []) return $products;
+        $defs = ProductSpecDefs::cardDefs();
+        if ($defs === []) return $products;
+        $keys = [];
+        $langs = ['' => true];
+        foreach ($products as $product) {
+            if (!isset($product['id'])) continue;
+            $keys[self::productKey($product)] = true;
+            $langs[(string) ($product['lang'] ?? '')] = true;
+        }
+        if ($keys === []) return $products;
+        $langs = array_map('strval', array_keys($langs));
+        try {
+            $defIds = array_keys($defs);
+            $keyIds = array_keys($keys);
+            $sql = 'SELECT product_key, def_id, lang, value_key, value_text, num_min, num_max, sort_order FROM ' . DB_PREFIX . 'product_spec_values'
+                . ' WHERE def_id IN (' . implode(',', array_fill(0, count($defIds), '?')) . ')'
+                . ' AND product_key IN (' . implode(',', array_fill(0, count($keyIds), '?')) . ')'
+                . ' AND lang IN (' . implode(',', array_fill(0, count($langs), '?')) . ')';
+            $rows = db()->fetchAll($sql, array_merge($defIds, $keyIds, $langs));
+        } catch (\Throwable) {
+            return $products;
+        }
+        $byKey = [];
+        foreach ($rows as $row) {
+            $def = $defs[(int) $row['def_id']] ?? null;
+            if ($def === null) continue;
+            $byKey[(int) $row['product_key']][(string) $def['code']][] = self::entry((string) $def['code'], (string) $row['lang'],
+                (string) $row['value_key'], (string) $row['value_text'],
+                $row['num_min'] === null ? null : self::canonicalNumber($row['num_min']),
+                $row['num_max'] === null ? null : self::canonicalNumber($row['num_max']), (int) $row['sort_order']);
+        }
+        foreach ($products as $i => $product) {
+            if (!isset($product['id'])) continue;
+            $lang = (string) ($product['lang'] ?? '');
+            $values = $byKey[self::productKey($product)] ?? [];
+            $labels = [];
+            foreach ($defs as $def) {
+                if (count($labels) >= self::MAX_CARD_LABELS) break;
+                $entries = $values[$def['code']] ?? [];
+                if ($def['value_type'] === 'text') {
+                    $entries = array_values(array_filter($entries, static fn (array $e): bool => $e['lang'] === $lang));
+                } else {
+                    $entries = array_values(array_filter($entries, static fn (array $e): bool => $e['lang'] === ''));
+                }
+                if ($entries === []) continue;
+                $value = self::formatValue($def, $entries, $lang);
+                if ($value === '') continue;
+                $labels[] = ['code' => (string) $def['code'], 'label' => ProductSpecDefs::label($def, $lang), 'value' => $value];
+            }
+            if ($labels !== []) $products[$i]['spec_cards'] = $labels;
+        }
+        return $products;
     }
 
     /**

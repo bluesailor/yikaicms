@@ -48,6 +48,7 @@ return [
         'includes/ProductSpecs.php',
         'admin/product_specs.php',          // 2.3.3 参数定义页（产品设置链接进来）
         'admin/includes/product_spec_panel.php', // product_edit.php 无条件 require：参数面板
+        'includes/partials/product-spec-cards.php', // 2.3.4 产品卡片参数标签（经典卡片、Blox 目录卡片共用）
         'includes/DeliveryChecklist.php',
         'admin/translation_tasks.php',
         'admin/translation_status.php',

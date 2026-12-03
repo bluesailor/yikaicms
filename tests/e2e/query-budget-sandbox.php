@@ -119,9 +119,9 @@ if ($argv[1] === "seed") {
     foreach ($qbProducts as $id) for ($k = 1; $k <= 6; $k++) setMeta("product", $id, "qb_field_" . $k, "v" . $k);
     // 2.3.3：四个可筛选参数（选项、数值、范围、是否），30 个产品都有值；一个标签、一个品牌供组合筛选
     require_once ROOT_PATH . "/includes/ProductSpecs.php";
-    ProductSpecDefs::create(["code" => "material", "value_type" => "option", "filterable" => 1, "labels" => ["zh-CN" => "材质", "en" => "Material"],
+    ProductSpecDefs::create(["code" => "material", "value_type" => "option", "filterable" => 1, "card" => 1, "labels" => ["zh-CN" => "材质", "en" => "Material"],
         "options" => [["code" => "ss304", "labels" => ["zh-CN" => "304"]], ["code" => "steel", "labels" => ["zh-CN" => "碳钢"]]]]);
-    ProductSpecDefs::create(["code" => "length", "value_type" => "number", "unit" => "mm", "filterable" => 1, "labels" => ["zh-CN" => "长度"]]);
+    ProductSpecDefs::create(["code" => "length", "value_type" => "number", "unit" => "mm", "filterable" => 1, "card" => 1, "labels" => ["zh-CN" => "长度"]]);
     ProductSpecDefs::create(["code" => "temp", "value_type" => "range", "unit" => "℃", "filterable" => 1, "labels" => ["zh-CN" => "温度"]]);
     ProductSpecDefs::create(["code" => "sealed", "value_type" => "bool", "filterable" => 1, "labels" => ["zh-CN" => "密封"]]);
     $qbBrand = (int) db()->insert("brands", ["name" => "QB Brand", "slug" => "qb-brand", "lang" => "zh-CN", "status" => 1, "sort_order" => 0]);
@@ -266,6 +266,7 @@ try {
     $table = [];
     $listed = [];
     $weights = [];
+    $cardLabels = [];
     foreach ([6, 24] as $size) {
         $check($drive('pagesize', (string) $size) === 'ok', "page size $size");
         foreach ($pages as $name => $path) {
@@ -274,6 +275,7 @@ try {
             $table[$name][$size] = $n;
             $listed[$name][$size] = $items;
             if ($size === 24 && $name !== 'sitemap') $weights[$name] = $assetWeight($body);
+            if ($name === 'product-list' || $name === 'product-list-spec') $cardLabels[$name][$size] = substr_count($body, 'class="yk-spec-cards ');
         }
     }
     echo "\npage            q@6   q@24  budget  items@6  items@24   cssjsKB  files  kbBudget  filesBudget\n";
@@ -283,6 +285,10 @@ try {
     foreach ($listPages as $name) {
         $check($listed[$name][24] > $listed[$name][6], "$name lists more entries at page size 24 ({$listed[$name][6]} → {$listed[$name][24]})");
         $check($table[$name][24] - $table[$name][6] <= N1_SLACK, "$name has no per-item queries (6 → 24 items: {$table[$name][6]} → {$table[$name][24]})");
+    }
+    // 2.3.4：卡片参数标签（material、length 勾了「卡片显示」）——每个列出的造数产品一组标签，整页只多一次查询（已含在上面的 N+1 检查里）
+    foreach (array_keys($cardLabels) as $name) foreach ([6, 24] as $size) {
+        $check($cardLabels[$name][$size] >= $listed[$name][$size] && $listed[$name][$size] > 0, "$name shows spec labels on every listed product at page size $size ({$cardLabels[$name][$size]} label lists, {$listed[$name][$size]} products)");
     }
     // 2.3.3：结构化参数筛选不超过不带筛选的产品列表 + 3（设计 §7.4）
     foreach ([6, 24] as $size) {

@@ -37,7 +37,7 @@
         </h2>
         <?php if ($isProductType && !empty($item['model'])): ?>
         <p class="text-xs text-gray-500 mt-1"><?php echo e($item['model']); ?></p>
-        <?php endif; ?>
+        <?php endif; if ($isProductType && !empty($item['spec_cards'])) { require_once ROOT_PATH . '/includes/partials/product-spec-cards.php'; echo renderProductSpecCards($item['spec_cards']); } ?>
         <?php if (config('show_price', '0') === '1' && $isProductType && !empty($item['price']) && $item['price'] > 0): ?>
         <div class="mt-2 text-primary font-bold"><?php echo formatPrice($item['price']); ?></div>
         <?php endif; ?>

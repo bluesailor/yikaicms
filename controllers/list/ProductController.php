@@ -158,7 +158,8 @@ final class ProductController extends ListController
             'currentSort'       => $currentSort,
             'enabledSorts'      => $enabledSorts,
             'whereConditions'   => $where,           // legacy var name preserved
-            'contents'          => getProducts($productCategoryId, $perPage, $offset, $where),
+            // 2.3.4：卡片参数标签（「卡片显示」的参数，最多 3 个），整页一次查询；没有卡片参数时不查库
+            'contents'          => ProductSpecValues::withCardLabels(getProducts($productCategoryId, $perPage, $offset, $where)),
             'total'             => getProductsCount($productCategoryId, $where),
         ];
     }
