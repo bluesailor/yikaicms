@@ -24,14 +24,14 @@ final class BloxProtectedFields
     {
         $before = [];
         $after = [];
-        self::project($trusted, $denied, $before);
+        self::project($trusted, $denied, $before, allowLegacyDuplicateIds: true);
         $submittedClasses = [];
         $stripped = self::project($sections, $denied, $after, $submittedClasses);
         $alternative = $before;
         $convertedClasses = [];
         if ($converted !== null && $converted !== $trusted) {
             $alternative = [];
-            self::project($converted, $denied, $alternative, $convertedClasses);
+            self::project($converted, $denied, $alternative, $convertedClasses, allowLegacyDuplicateIds: true);
         }
         foreach (array_keys($before + $alternative + $after) as $key) {
             $value = $after[$key] ?? null;
@@ -49,8 +49,13 @@ final class BloxProtectedFields
         return $stripped;
     }
 
-    private static function project(array $sections, array $denied, array &$protected, ?array &$classReferences = null): array
-    {
+    private static function project(
+        array $sections,
+        array $denied,
+        array &$protected,
+        ?array &$classReferences = null,
+        bool $allowLegacyDuplicateIds = false
+    ): array {
         $seen = [];
         foreach ($sections as &$section) {
             $sectionId = self::identity($section, $seen);
@@ -76,6 +81,11 @@ final class BloxProtectedFields
             }
         }
         unset($section);
+
+        // 旧草稿可能沿用重复 ID。仅在服务端基线没有受保护配置时，允许编辑器提交已去重的文档。
+        if ((!$allowLegacyDuplicateIds || $protected !== []) && $seen !== [] && max($seen) > 1) {
+            throw new RuntimeException(__('blox_protected_fields_changed'));
+        }
         return $sections;
     }
 
@@ -83,10 +93,7 @@ final class BloxProtectedFields
     {
         $id = (string) ($node['id'] ?? '');
         if ($id === '') return '';
-        if (isset($seen[$id])) {
-            throw new RuntimeException(__('blox_protected_fields_changed'));
-        }
-        $seen[$id] = true;
+        $seen[$id] = ($seen[$id] ?? 0) + 1;
         return $id;
     }
 

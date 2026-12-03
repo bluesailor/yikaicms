@@ -95,6 +95,14 @@ final class BloxProtectedFieldsPresetConversionTest extends TestCase
         self::assertSame('saved', $result['save_converted_text_edit']);
         self::assertTrue($result['saved_text']);
         self::assertSame(['html' => '<p>新草稿</p>', '_classes' => ['gc_aaaaaaaaaaaa']], $result['saved_card']);
+        foreach (['legacy_preview', 'legacy_save', 'legacy_publish'] as $action) {
+            self::assertSame('saved', $result[$action], $action);
+        }
+        self::assertSame('protected', $result['legacy_duplicate_submission']);
+        self::assertSame('protected', $result['legacy_protected_duplicate']);
+        self::assertTrue($result['legacy_draft_kept_edit']);
+        self::assertTrue($result['legacy_saved_before_publish']);
+        self::assertTrue($result['legacy_published_html']);
         self::assertTrue($result['published_unchanged']);
     }
 }

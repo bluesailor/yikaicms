@@ -25,6 +25,13 @@ if (!function_exists('cacheClear')) {
 if (!function_exists('do_action')) {
     function do_action(string $hook, mixed ...$args): void {}
 }
+if (!function_exists('renderBlocksToHtml')) {
+    function renderBlocksToHtml(string $json): string { return BlockRenderer::render($json); }
+}
+if (!function_exists('recordContentRevision')) {
+    function recordContentRevision(string $type, int $id, string $lang, array $targets, string $summary): void {}
+}
+
 require_once ROOT_PATH . '/includes/builder/bootstrap.php';
 
 const PROBE_CLASS = 'gc_aaaaaaaaaaaa';
@@ -114,6 +121,42 @@ try {
     $results['saved_text'] = str_contains($saved['document_json'], '<p>新草稿</p>');
     $results['saved_card'] = $card($saved['document_json']);
     $results['published_unchanged'] = (string) db()->fetchColumn('SELECT blocks_data FROM contents WHERE channel_id = ?', [$pageId]) === $publishedJson;
+
+
+    // Legacy drafts may repeat IDs before the browser assigns new ones.
+    $legacy = BloxDocumentPipeline::decode($document('Old draft', []));
+    $legacy['sections'][] = $legacy['sections'][0];
+    $legacyJson = json_encode($legacy, JSON_THROW_ON_ERROR);
+    $legacyPage = (int) db()->insert('channels', ['type' => 'page', 'lang' => 'zh-CN', 'name' => 'Legacy About', 'content' => '']);
+    $legacyPublishedId = (int) db()->insert('contents', [
+        'channel_id' => $legacyPage, 'lang' => 'zh-CN', 'content_type' => 'blocks', 'content' => '',
+        'blocks_data' => $document('Old published body', []),
+    ]);
+    db()->insert('blox_page_drafts', ['page_id' => $legacyPage, 'draft_data' => $legacyJson]);
+    $legacyState = PageBloxDocument::load($legacyPage);
+    $updated = $legacy;
+    $updated['sections'][1]['id'] = 's2';
+    $updated['sections'][1]['columns'][0]['id'] = 'c2';
+    $updated['sections'][1]['columns'][0]['elements'][0]['id'] = 'e3';
+    $updated['sections'][1]['columns'][0]['elements'][1]['id'] = 'e4';
+    $updated['sections'][1]['columns'][0]['elements'][1]['data']['html'] = '<p>Updated legacy copy</p>';
+    $updatedJson = json_encode($updated, JSON_THROW_ON_ERROR);
+    $attempt('legacy_preview', static fn() => BloxDocumentPipeline::assertAuthoringAllowed($updated['sections'], $legacyState['document_json']));
+    $attempt('legacy_duplicate_submission', static fn() => BloxDocumentPipeline::assertAuthoringAllowed($legacy['sections'], $legacyState['document_json']));
+    $ambiguous = $legacy;
+    $ambiguous['sections'][0]['columns'][0]['elements'][1]['data'] += $preset;
+    $ambiguousJson = json_encode($ambiguous, JSON_THROW_ON_ERROR);
+    $attempt('legacy_protected_duplicate', static fn() => BloxDocumentPipeline::assertAuthoringAllowed($updated['sections'], $ambiguousJson));
+    $attempt('legacy_save', static fn() => PageBloxDocument::saveDraft($legacyPage, $updatedJson, $legacyState['base_revision']));
+    $newDraft = PageBloxDocument::load($legacyPage);
+    $results['legacy_draft_kept_edit'] = str_contains($newDraft['document_json'], '<p>Updated legacy copy</p>');
+    $results['legacy_saved_before_publish'] = !str_contains($newDraft['published_document_json'], 'Updated legacy copy');
+
+    // Re-seed the original draft to exercise direct publication without a prior save repairing the IDs.
+    db()->update('blox_page_drafts', ['draft_data' => $legacyJson], 'page_id = ?', [$legacyPage]);
+    $attempt('legacy_publish', static fn() => PageBloxDocument::saveAndPublish($legacyPage, $updatedJson, $legacyState['base_revision']));
+    $newPublished = contentModel()->find($legacyPublishedId);
+    $results['legacy_published_html'] = str_contains((string) $newPublished['content'], '<p>Updated legacy copy</p>');
 
     echo json_encode($results, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 } finally {
