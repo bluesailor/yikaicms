@@ -64,6 +64,9 @@ function formSubmissionExtraFields(string $extraJson, array $labels, int $submis
             continue;
         }
         $label = $labels[$key] ?? '';
+        if ($label === '' && $key === 'product_specs') {
+            $label = __('pspec_title');   // 2.3.4 询盘提交时的产品参数快照（form_submit.php，ProductSpecValues::INQUIRY_KEY）
+        }
         $item = ['key' => $key, 'label' => $label !== '' ? $label : $key, 'value' => $value];
         $file = FormUploadService::decodeReference($value);
         if ($file !== null) {

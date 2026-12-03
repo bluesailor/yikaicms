@@ -232,6 +232,17 @@ try {
         }
         $productId = $candidateId;
         $productTitle = (string) ($product['title'] ?? '');
+        // 2.3.4：产品已发布参数的快照（产品行语言、纯文本），存进 extra.product_specs；不进重复提交的指纹，之后改产品不影响这条询盘
+        require_once __DIR__ . '/includes/ProductSpecs.php';
+        $productSpecs = ProductSpecValues::inquirySnapshot($product);
+        if ($productSpecs !== '') {
+            $formData[ProductSpecValues::INQUIRY_KEY] = $productSpecs;
+            $extra = json_encode($formData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            if (strlen($extra) > 60000) {
+                $cleanupUploads();
+                rejectFormSpam('form_guard_payload', 422);
+            }
+        }
     }
     $source = $slug === 'product-inquiry' ? 'product' : 'contact';
 
