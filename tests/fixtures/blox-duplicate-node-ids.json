@@ -1,0 +1,18 @@
+{
+  "comment": "Shared by BloxDuplicateNodeIdsTest.php and tests/js/blox-editor-runtime.test.js: the server and the editor must rename repeated IDs identically.",
+  "sections": [
+    {"id": "s1", "columns": [{"id": "c1", "elements": [
+      {"id": "e1", "type": "text", "data": {}},
+      {"id": "e1", "type": "container", "data": {"children": [
+        {"id": "e1_2", "type": "container", "data": {"children": [
+          {"id": "e1", "type": "text", "data": []}
+        ]}}
+      ]}}
+    ]}]},
+    {"id": "s1", "columns": [{"id": 7, "elements": [
+      {"id": "7", "type": "heading", "data": {}},
+      {"id": "c1", "type": "text", "data": {}}
+    ]}]}
+  ],
+  "expected": ["s1", "c1", "e1", "e1_3", "e1_2", "e1_4", "s1_2", "7", "7_2", "c1_2"]
+}

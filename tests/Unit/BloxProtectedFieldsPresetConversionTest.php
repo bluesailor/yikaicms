@@ -103,6 +103,16 @@ final class BloxProtectedFieldsPresetConversionTest extends TestCase
         self::assertTrue($result['legacy_draft_kept_edit']);
         self::assertTrue($result['legacy_saved_before_publish']);
         self::assertTrue($result['legacy_published_html']);
+        // Copied section with a protected preset on the copy and repeated IDs two container levels deep.
+        self::assertSame(
+            ['s1', 'c1', 'e1', 'e2', 'k1', 'k2', 'k3', 's1_2', 'c1_2', 'e1_2', 'e2_2', 'k1_2', 'k2_2', 'k3_2'],
+            $result['copied_ids']
+        );
+        self::assertSame('saved', $result['copied_preview']);
+        self::assertSame('protected', $result['copied_protected_change']);
+        self::assertSame('saved', $result['copied_save']);
+        self::assertTrue($result['copied_saved_edit']);
+        self::assertTrue($result['copied_saved_class']);
         self::assertTrue($result['published_unchanged']);
     }
 }

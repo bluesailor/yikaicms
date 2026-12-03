@@ -73,3 +73,22 @@ test('preview failures map to the canvas message, and a stale-token 403 after ex
   app.previewError = app.previewErrorState({ kind: 'session', status: 401 });
   assert.deepEqual(state({ kind: 'rejected', status: 403, serverMessage: 'Invalid request', hasPreview: true }), { kind: 'session', message: 'session', kept: true });
 });
+
+test('repeated IDs in older drafts are renamed exactly like the server baseline (2.3.3)', () => {
+  const window = {};
+  vm.runInNewContext(source, { window });
+  // Same fixture as tests/Unit/BloxDuplicateNodeIdsTest.php (BloxDocumentPipeline::deduplicateNodeIds)
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/blox-duplicate-node-ids.json'), 'utf8'));
+  const app = window.BloxEditorRuntime.create({ sections: fixture.sections, docSettings: {}, runtimeText: {}, cmdText: {} });
+  const ids = (sections) => {
+    const out = [];
+    const element = (e) => { out.push(String(e.id)); ((e.data || {}).children || []).forEach(element); };
+    sections.forEach((s) => { out.push(String(s.id)); s.columns.forEach((c) => { out.push(String(c.id)); c.elements.forEach(element); }); });
+    return out;
+  };
+  app.normalizeIds();
+  assert.deepEqual(ids(app.sections), fixture.expected);
+  app.normalizeIds();
+  assert.deepEqual(ids(app.sections), fixture.expected, 'idempotent');
+  assert.equal(app.sections[0].columns[0].elements[1].data.children[0].data.children[0].data.constructor.name, 'Object');
+});

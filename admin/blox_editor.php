@@ -698,6 +698,8 @@ if ($templateId && isset($templateRow, $templateType)
 // 样式预设收编为全局类（RFC-1 第 4 点）：首次进入编辑器时一次性转换，文档里的预设引用改写为类引用，保存后落盘
 BloxPresetClasses::convert((int) ($_SESSION['admin_id'] ?? 0));
 $bootDoc['sections'] = BloxPresetClasses::migrateSections($bootDoc['sections']);
+// 旧草稿的重复节点 ID 在这里按与校验基线相同的确定规则改名（浏览器 normalizeIds 规则一致），保存后落盘
+$bootDoc['sections'] = BloxDocumentPipeline::deduplicateNodeIds($bootDoc['sections']);
 $initBlocks = json_encode(
     $bootDoc['sections'],
     JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT

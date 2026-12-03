@@ -158,6 +158,47 @@ try {
     $newPublished = contentModel()->find($legacyPublishedId);
     $results['legacy_published_html'] = str_contains((string) $newPublished['content'], '<p>Updated legacy copy</p>');
 
+    // A section copied by an older editor keeps every ID, including a protected preset on the copy
+    // and IDs two container levels deep. The editor renames the later copies with the server's rule.
+    $nested = static fn(string $text): array => ['id' => 'k1', 'type' => 'container', 'data' => ['children' => [
+        ['id' => 'k2', 'type' => 'container', 'data' => ['children' => [
+            ['id' => 'k3', 'type' => 'text', 'data' => ['html' => '<p>' . $text . '</p>']],
+        ]]],
+    ]]];
+    $copied = BloxDocumentPipeline::decode($document('Copied draft', []));
+    $copied['sections'][0]['columns'][0]['elements'][] = $nested('Nested');
+    $copy = $copied['sections'][0];
+    $copy['columns'][0]['elements'][1]['data'] += $preset;
+    $copied['sections'][] = $copy;
+    $copiedPage = (int) db()->insert('channels', ['type' => 'page', 'lang' => 'zh-CN', 'name' => 'Copied About', 'content' => '']);
+    db()->insert('contents', [
+        'channel_id' => $copiedPage, 'lang' => 'zh-CN', 'content_type' => 'blocks', 'content' => '',
+        'blocks_data' => $document('Copied published body', []),
+    ]);
+    db()->insert('blox_page_drafts', ['page_id' => $copiedPage, 'draft_data' => json_encode($copied, JSON_THROW_ON_ERROR)]);
+    $copiedState = PageBloxDocument::load($copiedPage);
+    // What the editor holds after opening: converted presets, then the shared deterministic renaming.
+    $opened = BloxDocumentPipeline::decode($copiedState['document_json']);
+    $opened['sections'] = BloxDocumentPipeline::deduplicateNodeIds(BloxPresetClasses::migrateSections($opened['sections']));
+    $ids = [];
+    array_walk_recursive($opened['sections'], static function (mixed $value, string|int $key) use (&$ids): void {
+        if ($key === 'id') $ids[] = (string) $value;
+    });
+    $results['copied_ids'] = $ids;
+    $copiedText = static fn(array $doc): array => $doc['sections'][1]['columns'][0]['elements'][1]['data'];
+    $openedEdit = $opened;
+    $openedEdit['sections'][1]['columns'][0]['elements'][2]['data']['children'][0]['data']['children'][0]['data']['html'] = '<p>Nested edit</p>';
+    $openedChanged = $opened;
+    $openedChanged['sections'][1]['columns'][0]['elements'][1]['data'] = ['html' => '<p>Copied draft</p>', '_global_style' => 's_plain', '_global_style_snapshot' => PROBE_SNAPSHOT];
+    $attempt('copied_preview', static fn() => BloxDocumentPipeline::assertAuthoringAllowed($openedEdit['sections'], $copiedState['document_json']));
+    $attempt('copied_protected_change', static fn() => BloxDocumentPipeline::assertAuthoringAllowed($openedChanged['sections'], $copiedState['document_json']));
+    $attempt('copied_save', static fn() => PageBloxDocument::saveDraft(
+        $copiedPage, json_encode($openedEdit, JSON_THROW_ON_ERROR), $copiedState['base_revision']));
+    $copiedSaved = BloxDocumentPipeline::decode(PageBloxDocument::load($copiedPage)['document_json']);
+    $results['copied_saved_edit'] = str_contains(json_encode($copiedSaved, JSON_THROW_ON_ERROR), 'Nested edit');
+    $results['copied_saved_class'] = ($copiedText($copiedSaved)['_classes'] ?? null) === [PROBE_CLASS]
+        && !isset($copiedText($copiedSaved)['_global_style']);
+
     echo json_encode($results, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 } finally {
     unlink($policyFile);

@@ -3955,30 +3955,46 @@ declare(strict_types=1);
 
             uid(p) { return p + "_" + Math.random().toString(36).substr(2, 9); },
 
-            /** 补齐/去重所有层级的 id（区块/列/元素/容器子元素）。只在本地补，保存时自然带上 */
+            /**
+             * 补齐/去重所有层级的 id（区块/列/元素/各层容器子元素）。只在本地补，保存时自然带上。
+             * 重复 id 按与服务端 BloxDocumentPipeline::deduplicateNodeIds 相同的确定规则改名：先序遍历，
+             * 先出现的保留，后出现的改为「原 id_2、_3…」并跳过文档里已有的 id。随机改名会让服务端认不出
+             * 旧草稿里的受保护字段与维护模式结构，预览和保存都被拒（2.3.3：旧草稿画布空白、无法保存）。
+             */
             normalizeIds() {
                 var self = this;
-                var seen = {};
-                var fix = function (obj, prefix) {
-                    if (!obj.id || seen[obj.id]) obj.id = self.uid(prefix);
-                    seen[obj.id] = true;
-                };
                 // 元素 data 必须是对象：PHP 把空的 {} 编码成 []，在数组上写 data.key 不会被保存，
                 // 控件改了也不生效（2.3.1：内置产品详情模板的相册就是这样）。顺带整棵子树都处理。
-                var fixData = function (e) {
-                    if (!e.data || typeof e.data !== "object" || Array.isArray(e.data)) e.data = {};
-                    (Array.isArray(e.data.children) ? e.data.children : []).forEach(fixData);
-                };
-                (this.sections || []).forEach(function (s) {
-                    fix(s, "s");
-                    (s.columns || []).forEach(function (c) {
-                        fix(c, "c");
-                        (c.elements || []).forEach(function (e) {
-                            fix(e, "e");
-                            fixData(e);
-                            (((e.data || {}).children) || []).forEach(function (k) { fix(k, "e"); });
+                var each = function (visit) {
+                    var element = function (e) {
+                        if (!e || typeof e !== "object") return;
+                        visit(e, "e");
+                        if (!e.data || typeof e.data !== "object" || Array.isArray(e.data)) e.data = {};
+                        (Array.isArray(e.data.children) ? e.data.children : []).forEach(element);
+                    };
+                    (self.sections || []).forEach(function (s) {
+                        if (!s || typeof s !== "object") return;
+                        visit(s, "s");
+                        (s.columns || []).forEach(function (c) {
+                            if (!c || typeof c !== "object") return;
+                            visit(c, "c");
+                            (c.elements || []).forEach(element);
                         });
                     });
+                };
+                var taken = {};
+                each(function (node) { if (node.id) taken[String(node.id)] = true; });
+                var seen = {};
+                each(function (node, prefix) {
+                    if (!node.id) {
+                        node.id = self.uid(prefix);
+                    } else if (seen[String(node.id)]) {
+                        var base = String(node.id), suffix = 2;
+                        while (taken[base + "_" + suffix]) suffix++;
+                        node.id = base + "_" + suffix;
+                    }
+                    taken[String(node.id)] = true;
+                    seen[String(node.id)] = true;
                 });
             },
 

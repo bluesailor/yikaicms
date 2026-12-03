@@ -47,23 +47,24 @@ final class BloxDocumentPipeline
             return;
         }
         $validationSections = $sections;
+        // 旧草稿里的重复 ID 由编辑器按确定规则改名；基线先做同样的改名，改名本身才不会被当成结构或受保护字段改动。
+        $trustedSections = $trustedJson !== null ? self::deduplicateNodeIds(self::decode($trustedJson)['sections']) : null;
         // 内容维护模式（E07）：拒绝改结构的提交。放在服务端而不是靠界面隐藏按钮——
         // 隐藏只挡得住照界面操作的人。需要可信基线才能比对，没有基线时不拦
         // （新建文档本来就没有"原结构"可保护）。
-        if ($trustedJson !== null && BloxMaintenanceMode::active()) {
-            BloxMaintenanceMode::assertContentOnly($sections, self::decode($trustedJson)['sections']);
+        if ($trustedSections !== null && BloxMaintenanceMode::active()) {
+            BloxMaintenanceMode::assertContentOnly($sections, $trustedSections);
         }
         $denied = BloxFeaturePolicy::denied();
         // 自定义 CSS 按权限（全站设计）而不是授权把关：无权限者只能原样保留已有的，不能新增或修改
         if (!BloxCustomCode::canEditCss()) {
             $denied[] = 'custom_code';
         }
-        if ($trustedJson !== null && $denied !== []) {
+        if ($trustedSections !== null && $denied !== []) {
             require_once __DIR__ . '/BloxProtectedFields.php';
             // Validate raw structures before removing unchanged protected fields for entitlement checks.
             BloxDisplayConditions::assertSectionsAllowed($sections, true);
             BloxDesignSystem::assertSectionsAllowed($sections, true);
-            $trustedSections = self::decode($trustedJson)['sections'];
             // 编辑器打开文档时会把已收编为全局类的预设改挂类（admin/blox_editor.php），
             // 预设能力不可用时也一样；这种服务端自己的等价改写不算改动受保护字段。
             $validationSections = BloxProtectedFields::forValidation(
@@ -384,6 +385,74 @@ final class BloxDocumentPipeline
         unset($section);
 
         return $sections;
+    }
+
+    /**
+     * 旧草稿可能沿用重复的节点 ID（早期复制区块/元素时没换 ID）。编辑器打开文档时按同一条确定规则改名
+     * （yikay-editor-runtime.js 的 normalizeIds，两边必须一致）：按 区块→列→元素→各层子元素 的先序，
+     * 先出现的保留，后出现的改为「原 ID_2、_3…」并跳过文档里已有的 ID。服务端对可信基线做同样的改名，
+     * 预览与保存比对受保护字段、维护模式比对结构时，才能认出这是同一份文档，而不是新增或改动。
+     *
+     * @param array<int,mixed> $sections
+     * @return array<int,mixed>
+     */
+    public static function deduplicateNodeIds(array $sections): array
+    {
+        $taken = [];
+        self::visitNodes($sections, static function (array &$node) use (&$taken): void {
+            $id = self::nodeId($node);
+            if ($id !== '') $taken[$id] = true;
+        });
+        $seen = [];
+        self::visitNodes($sections, static function (array &$node) use (&$taken, &$seen): void {
+            $id = self::nodeId($node);
+            if ($id === '') return;
+            if (isset($seen[$id])) {
+                $suffix = 2;
+                while (isset($taken[$id . '_' . $suffix])) $suffix++;
+                $id .= '_' . $suffix;
+                $node['id'] = $id;
+                $taken[$id] = true;
+            }
+            $seen[$id] = true;
+        });
+        return $sections;
+    }
+
+    /** @param array<int,mixed> $sections @param callable(array<string,mixed>&):void $visit */
+    private static function visitNodes(array &$sections, callable $visit): void
+    {
+        $element = static function (array &$node) use (&$element, $visit): void {
+            $visit($node);
+            if (!is_array($node['data']['children'] ?? null)) return;
+            foreach ($node['data']['children'] as &$child) {
+                if (is_array($child)) $element($child);
+            }
+            unset($child);
+        };
+        foreach ($sections as &$section) {
+            if (!is_array($section)) continue;
+            $visit($section);
+            if (!is_array($section['columns'] ?? null)) continue;
+            foreach ($section['columns'] as &$column) {
+                if (!is_array($column)) continue;
+                $visit($column);
+                if (!is_array($column['elements'] ?? null)) continue;
+                foreach ($column['elements'] as &$node) {
+                    if (is_array($node)) $element($node);
+                }
+                unset($node);
+            }
+            unset($column);
+        }
+        unset($section);
+    }
+
+    /** @param array<string,mixed> $node */
+    private static function nodeId(array $node): string
+    {
+        $id = $node['id'] ?? '';
+        return is_string($id) || is_int($id) ? (string) $id : '';
     }
 
     /** @param array<int,mixed> $sections @return array<int,array<string,mixed>> */
