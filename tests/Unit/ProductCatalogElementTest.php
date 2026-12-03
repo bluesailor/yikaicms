@@ -51,4 +51,19 @@ final class ProductCatalogElementTest extends TestCase
         self::assertStringContainsString("\$isProductBlox ? 'product'", $editor);
         self::assertStringContainsString('/admin/blox_editor.php?id=', $admin);
     }
+
+    /** 2.3.4：经典布局从控制器取的筛选变量，Blox 产品目录的运行时上下文一个都不能少（2.3.3 漏了 facetSpecs）。 */
+    public function testBloxCatalogContextCarriesEveryControllerFacet(): void
+    {
+        $list = (string) file_get_contents(ROOT_PATH . '/list.php');
+        self::assertSame(1, preg_match("/foreach \\(\\[('enabledSorts'.*?)\\] as \\\$_k\\)/s", $list, $m));
+        $pulled = array_map(static fn (string $k): string => trim($k, " '\n\r\t"), explode(',', $m[1]));
+        $start = strpos($list, 'ProductCatalogElement::setRuntimeContext([');
+        self::assertNotFalse($start);
+        $context = substr($list, $start, (int) strpos($list, ']);', $start) - $start);
+        foreach (array_diff($pulled, ['whereConditions']) as $key) {
+            self::assertStringContainsString("'{$key}' =>", $context, "Blox catalog context is missing {$key}");
+        }
+        self::assertContains('facetSpecs', $pulled);
+    }
 }

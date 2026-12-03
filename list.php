@@ -355,6 +355,7 @@ if ($hasPublishedProductBlox && is_array($productBloxContent)) {
         'facetBrands' => $facetBrands ?? [],
         'facetTagGroups' => $facetTagGroups ?? [],
         'facetPrice' => $facetPrice ?? ['min' => 0, 'max' => 0],
+        'facetSpecs' => $facetSpecs ?? [],   // 2.3.4：Blox 产品目录也显示结构化参数筛选（2.3.3 step 7 漏传，只有经典布局有）
         'filterActive' => $filterActive ?? false,
         'selBrandIds' => $selBrandIds ?? [],
         'selTagIds' => $selTagIds ?? [],
