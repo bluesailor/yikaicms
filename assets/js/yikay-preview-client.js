@@ -460,6 +460,14 @@
             })
             .then(function (html) {
                 if (sequence !== self.sequence) return false;
+                // 服务端拒绝预览（如受保护的专业配置被改动）时回的是 {code,msg} 错误信封、HTTP 200：
+                // 不能当页面塞进画布（会显示一段原始 JSON），改成带原因的错误交给 onError 提示。
+                var rejection = BloxPreviewClient.errorMessage(html);
+                if (rejection !== null) {
+                    var rejected = new Error(rejection);
+                    rejected.serverMessage = rejection;
+                    throw rejected;
+                }
                 var mode = 'patch';
                 if (partialId && html.charAt(0) === '{') {
                     var fragment = JSON.parse(html);
@@ -546,6 +554,17 @@
         if (this.controller) this.controller.abort();
         this.controller = null;
         this.setLoading(false);
+    };
+
+    /** 预览响应是应用错误信封 {code≠0, msg} 时返回 msg，否则 null（页面 HTML、元素片段都不是）。 */
+    BloxPreviewClient.errorMessage = function (text) {
+        var body = String(text || '');
+        if (body.charAt(0) !== '{') return null;
+        var parsed;
+        try { parsed = JSON.parse(body); } catch (err) { return null; }
+        if (!parsed || typeof parsed !== 'object' || parsed.protocol !== undefined) return null;
+        if (typeof parsed.code !== 'number' || parsed.code === 0 || typeof parsed.msg !== 'string' || parsed.msg === '') return null;
+        return parsed.msg;
     };
 
     global.BloxPreviewClient = BloxPreviewClient;

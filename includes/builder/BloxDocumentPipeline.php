@@ -63,7 +63,15 @@ final class BloxDocumentPipeline
             // Validate raw structures before removing unchanged protected fields for entitlement checks.
             BloxDisplayConditions::assertSectionsAllowed($sections, true);
             BloxDesignSystem::assertSectionsAllowed($sections, true);
-            $validationSections = BloxProtectedFields::forValidation($sections, self::decode($trustedJson)['sections'], $denied);
+            $trustedSections = self::decode($trustedJson)['sections'];
+            // 编辑器打开文档时会把已收编为全局类的预设改挂类（admin/blox_editor.php），
+            // 预设能力不可用时也一样；这种服务端自己的等价改写不算改动受保护字段。
+            $validationSections = BloxProtectedFields::forValidation(
+                $sections,
+                $trustedSections,
+                $denied,
+                in_array('style_presets', $denied, true) ? BloxPresetClasses::migrateSections($trustedSections) : null
+            );
         }
         BloxQueryLoopPolicy::assertSectionsAllowed($validationSections);
         BloxDisplayConditions::assertSectionsAllowed($validationSections);

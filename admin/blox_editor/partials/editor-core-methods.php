@@ -3318,7 +3318,12 @@ declare(strict_types=1);
                             self.highlightCanvasSelection(false);
                         }
                     },
-                    onError: function () { self.previewFailed = true; self.toast(self.uiText.previewFailed); },
+                    // 服务端说明了拒绝原因（如受保护的专业配置）就显示原因，并多停留一会儿
+                    onError: function (error) {
+                        self.previewFailed = true;
+                        var reason = error && typeof error.serverMessage === "string" ? error.serverMessage : "";
+                        self.toast(reason || self.uiText.previewFailed, reason ? 6000 : undefined);
+                    },
                 });
                 return this._previewClient;
             },

@@ -444,6 +444,37 @@ async function run() {
             "restore must keep the user's newer (larger) scroll position");
     }
 
+    // 2.3.3 回归：服务端拒绝预览时回 {code,msg} 错误信封（HTTP 200）。不能写进画布显示成原始 JSON，
+    // 要把原因交给 onError；页面 HTML 与元素片段协议不受影响。
+    {
+        const rejectFrame = fakeFrame();
+        rejectFrame.srcdoc = "previous";
+        const rejectErrors = [];
+        const rejectClient = new global.BloxPreviewClient({
+            endpoint: "/preview",
+            csrf: "token",
+            getFrame: function () { return rejectFrame; },
+            getHost: function () { return { scrollLeft: 0, scrollTop: 0 }; },
+            getDocument: function () { return []; },
+            onError: function (error) { rejectErrors.push(error); },
+            fetch: function () {
+                return Promise.resolve(response('{"code":1,"msg":"Existing professional settings are protected.","data":null}'));
+            },
+        });
+        assert.equal(await rejectClient.refresh(), false);
+        assert.equal(rejectFrame.srcdoc, "previous", "an error envelope must never be written into the canvas");
+        assert.equal(rejectErrors.length, 1);
+        assert.equal(rejectErrors[0].serverMessage, "Existing professional settings are protected.");
+
+        const parse = global.BloxPreviewClient.errorMessage;
+        assert.equal(parse('{"code":1,"msg":"Denied","data":null}'), "Denied");
+        assert.equal(parse('{"code":409,"msg":"Conflict"}'), "Conflict");
+        assert.equal(parse('{"code":0,"msg":"ok","data":{}}'), null, "success envelopes are not errors");
+        assert.equal(parse('{"protocol":"blox-element-v1","element_id":"e1","html":"<p></p>","code":1,"msg":"x"}'), null);
+        assert.equal(parse("<!doctype html><p>{}</p>"), null);
+        assert.equal(parse("{not json"), null);
+    }
+
     console.log("BloxPreviewClient tests OK");
 }
 

@@ -15,16 +15,27 @@ final class BloxProtectedFields
      */
     private const LOOP_BINDING_KEYS = ['loop_field', 'loop_url_field', 'loop_alt_field', 'loop_link_field', 'loop_text_field'];
 
-    public static function forValidation(array $sections, array $trusted, array $denied): array
+    /**
+     * @param array $converted 同一份可信文档经编辑器自动转换（BloxPresetClasses::migrateSections：
+     *        已收编为全局类的样式预设改挂类）后的形态。编辑器打开文档时总会做这一步，
+     *        所以每个受保护节点与原样或与转换后一致都算「保留」；其余差异照旧拒绝。
+     */
+    public static function forValidation(array $sections, array $trusted, array $denied, ?array $converted = null): array
     {
         $before = [];
         $after = [];
         self::project($trusted, $denied, $before);
         $stripped = self::project($sections, $denied, $after);
-        ksort($before);
-        ksort($after);
-        if ($before !== $after) {
-            throw new RuntimeException(__('blox_protected_fields_changed'));
+        $alternative = $before;
+        if ($converted !== null && $converted !== $trusted) {
+            $alternative = [];
+            self::project($converted, $denied, $alternative);
+        }
+        foreach (array_keys($before + $alternative + $after) as $key) {
+            $value = $after[$key] ?? null;
+            if ($value !== ($before[$key] ?? null) && $value !== ($alternative[$key] ?? null)) {
+                throw new RuntimeException(__('blox_protected_fields_changed'));
+            }
         }
         return $stripped;
     }
