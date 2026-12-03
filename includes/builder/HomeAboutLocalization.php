@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/i18n/LanguageRegistry.php';
+require_once dirname(__DIR__) . '/lang_url.php';
+require_once dirname(__DIR__) . '/i18n/LocalizedUrl.php';
 
 /** Language provenance for ordinary elements created from a classic About block. */
 final class HomeAboutLocalization
@@ -72,7 +74,7 @@ final class HomeAboutLocalization
         $default = (string) config('site_lang', 'zh-CN');
         $target = null;
         $legacyByLanguage = [];
-        return self::map($section, static function (array $element) use ($section, $language, $default, $forEditor, &$target, &$legacyByLanguage): array {
+        $section = self::map($section, static function (array $element) use ($section, $language, $default, $forEditor, &$target, &$legacyByLanguage): array {
             $data = $element['data'];
             $synthesized = !array_key_exists(self::KEY, $data);
             if ($synthesized) {
@@ -186,6 +188,31 @@ final class HomeAboutLocalization
                 $data[self::EDIT_KEY] = ['lang' => $language, 'binding' => $binding, 'shown' => $shown];
             }
             $element['data'] = $data;
+            return $element;
+        });
+        // 编辑器面板显示、保存的是存储值；只有渲染输出才换成当前语言的地址。
+        return $forEditor ? $section : self::localizeButtonLink($section);
+    }
+
+    /**
+     * 渲染时让关于区块自带的 CTA 留在访客正在看的语言（含简体站点的繁体视图——它读简体数据，上面的
+     * 译文绑定按数据语言判断，不会替换地址，/about.html 就落回简体页）。走与轮播、CTA 同一个
+     * LocalizedUrl::siteLink：未带语言前缀的站内页面地址换成当前语言的地址；外链、锚点、
+     * 已带语言前缀（明确指定另一语言）的地址和默认语言原样返回。
+     * @param array<string,mixed> $section @return array<string,mixed>
+     */
+    private static function localizeButtonLink(array $section): array
+    {
+        $columnIds = array_column(array_filter($section['columns'] ?? [], 'is_array'), 'id');
+        return self::map($section, static function (array $element) use ($columnIds): array {
+            $url = $element['data']['url'] ?? null;
+            $id = (string) ($element['id'] ?? '');
+            $prefix = str_ends_with($id, '_button') ? substr($id, 0, -strlen('_button')) : '';
+            if (($element['type'] ?? '') !== 'button' || !is_string($url) || $url === '' || $prefix === ''
+                || !in_array($prefix . '_text', $columnIds, true) || !in_array($prefix . '_visual', $columnIds, true)) {
+                return $element;
+            }
+            $element['data']['url'] = LocalizedUrl::siteLink($url);
             return $element;
         });
     }

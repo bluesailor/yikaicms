@@ -139,3 +139,78 @@ test('R1B: onStateChange fires once per transition, not per keystroke', function
     recovery.flush();
     assert.deepEqual(transitions, ['toolarge', 'saved']);
 });
+
+// ---- 首页多语言：恢复副本跟着创建它的编辑语言走 ----
+
+test('scoped recovery writes its scope and never offers or clears another scope', function () {
+    const storage = memoryStorage();
+    const zh = new DraftRecovery({ storage, key: 'home:zh-CN', scope: 'home:zh-CN', now: () => 5000 });
+    zh.queue('{"sections":["zh"]}', 'rev-zh');
+    assert.equal(zh.flush(), true);
+    assert.equal(JSON.parse(storage.getItem('home:zh-CN')).scope, 'home:zh-CN');
+
+    // 键被误读到别的语言（或被复制过去）：作用域不符就不提供，也不删
+    storage.setItem('home:en', storage.getItem('home:zh-CN'));
+    const en = new DraftRecovery({ storage, key: 'home:en', scope: 'home:en', now: () => 5000 });
+    assert.equal(en.read('{"sections":[]}'), null);
+    assert.notEqual(storage.getItem('home:en'), null);
+
+    // 源语言仍能恢复；en 的保存/丢弃不碰 zh 的副本
+    en.queue('{"sections":["en"]}', 'rev-en');
+    en.flush();
+    en.clear();
+    assert.equal(zh.read('{"sections":[]}').data, '{"sections":["zh"]}');
+});
+
+test('a malformed scope is treated like any other corrupt snapshot', function () {
+    const storage = memoryStorage();
+    storage.setItem('home:en', JSON.stringify({ version: 1, savedAt: 5000, baseRevision: '', data: 'x', scope: 7 }));
+    const en = new DraftRecovery({ storage, key: 'home:en', scope: 'home:en', now: () => 5000 });
+    assert.equal(en.read('current'), null);
+    assert.equal(storage.getItem('home:en'), null);
+});
+
+test('legacy unscoped homepage snapshot moves only when its source scope is established', function () {
+    const legacy = JSON.stringify({ version: 1, savedAt: 5000, baseRevision: 'rev', data: '{"sections":["old"]}' });
+
+    // 多语言站点：来源确定不了，旧副本原样保留，当前语言既不迁移也不提供
+    const multi = memoryStorage();
+    multi.setItem('home', legacy);
+    const en = new DraftRecovery({ storage: multi, key: 'home:en', scope: 'home:en', now: () => 5000 });
+    assert.equal(en.adoptLegacy('home', ''), false);
+    assert.equal(en.read('{"sections":[]}'), null);
+    assert.equal(multi.getItem('home'), legacy);
+
+    // 单语言站点：来源就是这唯一语言，迁到带语言的键并删除旧键
+    const single = memoryStorage();
+    single.setItem('home', legacy);
+    const zh = new DraftRecovery({ storage: single, key: 'home:zh-CN', scope: 'home:zh-CN', now: () => 5000 });
+    assert.equal(zh.adoptLegacy('home', 'home:zh-CN'), true);
+    assert.equal(single.getItem('home'), null);
+    const adopted = zh.read('{"sections":[]}');
+    assert.equal(adopted.data, '{"sections":["old"]}');
+    assert.equal(adopted.scope, 'home:zh-CN');
+    assert.equal(adopted.baseRevision, 'rev');
+
+    // 当前键已有更新的副本：不覆盖，旧键保留
+    const both = memoryStorage();
+    both.setItem('home', legacy);
+    const current = new DraftRecovery({ storage: both, key: 'home:zh-CN', scope: 'home:zh-CN', now: () => 6000 });
+    current.queue('{"sections":["new"]}', 'rev2');
+    current.flush();
+    assert.equal(current.adoptLegacy('home', 'home:zh-CN'), false);
+    assert.equal(both.getItem('home'), legacy);
+    assert.equal(current.read('{"sections":[]}').data, '{"sections":["new"]}');
+});
+
+test('expired or corrupt legacy snapshots are cleaned under the normal retention rule', function () {
+    const storage = memoryStorage();
+    storage.setItem('home', JSON.stringify({ version: 1, savedAt: 1000, baseRevision: '', data: 'x' }));
+    const en = new DraftRecovery({ storage, key: 'home:en', scope: 'home:en', now: () => 90000000, maxAge: 60000 });
+    assert.equal(en.adoptLegacy('home', ''), false);
+    assert.equal(storage.getItem('home'), null);
+
+    storage.setItem('home', '{bad json');
+    assert.equal(en.adoptLegacy('home', ''), false);
+    assert.equal(storage.getItem('home'), null);
+});

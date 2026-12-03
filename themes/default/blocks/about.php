@@ -100,7 +100,7 @@ $bg = getBlockBg($block ?? [], '@auto');
                     <?php echo e($aboutContent['override_content']); ?>
                 </p>
                 <?php if ($aboutChannel): ?>
-                <a href="<?php echo e($aboutContent['override_button_url']); ?>" class="yk-about-more inline-flex items-center gap-3 border border-gray-300 bg-gray-50 text-gray-800 hover:bg-gray-100 hover:border-gray-400 px-5 py-3 rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-4">
+                <a href="<?php echo e(LocalizedUrl::siteLink($aboutContent['override_button_url'])); ?>" class="yk-about-more inline-flex items-center gap-3 border border-gray-300 bg-gray-50 text-gray-800 hover:bg-gray-100 hover:border-gray-400 px-5 py-3 rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-4">
                     <?php echo e($aboutContent['override_button_text']); ?> <i class="<?php echo e(BloxIcon::classes('arrow-right', 'arrow-right')); ?>" aria-hidden="true"></i>
                 </a>
                 <?php endif; ?>

@@ -626,6 +626,21 @@ if ($isContactBlox) {
     $bootDoc['sections'] = completeContactSeedSections($bootDoc['sections']);
 }
 $recoveryKey = 'yikai:blox-recovery:v1:' . (int) ($_SESSION['admin_id'] ?? 0) . ':' . $documentIdentity;
+// 首页布局各语言共用，但未保存的恢复副本属于创建它的编辑语言：键与副本都带上语言作用域，
+// 换到别的语言既不提供、也不覆盖它。旧版不带语言的键只有在站点只启用一种语言、来源确定时才迁过来；
+// 多语言站点确定不了来源，旧副本原样保留（到期按原保留期清理），绝不当成当前语言的内容。
+$recoveryScope = '';
+$legacyRecoveryKey = '';
+$legacyRecoveryScope = '';
+if ($isHomeBlox) {
+    $recoveryScope = 'home:' . $homeEditorLanguage;
+    $legacyRecoveryKey = $recoveryKey;
+    $recoveryKey .= ':' . $homeEditorLanguage;
+    $homeRecoveryLanguages = array_keys(enabledLanguages());
+    if (count($homeRecoveryLanguages) === 1 && (string) $homeRecoveryLanguages[0] === $homeEditorLanguage) {
+        $legacyRecoveryScope = $recoveryScope;
+    }
+}
 // 工作区偏好（面板显隐/宽度）的作用域前缀：站点指纹 + 账号（见 workspacePrefPrefix）
 $workspacePrefPrefix = 'yikai:blox:ws:v2:' . (int) ($_SESSION['admin_id'] ?? 0) . ':'
     . substr(sha1((string) ($_SERVER['HTTP_HOST'] ?? '')), 0, 8) . ':';
@@ -851,8 +866,10 @@ $homeFieldSeeds = $isHomeBlox ? [
     'about' => HomeAboutContent::resolve(getChannelBySlug('about', true)),
     'partners' => ['partner_items' => db()->tableExists('links') ? array_slice(linkModel()->getActive(), 0, 12) : []],
     // 默认文字按正在编辑的站点语言取（__() 默认是后台界面语言），与画布一致
-    'stats' => ['stats_items' => withSiteLanguageStrings(static fn (): array => HomeBloxBlockSchema::statsSeedItems())],
-    'advantage' => ['advantage_items' => withSiteLanguageStrings(static fn (): array => HomeBloxBlockSchema::advantageSeedItems())],
+    // 数据统计、优势条目按数据语言（简体站点的繁体视图是简体源文，画布输出时再转繁体）；保存时与
+    // HomeItemTextLocalization 记下的继承值比对，必须同一来源，否则没改的条目也会被当成改动
+    'stats' => ['stats_items' => withLanguageStrings(siteLang(), static fn (): array => HomeBloxBlockSchema::statsSeedItems())],
+    'advantage' => ['advantage_items' => withLanguageStrings(siteLang(), static fn (): array => HomeBloxBlockSchema::advantageSeedItems())],
 ] : [];
 if ($isHomeBlox) {
     foreach (array_keys(HomeBloxBlockSchema::sourceOptions()) as $homeSourceType) {
@@ -1298,6 +1315,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
 <body class="bg-gray-100 text-gray-800" x-data="bloxEditor()" x-cloak
       data-blox-advanced="<?php echo $advancedBloxEnabled ? '1' : '0'; ?>"
       data-blox-recovery-key="<?= e($recoveryKey) ?>"
+      data-blox-recovery-scope="<?= e($recoveryScope) ?>"
       data-blox-base-revision="<?= e($baseRevision) ?>">
 
     <?php require __DIR__ . '/blox_editor/partials/header.php'; ?>
@@ -1445,6 +1463,9 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             conflictOpen: false,
             baseRevision: <?php echo json_encode($baseRevision, JSON_UNESCAPED_SLASHES); ?>,
             recoveryKey: <?php echo json_encode($recoveryKey, JSON_UNESCAPED_SLASHES); ?>,
+            recoveryScope: <?php echo json_encode($recoveryScope, JSON_UNESCAPED_SLASHES); ?>,
+            legacyRecoveryKey: <?php echo json_encode($legacyRecoveryKey, JSON_UNESCAPED_SLASHES); ?>,
+            legacyRecoveryScope: <?php echo json_encode($legacyRecoveryScope, JSON_UNESCAPED_SLASHES); ?>,
             clipboard: null,
             _tt: null,
             revisionOpen: false,

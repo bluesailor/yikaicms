@@ -32,6 +32,10 @@
             var nextIsIndex = /^\d+$/.test(parts[index + 1]);
             if (cursor[part] === null || typeof cursor[part] !== "object") {
                 cursor[part] = nextIsIndex ? [] : {};
+            } else if (!nextIsIndex && Array.isArray(cursor[part])) {
+                // PHP encodes an empty associative array as [] (e.g. a statistics item whose only per-language
+                // label was moved out on save). A named field set on an array is dropped by JSON.stringify.
+                cursor[part] = Object.assign({}, cursor[part]);
             }
             cursor = cursor[part];
         }

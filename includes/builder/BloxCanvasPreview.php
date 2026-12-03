@@ -148,6 +148,20 @@ function bloxCanvasBodyClassAttr(): string
     return $classes === [] ? '' : ' class="' . htmlspecialchars(implode(' ', $classes), ENT_QUOTES, 'UTF-8') . '"';
 }
 
+/**
+ * 简体站点的繁体视图（displayLang = zh-TW、数据读 zh-CN）：前台由 init.php 整页简→繁，
+ * 画布端点不加载 init.php，要自己在输出时转换。站点默认语言就是繁体时数据本身是繁体，不转；
+ * 没装转换表（繁體中文語言包）时前台也按简体输出，画布同样不转。
+ */
+function bloxCanvasTraditionalView(): bool
+{
+    if (displayLang() !== 'zh-TW' || siteLang() === 'zh-TW') {
+        return false;
+    }
+    require_once ROOT_PATH . '/includes/i18n/S2T.php';
+    return S2T::available();
+}
+
 /** 画布 <head> 里补上主题样式表；画布自己已固定加载的核心样式不重复。 */
 function bloxCanvasExtraThemeStylesheets(): string
 {
@@ -709,6 +723,7 @@ function outputBloxCanvasPreview(bool $isHomeLayout, int $id, bool $terminate = 
         $body = $headerBody . '<main class="flex-1">' . $mainBody . '</main>' . $footerBody;
     }
 
+    $traditionalView = bloxCanvasTraditionalView();
     $bloxInject = '';
     if ($bloxCanvas) {
         // 与 blox_editor.php 的协议：iframe 点击段落 → parent 收 ykPick；
@@ -861,6 +876,9 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
     dropLine.appendChild(dropLabel);
     document.body.appendChild(dropLine);
     var inlineEdit = null;
+    // 繁体视图：画布显示的是简体源文转出来的繁体。直接在画布里改字会把转换后的整段写回简体源文，
+    // 所以这里不进入画布内联编辑，改走右侧面板（面板显示并保存简体源文）。
+    var traditionalView = __YK_TRADITIONAL_VIEW__;
     var dropState = null;
     var dropSequence = 0;
     var columnResizeState = null;
@@ -1350,7 +1368,7 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
         }
     }
     function beginInlineEdit(node, payload, singleLine) {
-        if (!node) return false;
+        if (!node || traditionalView) return false;
         if (node.closest('[data-yk-dynamic-tags]') || node.querySelector('[data-yk-dynamic-tags]')) return false;
         if (inlineEdit && inlineEdit.node === node) return true;
         if (inlineEdit) finishInlineEdit(true);
@@ -2623,6 +2641,7 @@ HTML;
                 'expand' => __('blox_table_expand'),
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP),
             '@@templates_enabled@@' => bloxPageEditorEnabled() ? 'true' : 'false',
+            '__YK_TRADITIONAL_VIEW__' => $traditionalView ? 'true' : 'false',
             '__YK_COLUMN_RESIZE_LABEL__' => json_encode(__('blox_canvas_column_resize'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             '__YK_COLUMN_RESIZE_HINT__' => json_encode(__('blox_canvas_column_resize_hint'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             '__YK_SIZE_HEIGHT_HINT__' => json_encode(__('blox_canvas_size_height_hint'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
@@ -2727,6 +2746,12 @@ HTML;
     }
     $body = (string) preg_replace('/<script\b(?![^>]*\bnonce=)/i', '<script' . $nonceAttr, $body);
     $bloxInject = (string) preg_replace('/<script\b(?![^>]*\bnonce=)/i', '<script' . $nonceAttr, $bloxInject);
+    if ($traditionalView) {
+        // 与前台 init.php 的整页转换一致：只在输出时把页面内容与内容脚本转成繁体，源文与存储不变。
+        // 编辑器自身的画布脚本（$bloxInject）是后台界面语言，不转。
+        $body = S2T::convert($body);
+        $previewScripts = S2T::convert($previewScripts);
+    }
     $csp = "default-src 'self'; script-src 'self' 'nonce-" . $scriptNonce . "' 'strict-dynamic'; "
         . "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; "
         . "font-src 'self' data:; media-src 'self' blob: http: https:; connect-src 'self'; "
@@ -2736,7 +2761,8 @@ HTML;
     header('Content-Security-Policy: ' . $csp . "; frame-ancestors 'self'");
     header('X-Frame-Options: SAMEORIGIN');
     header('Referrer-Policy: no-referrer');
-    echo '<!doctype html><html lang="' . htmlspecialchars(siteLang()) . '"' . htmlDirAttr(siteLang()) . '><head><meta charset="utf-8">'
+    // 语言标记跟访客看到的语言（displayLang），与前台一致；数据仍按 siteLang 读取。
+    echo '<!doctype html><html lang="' . htmlspecialchars(displayLang()) . '"' . htmlDirAttr(displayLang()) . '><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<meta http-equiv="Content-Security-Policy" content="' . htmlspecialchars($csp, ENT_QUOTES) . '">'
         . '<link rel="stylesheet" href="' . assetVer('/assets/css/tailwind.css') . '">'

@@ -237,23 +237,25 @@ trait HomeBloxNormalizerTrait
             $stats[] = [
                 'icon' => preg_match('/^(?:none|(?:bi:)?[a-z0-9-]{1,60})$/', $icon) === 1 ? $icon : $statDefaults[$index]['icon'],
                 'number' => mb_substr(trim(strip_tags((string) ($item['number'] ?? $statDefaults[$index]['number']))), 0, 50),
-                'label' => mb_substr(trim(strip_tags((string) ($item['label'] ?? $statDefaults[$index]['label']))), 0, 100),
+                // 文案按语言取：本语言改动 → 不分语言的自定义文案 → 本语言继承值（见 HomeItemTextLocalization）
+                'label' => HomeItemTextLocalization::resolve('stats', $data, $index, 'label', (string) $statDefaults[$index]['label']),
             ];
         }
         if ($type === 'stats') {
             while (count($stats) < 4) {
-                $stats[] = $statDefaults[count($stats)];
+                $index = count($stats);
+                $stats[] = array_replace($statDefaults[$index], [
+                    'label' => HomeItemTextLocalization::resolve('stats', $data, $index, 'label', (string) $statDefaults[$index]['label']),
+                ]);
             }
         }
         $data['stats_items'] = $stats;
 
         $advantages = [];
-        $advantageDefaults = [
-            ['icon' => 'check-circle', 'title' => __('home_adv_1_title'), 'description' => __('home_adv_1_desc')],
-            ['icon' => 'academic-cap', 'title' => __('home_adv_2_title'), 'description' => __('home_adv_2_desc')],
-            ['icon' => 'briefcase', 'title' => __('home_adv_3_title'), 'description' => __('home_adv_3_desc')],
-            ['icon' => 'users', 'title' => __('home_adv_4_title'), 'description' => __('home_adv_4_desc')],
-        ];
+        // 与数据统计同理：兜底值来自「首页设置」的 home_adv_* 配置（advantageSeedItems，编辑器种子同一来源）。
+        // 写死语言包文案时，区块没存条目就把它当成运行时配置覆盖压给主题——站点设置的优势文字在 Blox 首页
+        // 永远不生效，而面板显示的却是设置值。
+        $advantageDefaults = self::advantageSeedItems();
         foreach (array_slice(is_array($data['advantage_items'] ?? null) ? $data['advantage_items'] : [], 0, 4) as $index => $item) {
             if (!is_array($item)) {
                 continue;
@@ -261,13 +263,17 @@ trait HomeBloxNormalizerTrait
             $icon = strtolower(trim((string) ($item['icon'] ?? $advantageDefaults[$index]['icon'])));
             $advantages[] = [
                 'icon' => preg_match('/^(?:bi:)?[a-z0-9-]{1,60}$/', $icon) === 1 ? $icon : $advantageDefaults[$index]['icon'],
-                'title' => mb_substr(trim(strip_tags((string) ($item['title'] ?? $advantageDefaults[$index]['title']))), 0, 100),
-                'description' => mb_substr(trim(strip_tags((string) ($item['description'] ?? $advantageDefaults[$index]['description']))), 0, 300),
+                'title' => HomeItemTextLocalization::resolve('advantage', $data, $index, 'title', (string) $advantageDefaults[$index]['title']),
+                'description' => HomeItemTextLocalization::resolve('advantage', $data, $index, 'description', (string) $advantageDefaults[$index]['description']),
             ];
         }
         if ($type === 'advantage') {
             while (count($advantages) < 4) {
-                $advantages[] = $advantageDefaults[count($advantages)];
+                $index = count($advantages);
+                $advantages[] = array_replace($advantageDefaults[$index], [
+                    'title' => HomeItemTextLocalization::resolve('advantage', $data, $index, 'title', (string) $advantageDefaults[$index]['title']),
+                    'description' => HomeItemTextLocalization::resolve('advantage', $data, $index, 'description', (string) $advantageDefaults[$index]['description']),
+                ]);
             }
         }
         $data['advantage_items'] = $advantages;

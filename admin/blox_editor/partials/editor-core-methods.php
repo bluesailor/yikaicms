@@ -2349,6 +2349,7 @@ declare(strict_types=1);
                 this._draftRecovery = new Recovery({
                     storage: window.localStorage,
                     key: this.recoveryKey,
+                    scope: this.recoveryScope || "",
                     delay: 1200,
                     maxBytes: 2000000,
                     // 只在状态首次变化时回调：失败（存储不可用/空间不足/文档超限）
@@ -2382,6 +2383,10 @@ declare(strict_types=1);
             initDraftRecovery() {
                 var recovery = this.draftRecovery();
                 if (!recovery) return;
+                // 旧版首页副本不带语言：只有服务端确定了来源语言（单语言站点）才迁到当前键
+                if (this.legacyRecoveryKey && typeof recovery.adoptLegacy === "function") {
+                    recovery.adoptLegacy(this.legacyRecoveryKey, this.legacyRecoveryScope || "");
+                }
                 var snapshot = recovery.read(this._savedDocumentSnapshot);
                 if (!snapshot) return;
                 this.recoveryDraft = snapshot;
