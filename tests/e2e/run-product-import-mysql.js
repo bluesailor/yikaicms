@@ -257,6 +257,78 @@ let server = null;
     fixture('role', '1');
     check(rX.status === 'blocked' && rX.blocked_reason === 'admin_not_allowed' && rX.db_products_by_import_key === 0 && !rX.active, 'a job stops when its creator is no longer an active super admin', rX);
 
+    // ── 8. 结构化参数（2.3.4 v3 任务）──
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const expectedSpecs = (prefix, n, extra = 0, fields = ['length', 'material', 'note']) => Object.fromEntries(Array.from({ length: n }, (_, k) => {
+      const i = k + 1;
+      const all = { length: String(10 + i + extra), material: i % 2 ? 'ss304' : 'steel', note: `Batch note ${i}` };
+      return [`${prefix}-${i}`, Object.fromEntries(fields.map((f) => [f, all[f]]))];
+    }));
+    const specsOf = (r) => Object.fromEntries(Object.entries(r.products).map(([k, v]) => [k, v.specs]));
+    fixture('spec-package', 'spec', '12');
+    const qS = fixture('queue', 'spec');
+    check(qS.v === 3 && qS.summary.create === 12 && same(qS.spec_definitions, { material: 'create', length: 'create', note: 'create' }) && qS.errors.length === 0,
+      'spec package: a v3 job with 3 definitions to create and 12 products', qS);
+    const sCrash = await startWorker(qS.job, '0', '5').done;
+    const sResumed = await startWorker(qS.job, '0').done;
+    const rS = fixture('inspect', qS.job);
+    const iS = fixture('spec-inspect', 'spec');
+    check(sCrash.code === 3 && sResumed.code === 0 && clean(rS, 12, { status: 'done' }) && same(specsOf(iS), expectedSpecs('spec', 12)) && iS.value_rows === 36
+      && same(iS.definitions, ['length', 'material', 'note']) && iS.definitions_tagged === 3,
+      'v3 job killed right after the 5th product resumes: definitions created once, every value written once, no duplicates', { job: rS.counts, values: iS.value_rows, defs: iS.definitions });
+
+    const qS2 = fixture('queue', 'spec');
+    check(qS2.summary.unchanged === 12 && qS2.changes.length === 0 && Object.values(qS2.spec_definitions).every((a) => a === 'existing'),
+      'repeat import of the same package: 12 rows with zero changes, definitions reused', { summary: qS2.summary, defs: qS2.spec_definitions });
+    await startWorker(qS2.job, '0').done;
+    const iS2 = fixture('spec-inspect', 'spec');
+    check(fixture('inspect', qS2.job).status === 'done' && same(specsOf(iS2), expectedSpecs('spec', 12)) && iS2.value_rows === 36 && iS2.definitions.length === 3,
+      'running the repeat import anyway changes no value and creates no definition', { values: iS2.value_rows, defs: iS2.definitions });
+
+    fixture('spec-rewrite', 'spec');
+    const qS3 = fixture('queue', 'spec');
+    check(qS3.summary.update === 12 && same(qS3.changes, ['title', 'spec:length']), 'changed package: 12 updates of title and length', qS3.changes);
+    fixture('spec-fail', 'on');
+    const sFailed = await startWorker(qS3.job, '0').done;
+    const iS3 = fixture('spec-inspect', 'spec');
+    const mid3 = fixture('inspect', qS3.job);
+    check(sFailed.code !== 0 && sFailed.lines.join('\n').includes('simulated spec write failure') && same(specsOf(iS3), expectedSpecs('spec', 12))
+      && Object.values(iS3.products).every((p) => !p.title.endsWith(' v2')) && !mid3.busy && mid3.active && mid3.counts.updated === 0,
+      'a failed value write rolls back the product row in the same transaction; the job stays queued', { code: sFailed.code, updated: mid3.counts.updated, first: iS3.products['spec-1'] });
+    fixture('spec-fail', 'off');
+    await startWorker(qS3.job, '0').done;
+    const r3 = fixture('inspect', qS3.job);
+    const iS4 = fixture('spec-inspect', 'spec');
+    check(r3.status === 'done' && r3.counts.updated === 12 && same(specsOf(iS4), expectedSpecs('spec', 12, 5)) && Object.values(iS4.products).every((p) => p.title.endsWith(' v2')),
+      'after the failure is removed the job resumes and applies titles and values together', { counts: r3.counts, first: iS4.products['spec-1'] });
+
+    fixture('spec-edit', 'spec', '3', '99');
+    fixture('undo', qS3.job);
+    const u3 = fixture('inspect', qS3.job);
+    const iS5 = fixture('spec-inspect', 'spec');
+    const want5 = expectedSpecs('spec', 12);
+    want5['spec-3'] = { ...expectedSpecs('spec', 12, 5)['spec-3'], length: '99' };
+    check(u3.status === 'undone' && u3.undo_conflicts.length === 1 && same(specsOf(iS5), want5) && iS5.products['spec-3'].title.endsWith(' v2')
+      && Object.entries(iS5.products).filter(([k]) => k !== 'spec-3').every(([, p]) => !p.title.endsWith(' v2')),
+      'undo restores 11 products with their values and leaves the one whose parameters were edited after the import', { conflicts: u3.undo_conflicts, edited: iS5.products['spec-3'] });
+
+    fixture('spec-package', 'speccsv', '6', 'csv');
+    const dry = fixture('queue', 'speccsv', 'dry');
+    check(dry.columns_undecided === 3, 'table package: three unknown columns must be decided before a job can start', dry.columns_undecided);
+    const qC = fixture('queue', 'speccsv', 'map');
+    check(qC.columns_undecided === 0 && qC.summary.create === 6 && qC.errors.length === 0, 'with the columns mapped (Colour ignored) the table package is ready', qC.summary);
+    await startWorker(qC.job, '0').done;
+    const iC = fixture('spec-inspect', 'speccsv');
+    check(fixture('inspect', qC.job).status === 'done' && same(specsOf(iC), expectedSpecs('speccsv', 6, 0, ['length', 'material'])),
+      'the background worker reads the mapped columns into parameters', iC.products['speccsv-1']);
+    fixture('undo', qC.job);
+    const iC2 = fixture('spec-inspect', 'speccsv');
+    check(Object.keys(iC2.products).length === 0 && iC2.definitions.length === 3, 'undo removes the table-imported products and their values; definitions still in use stay', iC2.definitions);
+
+    const idc = fixture('identity-check');
+    check(same(idc.actions, ['error', 'error', 'update']) && idc.codes[0][0] === 'identity_conflict' && idc.codes[1][0] === 'identity_conflict',
+      'rows matching different products by key, slug or model + name are identity conflicts, never merged', idc);
+
     await browser.close();
     report.passed = report.checks.every((c) => c.ok);
   } catch (error) {

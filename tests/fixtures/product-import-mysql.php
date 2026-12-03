@@ -6,7 +6,10 @@
  *   provision                 空库导入 install/sql/mysql.sql，建超级管理员（密码取 YK_PIMP_ADMIN_PASSWORD，不进命令行）
  *   package <前缀> <款数> [zip] [bad]  incoming/<前缀> 下生成导入包（每款一张不同的图）；bad = 有一款引用不存在的图；zip = 另打 zip
  *   rename <前缀> <新标题后缀>  把包里各款标题改一下（重导时走「更新」）
- *   queue <前缀> [break]      预览 + 建任务 + 排队（与页面 job_create 相同）；break = 建好后挪走一张图，执行时那一行失败
+ *   queue <前缀> [break] [map] [dry]  预览 + 建任务 + 排队（与页面 job_create 相同）；break = 建好后挪走一张图，执行时那一行失败；
+ *                             map = 表格列按 $specMapping 对应到参数；dry = 只预览不建任务
+ *   spec-package <前缀> <款数> [csv] / spec-rewrite / spec-fail on|off / spec-edit <前缀> <序号> <长度> / spec-inspect <前缀> / identity-check
+ *                             2.3.4 结构化参数：带定义与值的包、重导改值、触发器让值写不进去、导入后改参数、查看值、身份冲突
  *   restore <前缀>            把挪走的图放回去
  *   worker <任务> <每写一款停多少毫秒> [写到第几款后退出] [drain]  一个独立的执行者进程
  *   undo / retry / resume-legacy <任务>
@@ -114,16 +117,146 @@ if ($action === 'rename') {
     $out(['ok' => true]);
 }
 
+// 2.3.4 结构化参数包：表格包的列对应（与预览里选的相同）
+$specMapping = ['Material' => 'material', 'Length (mm)' => 'length', 'Colour' => '-'];
+
 if ($action === 'queue') {
     $prefix = $prefixOk((string) ($argv[2] ?? ''));
     $dir = "{$incoming}/{$prefix}";
-    $package = ProductImportPackage::fromDirectory($dir, ROOT_PATH);
+    $columns = in_array('map', $argv, true) ? $specMapping : [];
+    $package = ProductImportPackage::fromDirectory($dir, ROOT_PATH, $columns);
     $plan = (new ProductImportPlanner($package, new ProductImportSiteDb('en', ROOT_PATH)))->plan();
-    $job = ProductImportRunner::newJob($plan, [], $dir, 'en', 1, $prefix);
-    $jobs->save($job);
-    $jobs->markActive((string) $job['id']);
+    $job = ProductImportRunner::newJob($plan, [], $dir, 'en', 1, $prefix, $package->columnMapping());
+    // dry：只预览（页面上列没定完时 job_create 会拒绝，这里也不建任务）
+    if (!in_array('dry', $argv, true)) {
+        $jobs->save($job);
+        $jobs->markActive((string) $job['id']);
+    }
     if (in_array('break', $argv, true)) rename("{$dir}/images/p2.png", "{$dir}/p2.png.moved");
-    $out(['job' => $job['id'], 'summary' => $plan['summary']]);
+    $out(['job' => $job['id'], 'v' => $job['v'], 'summary' => $plan['summary'], 'errors' => array_column($plan['errors'], 'code'),
+        'columns_undecided' => $plan['columns_undecided'], 'spec_definitions' => array_column($plan['spec_definitions'], 'action', 'code'),
+        'changes' => array_values(array_unique(array_merge([], ...array_map(static fn (array $r): array => (array) ($r['changes'] ?? []), $plan['products']))))]);
+}
+
+// ── 2.3.4 结构化参数 ──
+// spec-package <前缀> <款数> [csv]：带参数定义与参数值的包；csv = 表格包（参数在 Material / Length (mm) 列，另有一列 Colour 不导入）
+if ($action === 'spec-package') {
+    $prefix = $prefixOk((string) ($argv[2] ?? ''));
+    $count = max(1, min(200, (int) ($argv[3] ?? 10)));
+    $dir = "{$incoming}/{$prefix}";
+    if (!is_dir($dir . '/images')) mkdir($dir . '/images', 0755, true);
+    $products = [];
+    for ($i = 1; $i <= $count; $i++) {
+        $img = imagecreatetruecolor(320, 320);
+        imagefill($img, 0, 0, imagecolorallocate($img, ($i * 41) % 256, ($i * 17) % 256, (crc32($prefix) + $i * 29) % 256));
+        imagestring($img, 5, 20, 20, $prefix . '-' . $i, imagecolorallocate($img, 255, 255, 255));
+        imagepng($img, "{$dir}/images/p{$i}.png");
+        $products[] = ['key' => "{$prefix}-{$i}", 'title' => "PIMP {$prefix} product {$i}", 'category' => "{$prefix}-cat", 'cover' => "images/p{$i}.png",
+            'spec_values' => ['material' => $i % 2 === 1 ? 'Stainless 304' : 'steel', 'length' => (10 + $i) . ' mm', 'note' => "Batch note {$i}"]];
+    }
+    if (in_array('csv', $argv, true)) {
+        $lines = ["\xEF\xBB\xBFkey,title,category,cover,Material,Length (mm),Colour"];
+        foreach ($products as $i => $product) {
+            $lines[] = implode(',', [$product['key'], $product['title'], "PIMP {$prefix} cat", $product['cover'], $product['spec_values']['material'], (string) (10 + $i + 1), 'red']);
+        }
+        file_put_contents("{$dir}/products.csv", implode("\n", $lines) . "\n");
+        $out(['dir' => $dir, 'count' => $count, 'format' => 'csv']);
+    }
+    file_put_contents("{$dir}/products.json", json_encode([
+        'format' => 'yikai-product-package', 'version' => 1, 'lang' => 'en',
+        'categories' => [['key' => "{$prefix}-cat", 'name' => "PIMP {$prefix} cat"]],
+        'products' => $products,
+        'spec_definitions' => [
+            ['code' => 'material', 'value_type' => 'option', 'labels' => ['en' => 'Material'], 'filterable' => 1, 'card' => 1,
+                'options' => [['code' => 'ss304', 'labels' => ['en' => 'Stainless 304'], 'sort' => 10], ['code' => 'steel', 'labels' => ['en' => 'Carbon steel'], 'sort' => 20]]],
+            ['code' => 'length', 'value_type' => 'number', 'unit' => 'mm', 'labels' => ['en' => 'Length'], 'filterable' => 1],
+            ['code' => 'note', 'value_type' => 'text', 'labels' => ['en' => 'Note']],
+        ],
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+    $out(['dir' => $dir, 'count' => $count, 'format' => 'json']);
+}
+
+// spec-rewrite <前缀>：重导用——标题加 v2，长度各加 5
+if ($action === 'spec-rewrite') {
+    $prefix = $prefixOk((string) ($argv[2] ?? ''));
+    $file = "{$incoming}/{$prefix}/products.json";
+    $manifest = json_decode((string) file_get_contents($file), true);
+    foreach ($manifest['products'] as $i => $product) {
+        $manifest['products'][$i]['title'] = $product['title'] . ' v2';
+        $manifest['products'][$i]['spec_values']['length'] = (15 + $i + 1) . ' mm';
+    }
+    file_put_contents($file, json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+    $out(['ok' => true]);
+}
+
+// spec-fail on|off：参数值表上的触发器，让参数值写不进去（验证与产品行同一事务回滚）
+if ($action === 'spec-fail') {
+    db()->getPdo()->exec("DROP TRIGGER IF EXISTS {$p}spec_fail");
+    if (($argv[2] ?? '') === 'on') {
+        db()->getPdo()->exec("CREATE TRIGGER {$p}spec_fail BEFORE INSERT ON {$p}product_spec_values FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'simulated spec write failure'");
+    }
+    $out(['ok' => true, 'triggers' => (int) db()->fetchColumn('SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()')]);
+}
+
+// spec-edit <前缀> <序号> <长度>：导入后在后台只改了这款的长度
+if ($action === 'spec-edit') {
+    $prefix = $prefixOk((string) ($argv[2] ?? ''));
+    $id = (int) db()->fetchColumn("SELECT p.id FROM {$p}products p JOIN {$p}metas m ON m.owner_type = 'product' AND m.owner_id = p.id AND m.meta_key = 'import_key'
+        WHERE m.meta_value = ? AND p.deleted_at IS NULL", [$prefix . '-' . (int) ($argv[3] ?? 1)]);
+    $row = (array) db()->fetchOne("SELECT id, translation_group_id, lang FROM {$p}products WHERE id = ?", [$id]);
+    $key = ProductSpecValues::productKey($row);
+    $entries = array_values(array_filter(ProductSpecValues::forProduct($key, 'en'), static fn (array $e): bool => $e['def'] !== 'length'));
+    $entries[] = ProductSpecValues::entry('length', '', '', '', (string) (int) ($argv[4] ?? 99), (string) (int) ($argv[4] ?? 99));
+    ProductSpecValues::replace($key, 'en', ProductSpecValues::canonicalList($entries));
+    $out(['ok' => true, 'id' => $id]);
+}
+
+// spec-inspect <前缀>：这个包各款在库里的标题与参数值（代码 => 值）、参数定义、值的行数
+if ($action === 'spec-inspect') {
+    $prefix = $prefixOk((string) ($argv[2] ?? ''));
+    $rows = db()->fetchAll("SELECT p.id, p.translation_group_id, p.lang, p.title, m.meta_value AS import_key FROM {$p}products p
+        JOIN {$p}metas m ON m.owner_type = 'product' AND m.owner_id = p.id AND m.meta_key = 'import_key' WHERE m.meta_value LIKE ? AND p.deleted_at IS NULL", [$prefix . '-%']);
+    $products = [];
+    $keys = [];
+    foreach ($rows as $row) {
+        $specs = [];
+        $keys[] = ProductSpecValues::productKey($row);
+        foreach (ProductSpecValues::forProduct(ProductSpecValues::productKey($row), 'en') as $e) {
+            $value = (string) $e['key'] !== '' ? (string) $e['key'] : ((string) $e['text'] !== '' ? (string) $e['text'] : (string) $e['min']);
+            $specs[(string) $e['def']] = isset($specs[(string) $e['def']]) ? $specs[(string) $e['def']] . '|' . $value : $value;
+        }
+        ksort($specs);
+        $products[(string) $row['import_key']] = ['title' => (string) $row['title'], 'specs' => $specs];
+    }
+    uksort($products, 'strnatcmp');
+    $valueRows = $keys === [] ? 0 : (int) db()->fetchColumn("SELECT COUNT(*) FROM {$p}product_spec_values WHERE product_key IN (" . implode(',', array_map('intval', $keys)) . ')');
+    $out(['products' => $products, 'value_rows' => $valueRows,
+        'definitions' => array_column(db()->fetchAll("SELECT code FROM {$p}product_spec_defs ORDER BY code"), 'code'),
+        'definitions_tagged' => (int) db()->fetchColumn("SELECT COUNT(*) FROM {$p}metas WHERE owner_type = 'product_spec_def' AND meta_key = 'import_job'")]);
+}
+
+// identity-check：本站两款同型号同名称、另一款有导入键；包里的行各对上不同的产品时，预览报身份冲突、不合并
+if ($action === 'identity-check') {
+    $now = time();
+    foreach ([['Twin', 'IDC-M8', 'idc-twin-a'], ['Twin', 'IDC-M8', 'idc-twin-b'], ['Keyed', 'IDC-K', 'idc-keyed'], ['Other', 'IDC-O', 'idc-other']] as [$title, $model, $slug]) {
+        db()->execute("INSERT INTO {$p}products (title, model, slug, lang, status, created_at, updated_at) VALUES (?, ?, ?, 'en', 1, ?, ?)", [$title, $model, $slug, $now, $now]);
+    }
+    $keyed = (int) db()->fetchColumn("SELECT id FROM {$p}products WHERE slug = 'idc-keyed'");
+    metaModel()->set('product', $keyed, 'import_key', 'idc-key');
+    $dir = "{$incoming}/identity";
+    if (!is_dir($dir . '/images')) mkdir($dir . '/images', 0755, true);
+    $img = imagecreatetruecolor(320, 320);
+    imagefill($img, 0, 0, imagecolorallocate($img, 1, 2, 3));
+    imagepng($img, "{$dir}/images/c.png");
+    file_put_contents("{$dir}/products.json", json_encode(['format' => 'yikai-product-package', 'version' => 1, 'lang' => 'en', 'products' => [
+        ['title' => 'Twin', 'model' => 'IDC-M8', 'cover' => 'images/c.png'],
+        ['key' => 'idc-key', 'slug' => 'idc-other', 'title' => 'Keyed', 'cover' => 'images/c.png'],
+        ['slug' => 'idc-keyed', 'title' => 'Keyed renamed', 'cover' => 'images/c.png'],
+    ]]));
+    $plan = (new ProductImportPlanner(ProductImportPackage::fromDirectory($dir, ROOT_PATH), new ProductImportSiteDb('en', ROOT_PATH)))->plan();
+    $before = (int) db()->fetchColumn("SELECT COUNT(*) FROM {$p}products WHERE slug LIKE 'idc-%'");
+    $out(['actions' => array_column($plan['products'], 'action'),
+        'codes' => array_map(static fn (array $r): array => array_column($r['errors'], 'code'), $plan['products']), 'site_products' => $before]);
 }
 
 if ($action === 'restore') {
