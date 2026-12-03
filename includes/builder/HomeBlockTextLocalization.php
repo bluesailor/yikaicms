@@ -174,7 +174,10 @@ final class HomeBlockTextLocalization
                 }
             }
             if ($shared === null) {
-                unset($data[$field]);
+                // 打开时没有共享值：编辑器提交了这个字段就留空串（= 跟随首页设置），不把这种语言的文字写进共享层
+                if (array_key_exists($field, $data)) {
+                    $data[$field] = '';
+                }
             } else {
                 $data[$field] = $shared;
             }

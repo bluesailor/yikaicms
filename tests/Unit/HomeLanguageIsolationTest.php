@@ -258,11 +258,11 @@ final class HomeLanguageIsolationTest extends TestCase
         $view['columns'][0]['elements'][0]['data']['override_button_url'] = '/quote.html';
         $saved = self::save($view);
         $data = self::data($saved);
-        self::assertArrayNotHasKey('override_title', $data);
+        self::assertSame('', $data['override_title'], '共享层只留空串（跟随首页设置），英文文字不进去');
         self::assertSame('/quote.html', $data['override_button_url'], '链接各语言共用');
         self::assertSame(['en' => ['override_title' => 'English override']], $data[HomeBlockTextLocalization::KEY]);
         self::assertSame('English override', HomeBlockTextLocalization::resolve($data, 'en')['override_title']);
-        self::assertArrayNotHasKey('override_title', HomeBlockTextLocalization::resolve($data, 'zh-CN'));
+        self::assertSame('', HomeBlockTextLocalization::resolve($data, 'zh-CN')['override_title'], '中文跟随中文首页设置');
 
         // 中文改标题：英文保留自己的
         $zh = HomeBlockTextLocalization::forEditor([$saved], 'zh-CN')[0];
@@ -277,7 +277,30 @@ final class HomeLanguageIsolationTest extends TestCase
         $en['columns'][0]['elements'][0]['data']['override_title'] = '';
         $data = self::data(self::save($en));
         self::assertSame(['zh-CN' => ['override_title' => '中文覆盖']], $data[HomeBlockTextLocalization::KEY]);
-        self::assertArrayNotHasKey('override_title', HomeBlockTextLocalization::resolve($data, 'en'));
+        self::assertSame('', HomeBlockTextLocalization::resolve($data, 'en')['override_title'], '英文回到英文首页设置');
+    }
+
+    public function testInheritedFieldsWithoutSharedValueStayEmptyAfterSave(): void
+    {
+        // 旧文档没有这些字段；编辑器清成空串（跟随首页设置）后只改标题：其它字段仍是空串，不被删、不被写进共享层
+        $block = ['id' => 'b', 'type' => 'home-block', 'data' => ['block_type' => 'about', 'enabled' => true]];
+        $view = HomeBlockTextLocalization::forEditor([self::section([$block])], 'zh-CN')[0];
+        $edited = &$view['columns'][0]['elements'][0]['data'];
+        $edited['override_content'] = '';
+        $edited['override_button_text'] = '';
+        $edited['override_title'] = '只在草稿里的标题';
+        unset($edited);
+        $data = self::data(self::save($view));
+        self::assertSame('', $data['override_content']);
+        self::assertSame('', $data['override_button_text']);
+        self::assertSame('', $data['override_title'], '本语言的文字不进共享层');
+        self::assertArrayNotHasKey('override_description', $data, '没提交的字段不凭空出现');
+        self::assertSame(['zh-CN' => ['override_title' => '只在草稿里的标题']], $data[HomeBlockTextLocalization::KEY]);
+        self::assertSame('', HomeBlockTextLocalization::resolve($data, 'en')['override_title']);
+
+        $reopened = self::data(HomeBlockTextLocalization::forEditor([self::section([['id' => 'b', 'type' => 'home-block', 'data' => $data]])], 'zh-CN')[0]);
+        self::assertSame('只在草稿里的标题', $reopened['override_title']);
+        self::assertSame('', $reopened['override_content']);
     }
 
     public function testSharedOverrideStaysTheFallbackButAConvertedCopyOfAnotherLanguageIsNot(): void
