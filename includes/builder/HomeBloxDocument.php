@@ -319,6 +319,9 @@ public static function isActive(): bool
     {
         $sections = HomeAboutLocalization::forEditor(HomeFaqContent::forEditor($sections, siteLang()));
         $sections = HomeTestimonialsContent::forEditor($sections, siteLang());
+        $sections = HomeCtaContent::forEditor($sections, siteLang());
+        // 动态区块的覆盖文字（标题、描述、按钮…）按语言存，见 HomeBlockTextLocalization
+        $sections = HomeBlockTextLocalization::forEditor($sections, siteLang());
         // 数据统计、优势条目的文字按语言存（见 HomeItemTextLocalization）；继承值取数据语言，与编辑器种子同一来源
         $itemSeeds = static fn (): array => [
             'stats' => HomeBloxBlockSchema::statsSeedItems(),
@@ -356,8 +359,11 @@ public static function isActive(): bool
     private static function prepareDocument(string $blocksJson, bool $active, ?string $trustedJson = null): array
     {
         // 按语言编辑（见 editorSections）：改动写回对应语言，共享文档保留原文。
-        $blocksJson = HomeAboutLocalization::markEditorChanges(HomeFaqContent::fromEditorJson($blocksJson));
+        // 与 editorSections() 相反的顺序还原：同一区块里两个元素都换过标题时，各自还原到自己看到的共享值
+        $blocksJson = HomeBlockTextLocalization::fromEditorJson($blocksJson);
+        $blocksJson = HomeCtaContent::fromEditorJson($blocksJson);
         $blocksJson = HomeTestimonialsContent::fromEditorJson($blocksJson);
+        $blocksJson = HomeAboutLocalization::markEditorChanges(HomeFaqContent::fromEditorJson($blocksJson));
         $blocksJson = HomeItemTextLocalization::fromEditorJson($blocksJson);
         $blocksJson = self::markBannerEditorChanges($blocksJson);
         $processed = BloxDocumentPipeline::process($blocksJson, 'home', trustedJson: $trustedJson);

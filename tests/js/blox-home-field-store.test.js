@@ -149,3 +149,9 @@ test("an item stored as an empty PHP array still keeps a field set on it", () =>
     assert.deepEqual(serialized.data.stats_items[0], []);
     assert.deepEqual(serialized.data.stats_items[3], { label: "Custom" });
 });
+
+test("accordion items keep their stable _id (per-language homepage FAQ text follows it)", () => {
+    const parsed = store.parseAccordionItems([{ question: "Q1", answer: "A1", _id: "abcdef1" }, { question: "Q2", answer: "A2" }], 30);
+    assert.deepEqual(parsed, [{ question: "Q1", answer: "A1", _id: "abcdef1" }, { question: "Q2", answer: "A2" }]);
+    assert.deepEqual(store.moveItem(parsed, 0, 1).map((item) => item._id), [undefined, "abcdef1"]);
+});

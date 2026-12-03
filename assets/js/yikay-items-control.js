@@ -13,6 +13,10 @@
         });
     }
 
+    // 条目的稳定标识：首页按语言存的文字靠它对应条目（服务端 HomeItemListLocalization），
+    // 改字、排序、删除都要带着它；新增条目没有，由服务端保存时补上。
+    var ITEM_ID = '_id';
+
     function maxItems(ctrl) {
         return Math.max(1, Math.min(50, Number(ctrl && ctrl.max) || 12));
     }
@@ -30,6 +34,7 @@
             }).map(function (item) {
                 var copy = {};
                 keys.forEach(function (key) { copy[key] = item[key] == null ? '' : String(item[key]); });
+                if (typeof item[ITEM_ID] === 'string' && keys.indexOf(ITEM_ID) === -1) copy[ITEM_ID] = item[ITEM_ID];
                 return copy;
             });
         },

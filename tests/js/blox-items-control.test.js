@@ -55,3 +55,14 @@ test('picking an image writes back only while the same element is selected', () 
     assert.equal(previous.data.items[0].avatar, '/picked.png');
     assert.deepEqual(app.selEl.data, {});
 });
+
+test('items keep their stable _id through edits, reorders and deletes (per-language homepage text follows it)', () => {
+    const app = editor([{ name: 'A', _id: 'aaaaaa1' }, { name: 'B', _id: 'bbbbbb2' }, { name: 'C' }]);
+    app.setRepeaterItem(ctrl, 0, 'name', 'A2');
+    app.moveRepeaterItem(ctrl, 0, 1);
+    assert.deepEqual(app.selEl.data.items.map((item) => [item.name, item._id]), [['B', 'bbbbbb2'], ['A2', 'aaaaaa1'], ['C', undefined]]);
+    app.setRepeaterItem(ctrl, 0, '_id', 'forged');
+    assert.equal(app.selEl.data.items[0]._id, 'bbbbbb2', '_id is not an editable field');
+    app.deleteRepeaterItem(ctrl, 0);
+    assert.deepEqual(app.selEl.data.items.map((item) => item._id), ['aaaaaa1', undefined]);
+});

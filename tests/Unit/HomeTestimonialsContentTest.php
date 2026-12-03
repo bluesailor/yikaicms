@@ -110,21 +110,34 @@ final class HomeTestimonialsContentTest extends TestCase
         self::assertSame('中文站长刚改过的评价', $ja[1]['content'], '改过的正文不被旧译文盖掉');
     }
 
-    /** 在日文编辑器里改评价：写回日文译文，文档里的中文不变。 */
+    /**
+     * 在日文编辑器里改评价：只写进日文，文档里的中文不变。之后在中文里改字、调换顺序，
+     * 日文与英文仍是各自的文字，跟着条目走（2026-12-03：旧版按内容匹配，中文一改日文就回落成中文）。
+     */
     public function testEditingInJapaneseWritesBackToTheJapaneseTranslation(): void
     {
         $shared = $this->section();
-        self::assertSame([$shared], HomeTestimonialsContent::forEditor([$shared], 'zh-CN'));
+        $strip = static fn (array $items): array => array_map(static function (array $item): array {
+            unset($item[HomeTestimonialsContent::ITEM_ID]);
+            return $item;
+        }, $items);
 
         $view = HomeTestimonialsContent::forEditor([$shared], 'ja')[0];
         self::assertSame('お客様の声', $view['settings']['title']);
+        [$id0, $id1] = array_column($this->items($view), HomeTestimonialsContent::ITEM_ID);
 
         // 原样保存：共享文档还原，编辑标记不落库
-        $unchanged = json_decode(HomeTestimonialsContent::fromEditorJson(json_encode(['sections' => [$view]], JSON_THROW_ON_ERROR)), true);
-        self::assertSame($shared, $unchanged['sections'][0]);
+        $unchanged = json_decode(HomeTestimonialsContent::fromEditorJson(json_encode(['sections' => [$view]], JSON_THROW_ON_ERROR)), true)['sections'][0];
+        self::assertSame($shared['settings'], $unchanged['settings']);
+        self::assertSame($this->items($shared), $strip($this->items($unchanged)));
 
         $view['settings']['subtitle'] = '導入企業の声';
         $view['columns'][0]['elements'][0]['data']['items'][0]['content'] = '3週間で納品されました';
+        // 编辑器条目控件只保留声明过的字段和 _id（yikay-items-control.js）
+        $view['columns'][0]['elements'][0]['data']['items'] = array_map(
+            static fn (array $item): array => array_intersect_key($item, array_flip(['avatar', 'name', 'role', 'content', 'rating', '_id'])),
+            $this->items($view)
+        );
         $saved = BloxDocumentPipeline::process(
             HomeTestimonialsContent::fromEditorJson(json_encode([$view], JSON_THROW_ON_ERROR))
         )['sections'][0];
@@ -133,17 +146,33 @@ final class HomeTestimonialsContentTest extends TestCase
         self::assertArrayNotHasKey(HomeTestimonialsContent::EDIT_KEY, $data);
         self::assertSame('听听客户怎么说', $saved['settings']['subtitle'], '中文副标题不被日文覆盖');
         self::assertSame('交付很快', $data['items'][0]['content'], '中文正文不被日文覆盖');
+        self::assertSame('陈思远', $data['items'][0]['name'], '回落前显示的日文姓名不落进共享文档');
         self::assertArrayNotHasKey('_i18n', $data['items'][0], '条目编辑标记不落库');
 
-        // 真实保存链路（未知键清洗）之后绑定仍在，日文译文已更新
-        $ja = $data[HomeTestimonialsContent::KEY]['translations']['ja'];
-        self::assertSame('導入企業の声', $ja['subtitle']);
-        self::assertSame('3週間で納品されました', $ja['items'][0]['content']);
-        self::assertSame('Fast delivery', $data[HomeTestimonialsContent::KEY]['translations']['en']['items'][0]['content']);
+        $texts = $data[HomeTestimonialsContent::KEY]['texts'];
+        self::assertSame('導入企業の声', $texts['ja']['settings']['subtitle']);
+        self::assertSame(['content' => '3週間で納品されました'], $texts['ja']['items'][$id0]['content']);
+        self::assertSame(['content' => 'Fast delivery'], $texts['en']['items'][$id0]['content'], '其它语言的旧译文按 _id 固定');
+        self::assertSame($shared['columns'][0]['elements'][0]['data'][HomeTestimonialsContent::KEY]['translations'],
+            $data[HomeTestimonialsContent::KEY]['translations'], '旧版译文原样保留');
 
         $render = HomeTestimonialsContent::localize($saved, 'ja');
         self::assertSame('導入企業の声', $render['settings']['subtitle']);
         self::assertSame('3週間で納品されました', $this->items($render)[0]['content']);
+
+        // 中文：调换顺序并改字。日文、英文各自保留，头像跟着条目走
+        $zh = HomeTestimonialsContent::forEditor([$saved], 'zh-CN')[0];
+        $zhItems = $this->items($zh);
+        $zhItems = [$zhItems[1], $zhItems[0]];
+        $zhItems[0]['content'] = '中文站长刚改过的评价';
+        $zh['columns'][0]['elements'][0]['data']['items'] = $zhItems;
+        $saved = BloxDocumentPipeline::process(HomeTestimonialsContent::fromEditorJson(json_encode([$zh], JSON_THROW_ON_ERROR)))['sections'][0];
+        self::assertSame([$id1, $id0], array_column($this->items($saved), HomeTestimonialsContent::ITEM_ID));
+        $ja = $this->items(HomeTestimonialsContent::localize($saved, 'ja'));
+        self::assertSame(['林 暁雯', '対応が早い', '/a2.svg'], [$ja[0]['name'], $ja[0]['content'], $ja[0]['avatar']]);
+        self::assertSame(['陳 思遠', '3週間で納品されました', '/a1.svg'], [$ja[1]['name'], $ja[1]['content'], $ja[1]['avatar']]);
+        self::assertSame('Quick response', $this->items(HomeTestimonialsContent::localize($saved, 'en'))[0]['content']);
+        self::assertSame('中文站长刚改过的评价', $this->items(HomeTestimonialsContent::localize($saved, 'zh-CN'))[0]['content']);
     }
 
     /** 常见问题的条目也用 _i18n 做编辑标记，评价的保存处理不能碰它。 */

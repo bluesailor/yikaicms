@@ -136,6 +136,7 @@ final class HomeBloxRenderer
             $section = HomeAboutLocalization::localize($section);
             $section = HomeFaqContent::localize($section);
             $section = HomeTestimonialsContent::localize($section);
+            $section = HomeCtaContent::localize($section);
             $renderSection = $section;
             $renderColumns = [];
             foreach (($section['columns'] ?? []) as $columnIndex => $column) {

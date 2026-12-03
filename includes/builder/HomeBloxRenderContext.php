@@ -151,7 +151,8 @@ final class HomeBloxRenderContext
      */
     public function renderLegacyBlock(array $element): string
     {
-        $data = is_array($element['data'] ?? null) ? $element['data'] : [];
+        // 覆盖文字按语言（HomeBlockTextLocalization）；编辑器画布预览里已是编辑语言的值
+        $data = HomeBlockTextLocalization::resolve(is_array($element['data'] ?? null) ? $element['data'] : []);
         if (empty($data['enabled'])) {
             return '';
         }

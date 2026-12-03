@@ -1760,8 +1760,9 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             ctaQuickSeeds: <?= json_encode([
                 'title' => configLang('home_cta_title', 'home_cta_title'),
                 'text' => configLang('home_cta_desc', 'home_cta_desc'),
-                'btn_text' => (string) (config('home_cta_button', '') ?: __('detail_consult')),
-                'btn_url' => (string) (config('home_cta_link', '') ?: '/contact.html'),
+                // 与 CtaElement::render 跟随首页设置时取值一致（按编辑语言），关掉跟随后页面文字不变
+                'btn_text' => configLang('home_cta_button', 'detail_consult'),
+                'btn_url' => (function_exists('configRawLang') ? configRawLang('home_cta_link', '') : (string) config('home_cta_link', '')) ?: '/contact.html',
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             styleSourceText: <?= json_encode(array_combine(
                 ['theme', 'local', 'mobile', 'tablet', 'fromDesktop', 'fromTablet', 'global', 'token', 'default'],
