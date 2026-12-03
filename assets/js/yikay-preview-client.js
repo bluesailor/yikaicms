@@ -424,6 +424,20 @@
         var frame = this.getFrame();
         if (!frame) return Promise.resolve(false);
 
+        // 2.3.4：先把文档读出来再进入「加载中」。以前序列化抛错会从 refresh() 直接逃出去，
+        // 加载状态卡住、画布不更新也没有任何提示。读不出来就不发请求，在途的请求照旧。
+        var json;
+        var document;
+        try {
+            json = this.getDocumentJson ? String(this.getDocumentJson()) : JSON.stringify(this.getDocument());
+            document = JSON.parse(json);
+        } catch (cause) {
+            var unreadable = BloxPreviewClient.failure("serialize", "Preview document could not be prepared", { cause: cause });
+            unreadable.hasPreview = this.hasPreview(frame);
+            this.onError(unreadable);
+            return Promise.resolve(false);
+        }
+
         if (this.controller) this.controller.abort();
         var controller = typeof global.AbortController === "function" ? new global.AbortController() : null;
         var sequence = ++this.sequence;
@@ -436,8 +450,6 @@
         var body = typeof global.FormData === "function" ? new global.FormData() : new global.URLSearchParams();
         body.set("action", "preview");
         body.set("blox", "1");
-        var json = this.getDocumentJson ? String(this.getDocumentJson()) : JSON.stringify(this.getDocument());
-        var document = JSON.parse(json);
         var extraParams = this.getParams() || {};
         var paramsKey = JSON.stringify(extraParams);
         var partialId = !this.rebuilding && this.lastParams === paramsKey ? this.partialTarget(document) : null;
@@ -450,23 +462,50 @@
         Object.keys(extraParams).forEach(function (key) {
             body.set(key, String(extraParams[key]));
         });
-        var request = { method: "POST", body: body };
+        // X-Requested-With：会话过期时 checkLogin() 回 401 JSON，而不是跳转到登录页——
+        // fetch 会默默跟随跳转，把登录页当成 HTTP 200 的「预览」。
+        var request = { method: "POST", body: body, headers: { "X-Requested-With": "XMLHttpRequest" } };
         if (controller) request.signal = controller.signal;
 
-        return this.fetch(this.endpoint, request)
+        var sent;
+        try {
+            sent = Promise.resolve(this.fetch(this.endpoint, request));
+        } catch (cause) {
+            sent = Promise.reject(cause);
+        }
+        return sent
             .then(function (response) {
-                if (!response.ok) throw new Error("Preview request failed: " + response.status);
-                return response.text();
+                var toLogin = Boolean(response.redirected) && /\/admin\/login\.php(?:[?#]|$)/.test(String(response.url || ""));
+                return Promise.resolve(response.text()).then(function (text) {
+                    if (toLogin) {
+                        throw BloxPreviewClient.failure("session", "Preview session expired", { status: response.status });
+                    }
+                    if (!response.ok) {
+                        // 非 2xx 也可能带 {code,msg}（401 会话过期、403 权限/CSRF、409 等）：保住服务端原因。
+                        var message = BloxPreviewClient.errorMessage(text);
+                        var kind = response.status === 401 ? "session" : (message !== null ? "rejected" : "http");
+                        var extra = { status: response.status };
+                        if (message !== null) extra.serverMessage = message;
+                        throw BloxPreviewClient.failure(kind, message || ("Preview request failed: " + response.status), extra);
+                    }
+                    return text;
+                });
+            }, function (cause) {
+                if (cause && cause.name === "AbortError") throw cause;
+                throw BloxPreviewClient.failure("network", "Preview request could not reach the server", { cause: cause });
             })
             .then(function (html) {
                 if (sequence !== self.sequence) return false;
+                html = String(html == null ? "" : html);
+                // 空的 HTTP 200（PHP 致命错误、被代理截断等）不是一页空白画布：真正的空页面也有完整 HTML。
+                if (!/\S/.test(html)) {
+                    throw BloxPreviewClient.failure("empty", "Preview response was empty", { status: 200 });
+                }
                 // 服务端拒绝预览（如受保护的专业配置被改动）时回的是 {code,msg} 错误信封、HTTP 200：
                 // 不能当页面塞进画布（会显示一段原始 JSON），改成带原因的错误交给 onError 提示。
                 var rejection = BloxPreviewClient.errorMessage(html);
                 if (rejection !== null) {
-                    var rejected = new Error(rejection);
-                    rejected.serverMessage = rejection;
-                    throw rejected;
+                    throw BloxPreviewClient.failure("rejected", rejection, { serverMessage: rejection, status: 200 });
                 }
                 var mode = 'patch';
                 if (partialId && html.charAt(0) === '{') {
@@ -529,7 +568,12 @@
             })
             .catch(function (error) {
                 if (sequence !== self.sequence) return false;
-                if (!error || error.name !== "AbortError") self.onError(error);
+                if (error && error.name === "AbortError") return false;
+                var reported = error instanceof Error ? error : new Error(String(error));
+                if (!reported.kind) reported.kind = "invalid";
+                // 画布上还留着上一次成功的预览就保留它，只提示「显示的是上次的结果」。
+                reported.hasPreview = self.hasPreview(frame);
+                self.onError(reported);
                 return false;
             })
             .finally(function () {
@@ -554,6 +598,26 @@
         if (this.controller) this.controller.abort();
         this.controller = null;
         this.setLoading(false);
+    };
+
+    /** 画布上是否还显示着一份预览（成功渲染过，或 cancel() 后 iframe 里仍是上一页）。 */
+    BloxPreviewClient.prototype.hasPreview = function (frame) {
+        if (this.lastHtml !== null) return true;
+        return Boolean(frame && typeof frame.srcdoc === "string" && /\S/.test(frame.srcdoc));
+    };
+
+    /**
+     * 预览失败统一成带 kind 的 Error 交给 onError：
+     * serialize 文档读不出 · network 连不上 · session 会话过期 · http 非 2xx 无原因 ·
+     * rejected 服务端给了原因 · empty 空响应 · invalid 响应格式不对。
+     */
+    BloxPreviewClient.failure = function (kind, message, extra) {
+        var error = new Error(message);
+        error.kind = kind;
+        if (extra) {
+            Object.keys(extra).forEach(function (key) { error[key] = extra[key]; });
+        }
+        return error;
     };
 
     /** 预览响应是应用错误信封 {code≠0, msg} 时返回 msg，否则 null（页面 HTML、元素片段都不是）。 */

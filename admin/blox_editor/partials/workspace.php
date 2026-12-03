@@ -3221,6 +3221,32 @@ declare(strict_types=1);
                      @drop.prevent.stop="canvasPaletteDrop($event)"
                      class="absolute inset-0 z-30"
                      :class="canvasDragActive ? 'pointer-events-auto' : 'pointer-events-none'"></div>
+                <?php // 2.3.4：预览失败常驻提示。没有可显示的预览 → 盖住空白画布的错误面板；
+                      // 还留着上一次成功的预览 → 顶部横条，预览本身不动。两者都带重试。 ?>
+                <div x-show="previewError && !previewError.kept" x-cloak data-testid="blox-canvas-preview-error"
+                     role="alert" class="absolute inset-0 z-40 flex items-center justify-center bg-white/95 p-6 rounded">
+                    <div class="max-w-md text-center">
+                        <i class="ti ti-alert-triangle text-3xl text-amber-500" aria-hidden="true"></i>
+                        <p class="mt-2 text-sm font-semibold text-gray-800"><?= e(__('blox_preview_error_title')) ?></p>
+                        <p class="mt-1 text-sm text-gray-600 break-words" data-testid="blox-canvas-preview-error-message" x-text="previewError ? previewError.message : ''"></p>
+                        <button type="button" @click="refreshPreview()" :disabled="previewLoading" data-testid="blox-canvas-preview-error-retry"
+                                class="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                            <i class="ti ti-refresh" aria-hidden="true"></i><span><?= e(__('blox_preview_retry')) ?></span>
+                        </button>
+                    </div>
+                </div>
+                <div x-show="previewError && previewError.kept" x-cloak data-testid="blox-canvas-preview-stale"
+                     role="alert" class="absolute inset-x-0 top-0 z-40 flex items-start gap-2 border-b border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow-sm">
+                    <i class="ti ti-alert-triangle mt-0.5 shrink-0" aria-hidden="true"></i>
+                    <div class="min-w-0 flex-1">
+                        <p class="font-semibold"><?= e(__('blox_preview_error_kept')) ?></p>
+                        <p class="break-words" data-testid="blox-canvas-preview-stale-message" x-text="previewError ? previewError.message : ''"></p>
+                    </div>
+                    <button type="button" @click="refreshPreview()" :disabled="previewLoading" data-testid="blox-canvas-preview-stale-retry"
+                            class="shrink-0 inline-flex min-h-8 items-center gap-1 rounded border border-amber-400 bg-white px-2 font-medium hover:bg-amber-100 disabled:opacity-50">
+                        <i class="ti ti-refresh" aria-hidden="true"></i><span><?= e(__('blox_preview_retry')) ?></span>
+                    </button>
+                </div>
                 <?php
                 // 空画布的提示只保留一处 —— 由预览页自己渲染（BloxCanvasPreview 的
                 // .yk-empty-doc：「画布还是空的 / 从模板库导入 / 从空白区块开始」）。

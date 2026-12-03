@@ -1434,6 +1434,8 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             canvasViewportTick: 0,
             previewLoading: false,
             previewFailed: false,
+            // 预览失败时画布区域的常驻提示：{kind, message, kept}；成功渲染后清空
+            previewError: null,
             saveOutcome: "",
             // 失败时的动作归属：发布失败不要显示成"保存失败"
             failedAction: "",
@@ -1923,6 +1925,11 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 'confirmDeleteContainer' => __('blox_confirm_delete_container'),
                 'confirmDeleteSection' => __('blox_confirm_delete_section'),
                 'previewFailed' => __('blox_preview_failed'),
+                'previewSessionExpired' => __('blox_preview_session_expired'),
+                'previewEmptyResponse' => __('blox_preview_empty_response'),
+                'previewPrepareFailed' => __('blox_preview_prepare_failed'),
+                'previewNetworkError' => __('blox_preview_network_error'),
+                'previewHttpError' => __('blox_preview_http_error'),
                 'layoutApplied' => __('blox_layout_applied'),
                 'createSectionFailed' => __('blox_create_section_failed'),
                 'historyFailed' => __('blox_history_failed'),

@@ -4581,6 +4581,7 @@
                     },
                     onLoaded: function () {
                         self.previewFailed = false;
+                        self.previewError = null;
                         var shouldScroll = self._pendingInitialFocus;
                         self._pendingInitialFocus = false;
                         if (shouldScroll) {
@@ -4590,14 +4591,30 @@
                             self.highlightCanvasSelection(false);
                         }
                     },
-                    // 服务端说明了拒绝原因（如受保护的专业配置）就显示原因，并多停留一会儿
+                    // 2.3.4：失败原因常驻在画布区域（不再只是 6 秒就消失的 toast）：没有可显示的预览时是
+                    // 居中的错误面板，有上一次成功的预览就保留它，只在上方提示并给出重试。
                     onError: function (error) {
                         self.previewFailed = true;
-                        var reason = error && typeof error.serverMessage === "string" ? error.serverMessage : "";
-                        self.toast(reason || self.uiText.previewFailed, reason ? 6000 : undefined);
+                        self.previewError = self.previewErrorState(error);
                     },
                 });
                 return this._previewClient;
+            },
+
+            /** 预览失败 → 画布区域显示的状态：{kind, message, kept}。会话过期优先于服务端原文。 */
+            previewErrorState(error) {
+                var text = this.uiText;
+                var kind = error && typeof error.kind === "string" && error.kind ? error.kind : "invalid";
+                var reason = error && typeof error.serverMessage === "string" ? error.serverMessage.trim() : "";
+                var message;
+                if (kind === "session") message = text.previewSessionExpired;
+                else if (reason) message = reason;
+                else if (kind === "empty") message = text.previewEmptyResponse;
+                else if (kind === "serialize") message = text.previewPrepareFailed;
+                else if (kind === "network") message = text.previewNetworkError;
+                else if (kind === "http") message = String(text.previewHttpError).replace(":status", String(error.status || ""));
+                else message = text.previewFailed;
+                return { kind: kind, message: message || text.previewFailed, kept: Boolean(error && error.hasPreview) };
             },
 
             previewWidth() {

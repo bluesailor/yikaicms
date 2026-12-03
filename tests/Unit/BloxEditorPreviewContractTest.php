@@ -497,6 +497,39 @@ final class BloxEditorPreviewContractTest extends TestCase
         $this->assertNotFalse($srcdoc);
         $this->assertLessThan($srcdoc, $listener, 'load 监听必须先注册，避免快速 srcdoc 加载丢事件');
     }
+
+    /** 2.3.4：预览失败在画布区域常驻显示原因与重试；有上一次成功的预览就保留它。 */
+    public function testPreviewFailureShowsPersistentCanvasErrorWithRetry(): void
+    {
+        $editor = $this->source('admin/blox_editor.php');
+        $client = $this->source('assets/js/yikay-preview-client.js');
+
+        $this->assertStringContainsString('"X-Requested-With": "XMLHttpRequest"', $client, '会话过期要拿到 401 JSON，而不是跟随跳转后的登录页');
+        $serialize = strpos($client, 'BloxPreviewClient.failure("serialize"');
+        $loading = strpos($client, 'this.setLoading(true);');
+        $this->assertNotFalse($serialize);
+        $this->assertNotFalse($loading);
+        $this->assertLessThan($loading, $serialize, '文档先序列化再进入加载中，序列化失败不能让加载卡住');
+
+        $this->assertStringContainsString('previewError: null,', $editor);
+        $this->assertStringContainsString('self.previewError = self.previewErrorState(error);', $editor);
+        $this->assertStringContainsString('self.previewError = null;', $editor);
+        $this->assertStringContainsString('data-testid="blox-canvas-preview-error"', $editor);
+        $this->assertStringContainsString('x-show="previewError && !previewError.kept"', $editor);
+        $this->assertStringContainsString('data-testid="blox-canvas-preview-stale"', $editor);
+        $this->assertStringContainsString('x-show="previewError && previewError.kept"', $editor);
+        $this->assertStringContainsString('data-testid="blox-canvas-preview-error-retry"', $editor);
+        $this->assertStringContainsString('data-testid="blox-canvas-preview-stale-retry"', $editor);
+
+        foreach (['en', 'zh-CN', 'zh-TW', 'ja'] as $lang) {
+            $strings = require ROOT_PATH . "/lang/{$lang}.php";
+            foreach (['blox_preview_error_title', 'blox_preview_error_kept', 'blox_preview_session_expired', 'blox_preview_empty_response',
+                'blox_preview_prepare_failed', 'blox_preview_http_error', 'blox_preview_network_error'] as $key) {
+                $this->assertNotSame('', trim((string) ($strings[$key] ?? '')), "{$lang}: {$key}");
+            }
+            $this->assertStringContainsString(':status', (string) $strings['blox_preview_http_error'], $lang);
+        }
+    }
     public function testCanvasMessageRoutingUsesSourceCheckedBridge(): void
     {
         $editor = $this->source('admin/blox_editor.php');
