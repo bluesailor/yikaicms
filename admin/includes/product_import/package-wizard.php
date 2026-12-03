@@ -138,6 +138,61 @@ $pimpConfig = [
             </div>
         </div>
 
+        <?php /* 2.3.4：表格里不认识的列——逐列选「对应到参数」或「不导入」，选完才能导入；建议只显示，不自动套用 */ ?>
+        <div class="bg-white rounded-lg shadow p-6 space-y-3" x-show="plan && plan.columns && plan.columns.length > 0" data-pimp-columns>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <h3 class="font-medium text-gray-800"><span x-text="t('pimp_spec_columns')"></span> (<span x-text="plan && plan.columns ? plan.columns.length : 0"></span>)</h3>
+                <button type="button" class="text-sm border rounded px-3 py-1.5 text-gray-600" x-show="plan && plan.columns_undecided > 0" :disabled="!!busy"
+                        @click="ignoreUndecided()" data-pimp-ignore-columns x-text="t('pimp_spec_ignore_rest')"></button>
+            </div>
+            <p class="text-xs text-gray-500" x-text="t('pimp_spec_columns_tip')"></p>
+            <table class="w-full text-sm">
+                <tbody>
+                    <template x-for="c in (plan && plan.columns ? plan.columns : [])" :key="c.header">
+                        <tr class="border-b align-middle" :data-pimp-column="c.header">
+                            <td class="py-2 pe-3 font-mono text-xs text-gray-700" x-text="c.header"></td>
+                            <td class="py-2 pe-3 w-72">
+                                <select class="border rounded px-2 py-1 text-sm w-full" :class="c.mapping ? '' : 'border-amber-400'" :disabled="!!busy"
+                                        @change="mapColumn(c.header, $event.target.value)" :data-pimp-column-select="c.header">
+                                    <option value="" :selected="!c.mapping" x-text="t('pimp_spec_column_choose')"></option>
+                                    <option value="-" :selected="c.mapping === '-'" x-text="t('pimp_spec_column_ignore')"></option>
+                                    <template x-for="d in specChoices()" :key="d.code">
+                                        <option :value="d.code" :selected="c.mapping === d.code" x-text="d.label + ' (' + d.code + ')'"></option>
+                                    </template>
+                                </select>
+                            </td>
+                            <td class="py-2 text-xs text-gray-500">
+                                <span x-show="c.suggestion && c.mapping !== c.suggestion" x-text="t('pimp_spec_column_suggest', { name: specLabel(c.suggestion) })"></span>
+                                <button type="button" class="ms-2 text-primary" x-show="c.suggestion && c.mapping !== c.suggestion" :disabled="!!busy"
+                                        @click="mapColumn(c.header, c.suggestion)" x-text="t('pimp_spec_column_use')"></button>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+
+        <details class="bg-white rounded-lg shadow" x-show="plan && plan.spec_definitions && plan.spec_definitions.length > 0" data-pimp-spec-definitions>
+            <summary class="px-6 py-4 cursor-pointer font-medium text-gray-800">
+                <span x-text="t('pimp_spec_definitions')"></span> (<span x-text="plan && plan.spec_definitions ? plan.spec_definitions.length : 0"></span>)
+            </summary>
+            <div class="overflow-x-auto px-6 pb-5">
+                <table class="w-full text-sm">
+                    <tbody>
+                        <template x-for="d in (plan && plan.spec_definitions ? plan.spec_definitions : [])" :key="d.code">
+                            <tr class="border-b" :data-pimp-spec-definition="d.code">
+                                <td class="py-2 pe-3" x-text="d.label"></td>
+                                <td class="py-2 pe-3 font-mono text-xs text-gray-500" x-text="d.code"></td>
+                                <td class="py-2 pe-3 text-xs text-gray-500" x-text="d.value_type + (d.unit ? ' · ' + d.unit : '')"></td>
+                                <td class="py-2 text-xs" :class="['conflict', 'invalid'].includes(d.action) ? 'text-red-600' : 'text-gray-700'"
+                                    x-text="t(['conflict', 'invalid'].includes(d.action) ? 'pimp_action_error' : (d.action === 'existing' ? 'pimp_action_existing' : 'pimp_action_create'))"></td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+        </details>
+
         <details class="bg-white rounded-lg shadow" x-show="plan && plan.categories.length > 0">
             <summary class="px-6 py-4 cursor-pointer font-medium text-gray-800">
                 <span x-text="t('pimp_categories')"></span> (<span x-text="plan ? plan.categories.length : 0"></span>)
@@ -204,7 +259,9 @@ $pimpConfig = [
                                     </div>
                                     <div class="text-xs text-gray-400" x-text="t('pimp_images_count', { n: p.images.images.length, m: p.images.param_images.length })"></div>
                                     <div class="text-xs" x-show="p.changes" :class="p.changes && p.changes.length ? 'text-blue-600' : 'text-gray-400'" :data-pimp-changes="p.index"
-                                         x-text="p.changes ? (p.changes.length ? t('pimp_changed', { fields: p.changes.map(f => t('pimp_field_' + f)).join(t('pimp_list_sep')) }) : t('pimp_unchanged')) : ''"></div>
+                                         x-text="p.changes ? (p.changes.length ? t('pimp_changed', { fields: p.changes.map(f => fieldName(f)).join(t('pimp_list_sep')) }) : t('pimp_unchanged')) : ''"></div>
+                                    <div class="text-xs text-gray-500" x-show="p.spec && p.spec.length && !p.changes" :data-pimp-spec="p.index"
+                                         x-text="p.spec && p.spec.length ? t('pimp_spec_values', { list: p.spec.map(c => specLabel(c)).join(t('pimp_list_sep')) }) : ''"></div>
                                 </td>
                                 <td class="py-2 pe-3 text-xs text-gray-500" x-text="p.category"></td>
                                 <td class="py-2 pe-3 text-xs">
@@ -226,8 +283,9 @@ $pimpConfig = [
             </div>
             <button type="button" x-show="visibleProducts().length > limit" class="text-sm text-primary" @click="limit += 200" x-text="t('pimp_show_more')"></button>
             <div class="flex justify-end">
+                <p x-show="plan && plan.columns_undecided > 0" class="text-sm text-amber-700 me-4 self-center" x-text="t('pimp_err_spec_columns_undecided')"></p>
                 <button type="button" class="bg-primary hover:bg-secondary text-white px-8 py-2.5 rounded transition disabled:opacity-50 disabled:cursor-not-allowed"
-                        :disabled="!!busy || importCount() === 0 || (plan && plan.errors.length > 0)" @click="start()" data-pimp-start
+                        :disabled="!!busy || importCount() === 0 || (plan && (plan.errors.length > 0 || plan.columns_undecided > 0))" @click="start()" data-pimp-start
                         x-text="busy ? busy : t('pimp_start', { n: importCount() })"></button>
             </div>
         </div>
@@ -325,6 +383,7 @@ function pimpWizard(config) {
         lang: config.lang, incomingDir: 'storage/product-import/incoming/',
         step: 'choose', busy: '', error: '', dragOver: false, running: false, undoing: false, watching: null,
         incoming: [], jobs: [], pkg: null, plan: null, decisions: {}, filter: 'all', limit: 100, job: null, undoConflicts: [],
+        specColumns: {}, siteSpecDefs: [],
         categories: [], categoriesLang: '', uncategorized: 0, exportIds: [],
 
         init() {
@@ -404,9 +463,14 @@ function pimpWizard(config) {
         },
         async loadPlan() {
             this.busy = this.t('pimp_planning');
-            const data = await this.api('pkg_plan', { package: this.pkg.id, lang: this.lang });
+            const data = await this.api('pkg_plan', { package: this.pkg.id, lang: this.lang, spec_columns: this.specColumns });
             this.plan = data.plan;
             this.lang = data.lang;
+            this.siteSpecDefs = data.spec_definitions || [];
+            // 2.3.4：不认识的表格列——选定的对应原样带回（重新预览、建任务都用它）
+            const columns = {};
+            (this.plan.columns || []).forEach(c => { if (c.mapping) columns[c.header] = c.mapping; });
+            this.specColumns = columns;
             this.decisions = {};
             // 与本站完全相同的更新行默认跳过，只同步真有变化的
             this.plan.products.forEach(p => {
@@ -415,6 +479,39 @@ function pimpWizard(config) {
             this.filter = this.plan.summary.error > 0 ? 'error' : 'all';
             this.limit = 100;
             this.step = 'preview';
+        },
+        // 列对应改了：按新的对应重新预览（参数值、变化、错误都跟着变）
+        async mapColumn(header, value) {
+            if (this.busy) return;
+            this.specColumns = Object.assign({}, this.specColumns, { [header]: value });
+            if (!value) delete this.specColumns[header];
+            this.error = '';
+            try { await this.loadPlan(); } catch (e) { this.error = e.message; }
+            this.busy = '';
+        },
+        async ignoreUndecided() {
+            if (this.busy || !this.plan) return;
+            const next = Object.assign({}, this.specColumns);
+            this.plan.columns.forEach(c => { if (!next[c.header]) next[c.header] = '-'; });
+            this.specColumns = next;
+            this.error = '';
+            try { await this.loadPlan(); } catch (e) { this.error = e.message; }
+            this.busy = '';
+        },
+        // 列可以对应到本站已有的参数，或包里要新建的参数
+        specChoices() {
+            const out = this.siteSpecDefs.map(d => ({ code: d.code, label: d.label }));
+            const known = new Set(out.map(d => d.code));
+            ((this.plan && this.plan.spec_definitions) || []).forEach(d => {
+                if (d.action === 'create' && !known.has(d.code)) out.push({ code: d.code, label: d.label });
+            });
+            return out;
+        },
+        specLabel(code) {
+            return (this.plan && this.plan.spec_labels && this.plan.spec_labels[code]) || code;
+        },
+        fieldName(f) {
+            return f.startsWith('spec:') ? this.t('pimp_field_spec', { name: this.specLabel(f.slice(5)) }) : this.t('pimp_field_' + f);
         },
         thumb(ref) {
             return '?handler=pkg_image&package=' + encodeURIComponent(this.pkg ? this.pkg.id : '') + '&ref=' + encodeURIComponent(ref);
@@ -472,7 +569,7 @@ function pimpWizard(config) {
             this.error = '';
             this.busy = this.t('pimp_planning');
             try {
-                this.job = (await this.api('job_create', { package: this.pkg.id, lang: this.lang, decisions: this.decisions })).job;
+                this.job = (await this.api('job_create', { package: this.pkg.id, lang: this.lang, decisions: this.decisions, spec_columns: this.specColumns })).job;
                 this.undoConflicts = [];
                 this.step = 'run';
             } catch (e) { this.error = e.message; }
@@ -556,6 +653,7 @@ function pimpWizard(config) {
         reset() {
             this.step = 'choose';
             this.plan = null;
+            this.specColumns = {};
             this.pkg = null;
             this.job = null;
             this.error = '';

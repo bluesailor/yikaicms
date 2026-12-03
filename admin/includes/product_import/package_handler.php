@@ -51,6 +51,12 @@ $pimpInput = static function (): array {
     return is_array($input) ? $input : $_POST;
 };
 
+/** 2.3.4：预览里选定的表格列对应（列名 => 参数代码，或 '-' 不导入） */
+$pimpSpecColumns = static function (array $input): array {
+    $raw = $input['spec_columns'] ?? [];
+    return is_array($raw) ? $raw : [];
+};
+
 $pimpLang = static function (array $input, ProductImportPackage $package): string {
     $lang = (string) ($input['lang'] ?? '');
     $lang = $lang !== '' ? $lang : ($package->lang !== '' ? $package->lang : (string) config('site_lang', 'zh-CN'));
@@ -116,10 +122,12 @@ try {
         case 'pkg_plan':
             $input = $pimpInput();
             $record = $pimpPackages->get((string) ($input['package'] ?? '')) ?? $pimpReply([], 'package_gone');
-            $package = ProductImportPackage::fromDirectory($record['dir'], ROOT_PATH);
+            $package = ProductImportPackage::fromDirectory($record['dir'], ROOT_PATH, $pimpSpecColumns($input));
             $lang = $pimpLang($input, $package);
             $plan = (new ProductImportPlanner($package, new ProductImportSiteDb($lang, ROOT_PATH)))->plan();
-            $pimpReply(['plan' => $pimpPublicPlan($plan), 'lang' => $lang, 'package' => ['id' => $record['id'], 'name' => $record['name']]]);
+            $pimpReply(['plan' => $pimpPublicPlan($plan), 'lang' => $lang, 'package' => ['id' => $record['id'], 'name' => $record['name']],
+                'spec_definitions' => array_map(static fn (array $def): array => ['code' => $def['code'], 'label' => ProductSpecDefs::label($def, $lang)],
+                    array_values(ProductSpecValues::ready() ? ProductSpecDefs::byCode() : []))]);
 
         case 'pkg_image':
             $record = $pimpPackages->get((string) ($_GET['package'] ?? ''));
@@ -169,12 +177,20 @@ try {
         case 'job_create':
             $input = $pimpInput();
             $record = $pimpPackages->get((string) ($input['package'] ?? '')) ?? $pimpReply([], 'package_gone');
-            $package = ProductImportPackage::fromDirectory($record['dir'], ROOT_PATH);
+            $package = ProductImportPackage::fromDirectory($record['dir'], ROOT_PATH, $pimpSpecColumns($input));
             if ($package->errors !== []) {
                 $pimpReply([], (string) $package->errors[0]['code']);
             }
+            // 2.3.4：表格里每个不认识的列都要明确选「对应到参数」或「不导入」
+            if ($package->undecidedColumns() > 0) {
+                $pimpReply([], 'spec_columns_undecided');
+            }
             $lang = $pimpLang($input, $package);
             $plan = (new ProductImportPlanner($package, new ProductImportSiteDb($lang, ROOT_PATH)))->plan();
+            // 参数定义冲突（同一代码、类型或单位不同）整包不能导入
+            if ($plan['errors'] !== []) {
+                $pimpReply([], (string) $plan['errors'][0]['code']);
+            }
             $decisions = [];
             foreach ((array) ($input['decisions'] ?? []) as $index => $choice) {
                 if (in_array($choice, ['create', 'update', 'skip'], true)) {
@@ -186,7 +202,8 @@ try {
             if (ProductImportAccess::missing($needs, $pimpHas) !== []) {
                 $pimpReply([], 'no_permission');
             }
-            $job = ProductImportRunner::newJob($plan, $decisions, $record['dir'], $lang, (int) ($_SESSION['admin_id'] ?? 0), (string) $record['name']);
+            $job = ProductImportRunner::newJob($plan, $decisions, $record['dir'], $lang, (int) ($_SESSION['admin_id'] ?? 0), (string) $record['name'],
+                $package->columnMapping());
             $job['needs'] = $needs;
             $pimpJobs->save($job);
             $pimpJobs->markActive((string) $job['id']);
