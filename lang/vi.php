@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Thử lại xem trước',
     'blox_preview_error_title' => 'Không thể hiển thị xem trước vùng vẽ',
     'blox_preview_error_kept' => 'Đang hiển thị bản xem trước thành công gần nhất',
-    'blox_preview_session_expired' => 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại trong một thẻ mới, rồi thử lại xem trước. Các thay đổi vẫn còn trong trình soạn thảo.',
+    'blox_preview_session_expired' => 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại, rồi tải lại trình soạn thảo này: các thay đổi chưa lưu được giữ trong trình duyệt này và sẽ được đề nghị khôi phục.',
     'blox_preview_empty_response' => 'Máy chủ trả về bản xem trước trống. Hãy kiểm tra nhật ký lỗi của trang, rồi thử lại.',
     'blox_preview_prepare_failed' => 'Không thể chuẩn bị trang để xem trước. Các thay đổi vẫn còn trong trình soạn thảo; hãy thử lại xem trước.',
     'blox_preview_http_error' => 'Máy chủ trả về lỗi (HTTP :status). Hãy thử lại xem trước; nếu vẫn lỗi, hãy kiểm tra nhật ký lỗi của trang.',

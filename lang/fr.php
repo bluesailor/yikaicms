@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Réessayer l’aperçu',
     'blox_preview_error_title' => 'Impossible d’afficher l’aperçu du canevas',
     'blox_preview_error_kept' => 'Affichage du dernier aperçu réussi',
-    'blox_preview_session_expired' => 'Votre session a expiré. Reconnectez-vous dans un nouvel onglet, puis réessayez l’aperçu. Vos modifications restent dans l’éditeur.',
+    'blox_preview_session_expired' => 'Votre session a expiré. Reconnectez-vous, puis rechargez cet éditeur : les modifications non enregistrées sont conservées dans ce navigateur et proposées à la restauration.',
     'blox_preview_empty_response' => 'Le serveur a renvoyé un aperçu vide. Consultez le journal d’erreurs du site, puis réessayez.',
     'blox_preview_prepare_failed' => 'La page n’a pas pu être préparée pour l’aperçu. Vos modifications restent dans l’éditeur ; réessayez l’aperçu.',
     'blox_preview_http_error' => 'Le serveur a renvoyé une erreur (HTTP :status). Réessayez l’aperçu ; si l’erreur persiste, consultez le journal d’erreurs du site.',

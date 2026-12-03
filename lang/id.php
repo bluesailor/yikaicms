@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Coba pratinjau lagi',
     'blox_preview_error_title' => 'Pratinjau kanvas tidak dapat ditampilkan',
     'blox_preview_error_kept' => 'Menampilkan pratinjau terakhir yang berhasil',
-    'blox_preview_session_expired' => 'Sesi masuk Anda telah berakhir. Masuk lagi di tab baru, lalu coba pratinjau lagi. Perubahan Anda tetap ada di editor.',
+    'blox_preview_session_expired' => 'Sesi masuk Anda telah berakhir. Masuk lagi, lalu muat ulang editor ini: perubahan yang belum disimpan tetap ada di browser ini dan akan ditawarkan untuk dipulihkan.',
     'blox_preview_empty_response' => 'Server mengembalikan pratinjau kosong. Periksa log kesalahan situs, lalu coba lagi.',
     'blox_preview_prepare_failed' => 'Halaman tidak dapat disiapkan untuk pratinjau. Perubahan Anda tetap ada di editor; coba pratinjau lagi.',
     'blox_preview_http_error' => 'Server mengembalikan kesalahan (HTTP :status). Coba pratinjau lagi; jika terus gagal, periksa log kesalahan situs.',

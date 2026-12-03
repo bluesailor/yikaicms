@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Reintentar vista previa',
     'blox_preview_error_title' => 'No se puede mostrar la vista previa del lienzo',
     'blox_preview_error_kept' => 'Se muestra la última vista previa correcta',
-    'blox_preview_session_expired' => 'Su sesión ha caducado. Inicie sesión de nuevo en otra pestaña y reintente la vista previa. Los cambios se conservan en el editor.',
+    'blox_preview_session_expired' => 'Su sesión ha caducado. Inicie sesión de nuevo y vuelva a cargar este editor: los cambios sin guardar se conservan en este navegador y se ofrecerán para recuperarlos.',
     'blox_preview_empty_response' => 'El servidor devolvió una vista previa vacía. Revise el registro de errores del sitio y vuelva a intentarlo.',
     'blox_preview_prepare_failed' => 'No se pudo preparar la página para la vista previa. Los cambios se conservan en el editor; reintente la vista previa.',
     'blox_preview_http_error' => 'El servidor devolvió un error (HTTP :status). Reintente la vista previa; si se repite, revise el registro de errores del sitio.',

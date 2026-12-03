@@ -4605,6 +4605,9 @@
             previewErrorState(error) {
                 var text = this.uiText;
                 var kind = error && typeof error.kind === "string" && error.kind ? error.kind : "invalid";
+                // 会话过期后在别的标签页重新登录，本页的 CSRF 令牌仍是旧会话的：重试会得到 403「非法请求」。
+                // 仍按会话过期提示（重新登录后刷新编辑器，未保存的修改由恢复草稿带回）。
+                if (kind === "rejected" && error.status === 403 && this.previewError && this.previewError.kind === "session") kind = "session";
                 var reason = error && typeof error.serverMessage === "string" ? error.serverMessage.trim() : "";
                 var message;
                 if (kind === "session") message = text.previewSessionExpired;

@@ -49,3 +49,27 @@ test('element data loaded as an empty PHP array becomes an object so control edi
   assert.equal(Array.isArray(container.data.children[0].data), false);
   assert.equal(JSON.stringify(heading.data), '{}');
 });
+
+test('preview failures map to the canvas message, and a stale-token 403 after expiry stays a session error (2.3.4)', () => {
+  const window = {};
+  vm.runInNewContext(source, { window });
+  const uiText = {
+    previewFailed: 'failed', previewSessionExpired: 'session', previewEmptyResponse: 'empty',
+    previewPrepareFailed: 'prepare', previewNetworkError: 'network', previewHttpError: 'http :status',
+  };
+  const app = window.BloxEditorRuntime.create({ sections: [], docSettings: {}, runtimeText: {}, cmdText: {}, uiText, previewError: null });
+  // vm 上下文里的对象与本地字面量原型不同，按 JSON 比较
+  const state = (error) => JSON.parse(JSON.stringify(app.previewErrorState(error)));
+  assert.deepEqual(state({ kind: 'rejected', serverMessage: 'Protected', hasPreview: false }), { kind: 'rejected', message: 'Protected', kept: false });
+  assert.deepEqual(state({ kind: 'http', status: 502, hasPreview: true }), { kind: 'http', message: 'http 502', kept: true });
+  assert.equal(state({ kind: 'empty' }).message, 'empty');
+  assert.equal(state({ kind: 'serialize' }).message, 'prepare');
+  assert.equal(state({ kind: 'network' }).message, 'network');
+  assert.equal(state({ kind: 'session', serverMessage: 'Please sign in first' }).message, 'session', 'session text wins over the raw server message');
+  assert.equal(state(new Error('odd')).message, 'failed');
+  // 403 on its own keeps the server's reason (permission, CSRF on a live session)…
+  assert.equal(state({ kind: 'rejected', status: 403, serverMessage: 'Invalid request' }).message, 'Invalid request');
+  // …but right after a session expiry it is the stale token of the old session
+  app.previewError = app.previewErrorState({ kind: 'session', status: 401 });
+  assert.deepEqual(state({ kind: 'rejected', status: 403, serverMessage: 'Invalid request', hasPreview: true }), { kind: 'session', message: 'session', kept: true });
+});

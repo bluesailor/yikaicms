@@ -7029,7 +7029,7 @@ return [
     'blox_preview_retry' => '重試預覽',
     'blox_preview_error_title' => '畫布預覽無法顯示',
     'blox_preview_error_kept' => '當前顯示的是上一次成功的預覽',
-    'blox_preview_session_expired' => '登入已過期。請在新標籤頁重新登入，然後重試預覽。編輯內容仍保留在編輯器中。',
+    'blox_preview_session_expired' => '登入已過期。請重新登入，然後重新整理本編輯器：未儲存的修改保留在本瀏覽器中，重新整理後會提示恢復。',
     'blox_preview_empty_response' => '伺服器返回了空的預覽。請檢視網站錯誤日誌後重試。',
     'blox_preview_prepare_failed' => '頁面無法生成預覽資料。編輯內容仍保留在編輯器中，請重試預覽。',
     'blox_preview_http_error' => '伺服器返回錯誤（HTTP :status）。請重試預覽；如果反覆出現，請檢視網站錯誤日誌。',

@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Önizlemeyi yeniden dene',
     'blox_preview_error_title' => 'Tuval önizlemesi gösterilemiyor',
     'blox_preview_error_kept' => 'Son başarılı önizleme gösteriliyor',
-    'blox_preview_session_expired' => 'Oturumunuzun süresi doldu. Yeni bir sekmede tekrar giriş yapın, ardından önizlemeyi yeniden deneyin. Değişiklikleriniz düzenleyicide duruyor.',
+    'blox_preview_session_expired' => 'Oturumunuzun süresi doldu. Tekrar giriş yapın, ardından bu düzenleyiciyi yeniden yükleyin: kaydedilmemiş değişiklikler bu tarayıcıda tutulur ve geri yüklemeniz önerilir.',
     'blox_preview_empty_response' => 'Sunucu boş bir önizleme döndürdü. Sitenin hata günlüğünü kontrol edip yeniden deneyin.',
     'blox_preview_prepare_failed' => 'Sayfa önizleme için hazırlanamadı. Değişiklikleriniz düzenleyicide duruyor; önizlemeyi yeniden deneyin.',
     'blox_preview_http_error' => 'Sunucu bir hata döndürdü (HTTP :status). Önizlemeyi yeniden deneyin; sürerse sitenin hata günlüğünü kontrol edin.',

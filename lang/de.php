@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Vorschau erneut versuchen',
     'blox_preview_error_title' => 'Die Vorschau der Arbeitsfläche kann nicht angezeigt werden',
     'blox_preview_error_kept' => 'Die letzte erfolgreiche Vorschau wird angezeigt',
-    'blox_preview_session_expired' => 'Ihre Anmeldung ist abgelaufen. Melden Sie sich in einem neuen Tab erneut an und wiederholen Sie dann die Vorschau. Ihre Änderungen bleiben im Editor erhalten.',
+    'blox_preview_session_expired' => 'Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an und laden Sie diesen Editor neu: Nicht gespeicherte Änderungen bleiben in diesem Browser erhalten und werden zur Wiederherstellung angeboten.',
     'blox_preview_empty_response' => 'Der Server hat eine leere Vorschau zurückgegeben. Prüfen Sie das Fehlerprotokoll der Website und versuchen Sie es erneut.',
     'blox_preview_prepare_failed' => 'Die Seite konnte nicht für die Vorschau vorbereitet werden. Ihre Änderungen bleiben im Editor erhalten; wiederholen Sie die Vorschau.',
     'blox_preview_http_error' => 'Der Server hat einen Fehler gemeldet (HTTP :status). Wiederholen Sie die Vorschau; tritt der Fehler weiter auf, prüfen Sie das Fehlerprotokoll der Website.',

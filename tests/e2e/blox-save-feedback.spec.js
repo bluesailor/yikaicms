@@ -157,13 +157,18 @@ test('preview failures stay visible in the canvas, keep the last good preview, a
     expect(await (await frame(page)).locator('body').innerText()).toBe(canvasGood);
     await page.screenshot({ path: testInfo.outputPath('preview-error-banner.png') });
 
-    // 会话过期（401 JSON）与非 2xx JSON 的原因
-    mode = 'session';
-    await app(() => window.Alpine.$data(document.body).refreshPreview());
-    await expect(page.getByTestId('blox-canvas-preview-stale-message')).toHaveText(text.previewSessionExpired);
+    // 非 2xx JSON 保住服务端原因；会话过期（401 JSON）显示会话提示
     mode = 'forbidden';
     await app(() => window.Alpine.$data(document.body).refreshPreview());
     await expect(page.getByTestId('blox-canvas-preview-stale-message')).toHaveText('Permission denied by test');
+    mode = 'session';
+    await app(() => window.Alpine.$data(document.body).refreshPreview());
+    await expect(page.getByTestId('blox-canvas-preview-stale-message')).toHaveText(text.previewSessionExpired);
+    // 在别的标签页重新登录后，本页的旧 CSRF 令牌换来 403：仍提示「重新登录后刷新编辑器」，不显示「非法请求」
+    mode = 'forbidden';
+    await app(() => window.Alpine.$data(document.body).refreshPreview());
+    await expect.poll(() => app(() => window.Alpine.$data(document.body).previewLoading)).toBe(false);
+    await expect(page.getByTestId('blox-canvas-preview-stale-message')).toHaveText(text.previewSessionExpired);
     expect(await (await frame(page)).locator('body').innerText()).toBe(canvasGood);
 
     // 横条里的重试

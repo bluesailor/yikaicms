@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Tentar pré-visualização novamente',
     'blox_preview_error_title' => 'Não foi possível mostrar a pré-visualização do canvas',
     'blox_preview_error_kept' => 'Mostrando a última pré-visualização bem-sucedida',
-    'blox_preview_session_expired' => 'Sua sessão expirou. Entre novamente em uma nova aba e tente a pré-visualização outra vez. As alterações permanecem no editor.',
+    'blox_preview_session_expired' => 'Sua sessão expirou. Entre novamente e recarregue este editor: as alterações não salvas ficam neste navegador e serão oferecidas para recuperação.',
     'blox_preview_empty_response' => 'O servidor retornou uma pré-visualização vazia. Verifique o log de erros do site e tente novamente.',
     'blox_preview_prepare_failed' => 'Não foi possível preparar a página para pré-visualização. As alterações permanecem no editor; tente a pré-visualização novamente.',
     'blox_preview_http_error' => 'O servidor retornou um erro (HTTP :status). Tente a pré-visualização novamente; se persistir, verifique o log de erros do site.',

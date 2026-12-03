@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Riprova anteprima',
     'blox_preview_error_title' => 'Impossibile mostrare l\'anteprima del canvas',
     'blox_preview_error_kept' => 'Viene mostrata l\'ultima anteprima riuscita',
-    'blox_preview_session_expired' => 'La sessione è scaduta. Accedi di nuovo in una nuova scheda, poi riprova l\'anteprima. Le modifiche restano nell\'editor.',
+    'blox_preview_session_expired' => 'La sessione è scaduta. Accedi di nuovo, poi ricarica questo editor: le modifiche non salvate restano in questo browser e ne verrà proposto il ripristino.',
     'blox_preview_empty_response' => 'Il server ha restituito un\'anteprima vuota. Controlla il registro errori del sito, poi riprova.',
     'blox_preview_prepare_failed' => 'Impossibile preparare la pagina per l\'anteprima. Le modifiche restano nell\'editor; riprova l\'anteprima.',
     'blox_preview_http_error' => 'Il server ha restituito un errore (HTTP :status). Riprova l\'anteprima; se si ripete, controlla il registro errori del sito.',

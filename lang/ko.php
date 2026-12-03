@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => '미리보기 다시 시도',
     'blox_preview_error_title' => '캔버스 미리 보기를 표시할 수 없습니다',
     'blox_preview_error_kept' => '마지막으로 성공한 미리 보기를 표시하고 있습니다',
-    'blox_preview_session_expired' => '로그인이 만료되었습니다. 새 탭에서 다시 로그인한 후 미리 보기를 다시 시도하세요. 편집 내용은 편집기에 그대로 유지됩니다.',
+    'blox_preview_session_expired' => '로그인이 만료되었습니다. 다시 로그인한 후 이 편집기를 새로 고치세요. 저장하지 않은 변경 사항은 이 브라우저에 보관되며 복원 안내가 표시됩니다.',
     'blox_preview_empty_response' => '서버가 빈 미리 보기를 반환했습니다. 사이트 오류 로그를 확인한 후 다시 시도하세요.',
     'blox_preview_prepare_failed' => '페이지 미리 보기 데이터를 준비할 수 없습니다. 편집 내용은 편집기에 그대로 유지됩니다. 미리 보기를 다시 시도하세요.',
     'blox_preview_http_error' => '서버에서 오류를 반환했습니다(HTTP :status). 미리 보기를 다시 시도하고, 계속 실패하면 사이트 오류 로그를 확인하세요.',

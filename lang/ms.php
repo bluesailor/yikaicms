@@ -7028,7 +7028,7 @@ return [
     'blox_preview_retry' => 'Cuba pratonton lagi',
     'blox_preview_error_title' => 'Pratonton kanvas tidak dapat dipaparkan',
     'blox_preview_error_kept' => 'Memaparkan pratonton terakhir yang berjaya',
-    'blox_preview_session_expired' => 'Sesi log masuk anda telah tamat. Log masuk semula dalam tab baharu, kemudian cuba pratonton lagi. Perubahan anda kekal dalam editor.',
+    'blox_preview_session_expired' => 'Sesi log masuk anda telah tamat. Log masuk semula, kemudian muat semula editor ini: perubahan yang belum disimpan kekal dalam pelayar ini dan akan ditawarkan untuk dipulihkan.',
     'blox_preview_empty_response' => 'Pelayan memulangkan pratonton kosong. Semak log ralat laman, kemudian cuba lagi.',
     'blox_preview_prepare_failed' => 'Halaman tidak dapat disediakan untuk pratonton. Perubahan anda kekal dalam editor; cuba pratonton lagi.',
     'blox_preview_http_error' => 'Pelayan memulangkan ralat (HTTP :status). Cuba pratonton lagi; jika berulang, semak log ralat laman.',
