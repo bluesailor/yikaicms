@@ -8,5 +8,5 @@
  */
 
 if (!defined('CMS_VERSION')) {
-    define('CMS_VERSION', '2.3.4');
+    define('CMS_VERSION', '2.3.5');
 }
