@@ -60,6 +60,39 @@ final class DeployConfigSyncTest extends TestCase
         self::assertSame(3, substr_count($full, 'if ($request_method !~ ^(GET|HEAD)$) { rewrite ^ /index.php last; }'));
     }
 
+    /**
+     * 纯文本以 UTF-8 输出：nginx 不读根目录 .htaccess 的 `AddCharset utf-8 .txt`，样例要自己写 charset。
+     * 由来：2026-12-04 客户 OpenResty 站点的中文 llms.txt 回 `text/plain` 不带 charset，浏览器按 GBK 猜成乱码。
+     * 必须在 server 级（大括号外）：宝塔版不许有 location；也不许用 add_header 改 Content-Type
+     * （location 里一写 add_header，server 级的 HSTS 等头就不再继承）。
+     */
+    public function testNginxSamplesServePlainTextAsUtf8(): void
+    {
+        self::assertMatchesRegularExpression('/^\s*AddCharset utf-8 \.txt$/m', self::read('.htaccess'));
+
+        foreach (['deploy/nginx-server.conf', 'deploy/nginx-baota.conf', 'deploy/nginx-subdirectories.conf'] as $path) {
+            $topLevel = [];
+            $depth = 0;
+            foreach (explode("\n", self::read($path)) as $line) {
+                $code = trim((string) preg_replace('/(^|\s)#.*$/', '', $line));
+                if ($depth === 0 && $code !== '') {
+                    $topLevel[] = $code;
+                }
+                $depth += substr_count($code, '{') - substr_count($code, '}');
+            }
+            self::assertSame(0, $depth, $path . ' braces are unbalanced');
+            self::assertContains('charset utf-8;', $topLevel, $path . ' must set charset at server level');
+            self::assertContains('charset_types text/plain;', $topLevel, $path . ' must list text/plain explicitly');
+            self::assertStringNotContainsStringIgnoringCase('add_header Content-Type', self::read($path));
+        }
+        self::assertDoesNotMatchRegularExpression('/^\s*location\b/m', self::read('deploy/nginx-baota.conf'));
+
+        // 单站子目录写法整段是 location ^~ /sub/：charset 写在块内，与 server 级已有的 charset 不冲突
+        $subdir = self::read('deploy/SUBDIRECTORY.md');
+        $block = substr($subdir, (int) strpos($subdir, 'location ^~ /sub/ {'), 600);
+        self::assertStringContainsString("    charset utf-8;\n    charset_types text/plain;\n", $block);
+    }
+
     public function testRestrictedHostConfigsKeepRouteAndSubdirectoryParity(): void
     {
         $aliyun = self::read('deploy/aliyun-nginx.htaccess');
