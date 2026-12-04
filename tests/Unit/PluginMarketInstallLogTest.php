@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 
-require_once ROOT_PATH . '/includes/PluginMarketInstall.php';
+require_once ROOT_PATH . '/includes/PluginMarketInstallLog.php';
 require_once ROOT_PATH . '/includes/MarketDownloadUrl.php';
 
 /**
@@ -12,9 +12,14 @@ require_once ROOT_PATH . '/includes/MarketDownloadUrl.php';
  * "管理日志无安装记录"), so a 405 on download looked the same as a bad signature. Each failure now
  * writes one market_install_failed line naming the stage, without the download URL (paid packages
  * carry a token), licence key or domain.
+ *
+ * PluginMarketInstall.php itself stays byte-identical to the 2.3.4 one-file GET hotfix so hotfixed
+ * sites are not flagged as "locally modified core file" when they upgrade.
  */
 final class PluginMarketInstallLogTest extends TestCase
 {
+    private const HOTFIX_SHA256 = 'eedb0da5d6b3f404eb4eaeeeb93548a12f1178629262bd835c54a124480d546f';
+
     private string $root = '';
 
     protected function setUp(): void
@@ -31,6 +36,13 @@ final class PluginMarketInstallLogTest extends TestCase
         @rmdir($this->root);
     }
 
+    public function testInstallerFileMatchesThePublishedHotfixSoHotfixedSitesUpgradeCleanly(): void
+    {
+        $source = (string) file_get_contents(ROOT_PATH . '/includes/PluginMarketInstall.php');
+        self::assertSame(self::HOTFIX_SHA256, hash('sha256', str_replace("\r\n", "\n", $source)),
+            'Changing this file makes v2.3.4 sites with the GET hotfix see it as a locally modified core file during upgrade');
+    }
+
     /**
      * @param array{body:?string,status:int,too_large:bool} $download
      * @return list<array{0:string,1:string}>
@@ -38,23 +50,21 @@ final class PluginMarketInstallLogTest extends TestCase
     private function attempt(array $download, string $hash = '', string $downloadUrl = ''): array
     {
         $logs = [];
-        $token = MarketDownloadUrl::ENDPOINT . '?token=SECRET_TOKEN_abc123.sig_1';
         $item = ['slug' => 'seo', 'name' => 'SEO', 'version' => '1.3.3', 'source' => 'official',
-            'download_url' => $downloadUrl !== '' ? $downloadUrl : $token,
+            'download_url' => $downloadUrl !== '' ? $downloadUrl : MarketDownloadUrl::ENDPOINT . '?token=SECRET_TOKEN_abc123.sig_1',
             'hash' => 'sha256:' . ($hash !== '' ? $hash : str_repeat('a', 64)), 'sig' => base64_encode('not-a-signature')];
-        $market = new PluginMarketInstall(
-            $this->root,
-            static function (string $url) use ($item, $download): array {
-                if (str_contains($url, '/api/plugins/list.php')) {
-                    return ['body' => json_encode(['code' => 0, 'data' => ['protocol_version' => 2, 'plugins' => [$item]]]), 'status' => 200, 'too_large' => false];
-                }
-                return $download;
-            },
-            static function (string $action, string $message) use (&$logs): void {
-                $logs[] = [$action, $message];
+        $log = new PluginMarketInstallLog(static function (string $action, string $message) use (&$logs): void {
+            $logs[] = [$action, $message];
+        });
+        $market = $log->market($this->root, static function (string $url, int $timeout, int $max, string $body = '') use ($item, $download): array {
+            if (str_starts_with($url, PluginMarketInstall::API)) {
+                return ['body' => json_encode(['code' => 0, 'data' => ['protocol_version' => 2, 'plugins' => [$item]]]), 'status' => 200, 'too_large' => false];
             }
-        );
-        self::assertFalse($market->install('seo')['ok']);
+            return $download;
+        });
+        $result = $market->install('seo');
+        self::assertFalse($result['ok']);
+        $log->record('seo', $result);
         return $logs;
     }
 
@@ -85,17 +95,30 @@ final class PluginMarketInstallLogTest extends TestCase
         self::assertStringNotContainsString('down.yikai.cn', $logs[0][1]);
     }
 
-    public function testUnreachableCatalogIsCatalogStage(): void
+    public function testUnreachableCatalogIsCatalogStageAndSuccessLogsNothingExtra(): void
     {
         $logs = [];
-        $market = new PluginMarketInstall(
-            $this->root,
-            static fn(string $url): array => ['body' => null, 'status' => 0, 'too_large' => false],
-            static function (string $action, string $message) use (&$logs): void {
-                $logs[] = [$action, $message];
-            }
-        );
-        self::assertFalse($market->install('shop')['ok']);
+        $log = new PluginMarketInstallLog(static function (string $action, string $message) use (&$logs): void {
+            $logs[] = [$action, $message];
+        });
+        $market = $log->market($this->root, static fn(string $url, int $t, int $m, string $b = ''): array => ['body' => null, 'status' => 0, 'too_large' => false]);
+        $log->record('shop', $market->install('shop'));
         self::assertSame([['market_install_failed', 'Market plugin install failed: stage=catalog slug=shop reason=unavailable']], $logs);
+
+        $log->record('shop', ['ok' => true, 'msg' => 'ok', 'slug' => 'shop', 'version' => '0.8.3']);
+        self::assertCount(1, $logs);
+    }
+
+    public function testCatalogRequestKeepsItsCredentialBodyAndDownloadHasNone(): void
+    {
+        $calls = [];
+        $log = new PluginMarketInstallLog(static function (): void {});
+        $market = $log->market($this->root, static function (string $url, int $t, int $m, string $body = '') use (&$calls): array {
+            $calls[] = [$url, $body];
+            return ['body' => null, 'status' => 405, 'too_large' => false];
+        });
+        $market->catalog();
+        self::assertStringStartsWith(PluginMarketInstall::API, $calls[0][0]);
+        self::assertStringContainsString('domain=', $calls[0][1], 'catalog still sends credentials in the POST body');
     }
 }

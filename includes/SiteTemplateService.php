@@ -7,6 +7,7 @@ require_once __DIR__ . '/SiteTemplateLanguages.php';
 require_once __DIR__ . '/ThemeInstaller.php';
 require_once __DIR__ . '/UploadReferences.php';
 require_once __DIR__ . '/PluginMarketInstall.php';
+require_once __DIR__ . '/PluginMarketInstallLog.php';
 require_once __DIR__ . '/SiteTemplateMarket.php';
 require_once __DIR__ . '/DefaultLangShadow.php';
 require_once __DIR__ . '/Migrator.php';
@@ -34,6 +35,8 @@ final class SiteTemplateService
         'blox_component_refs', 'blox_component_revisions'];
 
     private ?PluginMarketInstall $pluginMarket;
+    /** 只在使用默认官方市场安装器时存在：失败按阶段写管理日志 */
+    private ?PluginMarketInstallLog $pluginMarketLog = null;
 
     /** @param null|PluginMarketInstall $pluginMarket 测试注入；默认按需创建官方市场安装器 */
     public function __construct(string $root, ?PluginMarketInstall $pluginMarket = null)
@@ -322,6 +325,7 @@ final class SiteTemplateService
             if ($plugin['action'] === 'market') {
                 $catalog ??= $this->pluginMarket()->catalog() ?? [];
                 $installed = $this->pluginMarket()->install($slug, $catalog);
+                $this->pluginMarketLog?->record($slug, $installed);
                 if (!$installed['ok']) {
                     $results[] = ['slug' => $slug, 'ok' => false, 'msg' => $installed['msg']];
                     continue;
@@ -370,7 +374,11 @@ final class SiteTemplateService
 
     private function pluginMarket(): PluginMarketInstall
     {
-        return $this->pluginMarket ??= new PluginMarketInstall($this->root);
+        if ($this->pluginMarket === null) {
+            $this->pluginMarketLog = new PluginMarketInstallLog();
+            $this->pluginMarket = $this->pluginMarketLog->market($this->root);
+        }
+        return $this->pluginMarket;
     }
 
     /** 单次 stage 请求的预算：够小才能在共享主机的执行时限内完成，够大才不至于来回太多趟。 */

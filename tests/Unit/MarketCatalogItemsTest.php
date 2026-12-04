@@ -58,7 +58,9 @@ final class MarketCatalogItemsTest extends TestCase
         self::assertIsInt($install);
         self::assertStringContainsString('MarketCatalogItems::select(', substr($source, $browse, $install - $browse));
         // 安装走 PluginMarketInstall::catalog()，与浏览同一套选择
-        self::assertStringContainsString('PluginMarketInstall(ROOT_PATH))->install($slug)', substr($source, $install));
+        // v2.3.5：经 PluginMarketInstallLog 包一层（只加失败日志），安装器仍是 PluginMarketInstall
+        self::assertStringContainsString('$marketLog->market(ROOT_PATH)->install($slug)', substr($source, $install));
+        self::assertStringContainsString('return new PluginMarketInstall($root,', (string) file_get_contents(ROOT_PATH . '/includes/PluginMarketInstallLog.php'));
         self::assertStringContainsString('return MarketCatalogItems::select(', (string) file_get_contents(ROOT_PATH . '/includes/PluginMarketInstall.php'));
     }
 }

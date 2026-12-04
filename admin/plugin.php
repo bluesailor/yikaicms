@@ -20,6 +20,7 @@ require_once ROOT_PATH . '/includes/MarketDownloadUrl.php';
 require_once ROOT_PATH . '/includes/PluginMarketPackage.php';
 require_once ROOT_PATH . '/includes/PluginInstaller.php';
 require_once ROOT_PATH . '/includes/PluginMarketInstall.php';
+require_once ROOT_PATH . '/includes/PluginMarketInstallLog.php';
 require_once ROOT_PATH . '/admin/includes/auth.php';
 
 checkLogin();
@@ -186,7 +187,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['action'])) {
         case 'market_install':
             // 与整站模板「一并安装所需插件」同一条链（PluginMarketInstall::install）：
             // 以服务端重新拉取的市场元数据为准，下载前查来源 / 官方地址 / 不降级，下载后校验 sha256 与签名
-            $result = (new PluginMarketInstall(ROOT_PATH))->install($slug);
+            // 失败时按阶段（目录 / 下载 / 校验 / 安装）记一行管理日志，不记地址与授权信息
+            $marketLog = new PluginMarketInstallLog();
+            $result = $marketLog->market(ROOT_PATH)->install($slug);
+            $marketLog->record($slug, $result);
             echo json_encode(['code' => $result['ok'] ? 0 : 1, 'msg' => $result['msg'], 'slug' => $result['ok'] ? $result['slug'] : ''],
                 JSON_UNESCAPED_UNICODE);
             break;

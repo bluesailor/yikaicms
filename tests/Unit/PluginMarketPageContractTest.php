@@ -42,13 +42,14 @@ final class PluginMarketPageContractTest extends TestCase
         // 市场安装链在 PluginMarketInstall（插件页与整站模板共用）；插件页只调用它
         $market = (string) file_get_contents(ROOT_PATH . '/includes/PluginMarketInstall.php');
         $case = substr($page, (int) strpos($page, "case 'market_install':"));
-        self::assertStringContainsString('(new PluginMarketInstall(ROOT_PATH))->install($slug)', $case);
+        self::assertStringContainsString('$result = $marketLog->market(ROOT_PATH)->install($slug);', $case);
+        self::assertStringContainsString('$marketLog->record($slug, $result);', $case);
         $check = strpos($market, '->assertOrigin($slug, $origin)');
         $download = strpos($market, '$download = ($this->httpGet)(');
         self::assertIsInt($check);
         self::assertIsInt($download);
         self::assertLessThan($download, $check);
-        self::assertStringContainsString('$this->installZipWithCode($tmpZip, $slug, $marketVersion, $origin)', $market);
+        self::assertStringContainsString('$this->installZip($tmpZip, $slug, $marketVersion, $origin)', $market);
         self::assertStringNotContainsString('deletePluginDir(', $market);
         self::assertStringNotContainsString('deletePluginDir($pluginSlug)', $case);
         self::assertStringNotContainsString('$zip->extractTo($pluginsDir)', $page);
