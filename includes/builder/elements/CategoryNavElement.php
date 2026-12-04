@@ -289,9 +289,11 @@ final class CategoryNavElement extends AbstractElement
         }
 
         if ($mobileSelect) {
-            // 浅色：收起时透明底白字；展开的原生选项列表仍是白底深色字，各浏览器都看得清
+            // 浅色：收起时透明底白字；展开的原生选项列表仍是白底深色字，各浏览器都看得清。
+            // assets/css/style.css 的表单修正（不在层里）把 select 统一刷成白底，压过 Tailwind 的 bg-transparent，
+            // 所以这里要 important（同 SiteSearchElement 深色输入框），否则前台和画布都是白底白字。
             $selectClass = $light
-                ? 'block w-full rounded border border-white/30 bg-transparent px-3 py-2 text-sm text-white focus-visible:outline-white *:bg-white *:text-gray-900'
+                ? 'block w-full rounded border border-white/30 bg-transparent! px-3 py-2 text-sm text-white focus-visible:outline-white *:bg-white *:text-gray-900'
                 : 'block w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm';
             $html .= '<div class="' . ($compact ? 'mb-2' : 'p-3') . ' md:hidden">'
                 . '<select class="' . $selectClass . '" data-yk-category-nav-select aria-label="'

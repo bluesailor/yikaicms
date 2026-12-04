@@ -232,11 +232,28 @@ final class CategoryNavElementTest extends TestCase
         self::assertMatchesRegularExpression('#<a class="[^"]*hover:bg-white/10 hover:text-white focus-visible:outline-white text-white/80" href="/industry/">#', $light, '普通链接、悬停、键盘焦点');
         self::assertStringContainsString('border-s border-white/20', $light);
         self::assertStringContainsString('text-white/60 hover:bg-white/10 hover:text-white focus-visible:outline-white', $light, '折叠按钮');
-        self::assertStringContainsString('<select class="block w-full rounded border border-white/30 bg-transparent px-3 py-2 text-sm text-white focus-visible:outline-white *:bg-white *:text-gray-900"', $light, '小屏下拉框不再自带白底，展开的选项仍可读');
+        self::assertStringContainsString('<select class="block w-full rounded border border-white/30 bg-transparent! px-3 py-2 text-sm text-white focus-visible:outline-white *:bg-white *:text-gray-900"', $light, '小屏下拉框不再自带白底，展开的选项仍可读');
 
         $inline = CategoryNavElement::renderModel($model, ['style' => 'compact', 'layout' => 'inline', 'light_links' => '1', 'mobile_select' => '0'], 'i');
         self::assertStringContainsString('border-white/30 text-white/80 hover:border-white hover:bg-white/10 hover:text-white focus-visible:outline-white', $inline);
         self::assertStringContainsString('border-primary bg-primary text-white focus-visible:outline-white', $inline);
+    }
+
+    /**
+     * v2.3.5 rehearsal: on the front end the light dropdown came out white on white. style.css repaints every select white
+     * outside any cascade layer, which beats Tailwind's layered bg-transparent; only the important utility wins.
+     */
+    public function testLightDropdownBackgroundBeatsTheUnlayeredFormFix(): void
+    {
+        $style = (string) file_get_contents(ROOT_PATH . '/assets/css/style.css');
+        self::assertMatchesRegularExpression('/^select\s*\{\s*background-color:\s*#fff;/m', $style, '前提：style.css 不在层里给 select 刷白底');
+        $tailwind = (string) file_get_contents(ROOT_PATH . '/assets/css/tailwind.css');
+        self::assertStringContainsString('.bg-transparent\!{background-color:#0000!important}', $tailwind, 'bg-transparent! 要编进 tailwind.css');
+
+        [, $company] = $this->newsTree();
+        $GLOBALS['currentChannelId'] = $company;
+        $light = CategoryNavElement::renderModel(CategoryNavElement::buildModel([]), ['style' => 'compact', 'light_links' => '1'], 'd');
+        self::assertMatchesRegularExpression('/<select class="[^"]*\sbg-transparent!\s[^"]*text-white/', $light);
     }
 
     public function testUnsafeLinksAndNamesAreEscaped(): void
