@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Kiểu',
     'blox_catnav_style_card' => 'Thẻ',
     'blox_catnav_style_compact' => 'Danh sách gọn',
+    'blox_catnav_light_links' => 'Liên kết sáng màu',
+    'blox_catnav_light_links_help' => 'Dành cho chân trang tối: nền trong suốt, chữ sáng cho tiêu đề, liên kết, mục hiện tại và danh sách thả xuống trên màn hình nhỏ.',
     'blox_catnav_mobile_select' => 'Thu gọn thành danh sách thả xuống trên màn hình nhỏ',
     'blox_catnav_empty_hint' => 'Điều hướng chuyên mục: trên trang chuyên mục, trang sản phẩm hoặc trang đơn sẽ tự động liệt kê các chuyên mục con của chuyên mục hiện tại; bạn cũng có thể chỉ định một chuyên mục trong cài đặt.',
     'blox_catnav_select_label' => 'Chọn chuyên mục',

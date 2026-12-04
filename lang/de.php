@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Stil',
     'blox_catnav_style_card' => 'Karte',
     'blox_catnav_style_compact' => 'Kompakte Liste',
+    'blox_catnav_light_links' => 'Helle Links',
+    'blox_catnav_light_links_help' => 'Für dunkle Fußzeilen: transparenter Hintergrund, helle Schrift für Titel, Links, aktuellen Eintrag und das Dropdown auf kleinen Bildschirmen.',
     'blox_catnav_mobile_select' => 'Auf kleinen Bildschirmen als Dropdown anzeigen',
     'blox_catnav_empty_hint' => 'Rubriknavigation: Auf Rubrik-, Produkt- und Einzelseiten werden automatisch die Unterrubriken des aktuellen Bereichs angezeigt. Sie können in den Einstellungen auch eine Rubrik auswählen.',
     'blox_catnav_select_label' => 'Rubrik auswählen',

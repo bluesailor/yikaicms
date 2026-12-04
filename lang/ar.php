@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'النمط',
     'blox_catnav_style_card' => 'بطاقة',
     'blox_catnav_style_compact' => 'قائمة مدمجة',
+    'blox_catnav_light_links' => 'روابط فاتحة',
+    'blox_catnav_light_links_help' => 'للتذييلات الداكنة: خلفية شفافة ونص فاتح للعنوان والروابط والعنصر الحالي والقائمة المنسدلة على الشاشات الصغيرة.',
     'blox_catnav_mobile_select' => 'طي إلى قائمة منسدلة على الشاشات الصغيرة',
     'blox_catnav_empty_hint' => 'تنقل الأقسام: في صفحات القسم والمنتج والصفحة الفردية تُعرض تلقائيًا الأقسام الفرعية للقسم الحالي؛ كما يمكنك تحديد قسم معيّن في الإعدادات.',
     'blox_catnav_select_label' => 'اختر قسمًا',

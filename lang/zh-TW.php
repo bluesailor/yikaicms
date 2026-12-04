@@ -9258,6 +9258,8 @@ return [
     'blox_catnav_style' => '樣式',
     'blox_catnav_style_card' => '卡片',
     'blox_catnav_style_compact' => '緊湊列表',
+    'blox_catnav_light_links' => '淺色連結',
+    'blox_catnav_light_links_help' => '適合深色頁尾：背景透明，標題、連結、目前項目和小螢幕下拉選單改用淺色文字。',
     'blox_catnav_mobile_select' => '小屏折成下拉框',
     'blox_catnav_empty_hint' => '單元導覽：在單元頁、產品頁或單頁上會自動列出所在單元的子單元；也可以在設定裡指定一個單元。',
     'blox_catnav_select_label' => '選擇單元',

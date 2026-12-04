@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Estilo',
     'blox_catnav_style_card' => 'Tarjeta',
     'blox_catnav_style_compact' => 'Lista compacta',
+    'blox_catnav_light_links' => 'Enlaces claros',
+    'blox_catnav_light_links_help' => 'Para pies de página oscuros: fondo transparente y texto claro en el título, los enlaces, el elemento actual y el desplegable en pantallas pequeñas.',
     'blox_catnav_mobile_select' => 'Convertir en lista desplegable en pantallas pequeñas',
     'blox_catnav_empty_hint' => 'Navegación de secciones: en páginas de sección, de producto o individuales, lista automáticamente las subsecciones de la sección actual. También puede elegir una sección en la configuración.',
     'blox_catnav_select_label' => 'Seleccionar sección',

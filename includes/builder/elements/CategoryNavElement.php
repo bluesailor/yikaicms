@@ -54,6 +54,9 @@ final class CategoryNavElement extends AbstractElement
                 'options' => ['stacked' => __('blox_catnav_layout_stacked'), 'inline' => __('blox_catnav_layout_inline')]],
             ['key' => 'style', 'type' => 'select', 'label' => __('blox_catnav_style'), 'default' => 'card', 'tab' => 'style',
                 'options' => ['card' => __('blox_catnav_style_card'), 'compact' => __('blox_catnav_style_compact')]],
+            // v2.3.5：深色页脚里用紧凑列表时，标题、链接、当前项、悬停 / 键盘焦点和小屏下拉框都换成浅色，不用写自定义 CSS
+            ['key' => 'light_links', 'type' => 'checkbox', 'label' => __('blox_catnav_light_links'), 'default' => false, 'tab' => 'style',
+                'help' => __('blox_catnav_light_links_help'), 'required' => ['style', '=', 'compact']],
             ['key' => 'mobile_select', 'type' => 'checkbox', 'label' => __('blox_catnav_mobile_select'), 'default' => true, 'tab' => 'style'],
             ...$this->animationControls(),
         ];
@@ -257,11 +260,14 @@ final class CategoryNavElement extends AbstractElement
     {
         $inline = ($data['layout'] ?? 'stacked') === 'inline';
         $compact = ($data['style'] ?? 'card') === 'compact';
+        // 浅色链接只叠加在紧凑列表上（卡片自带白底）；关闭时输出与之前逐字节相同
+        $light = $compact && BloxValueSanitizer::truthy($data['light_links'] ?? false);
         $options = [
             'accordion' => !$inline && ($data['expand'] ?? 'accordion') === 'accordion',
             'icon' => BloxValueSanitizer::truthy($data['show_icon'] ?? true),
             'image' => BloxValueSanitizer::truthy($data['show_image'] ?? false),
             'compact' => $compact,
+            'light' => $light,
             'uid' => $uid,
         ];
         $mobileSelect = BloxValueSanitizer::truthy($data['mobile_select'] ?? true);
@@ -270,19 +276,25 @@ final class CategoryNavElement extends AbstractElement
             $title = $model['root']['name'];
         }
 
-        $wrapper = $compact ? 'yk-catnav text-sm' : 'yk-catnav overflow-hidden rounded-lg border border-gray-200 bg-white text-sm';
+        $wrapper = $compact ? 'yk-catnav text-sm' . ($light ? ' yk-catnav-light bg-transparent' : '') : 'yk-catnav overflow-hidden rounded-lg border border-gray-200 bg-white text-sm';
         $html = '<nav class="' . $wrapper . '" data-yk-category-nav aria-label="' . self::escape($title !== '' ? $title : __('blox_el_category_nav')) . '"' . $extraAttrs . '>';
 
         if (BloxValueSanitizer::truthy($data['show_title'] ?? true) && $title !== '') {
-            $titleClass = $compact ? 'mb-2 font-semibold text-gray-900' : 'border-b border-gray-200 px-4 py-3 font-semibold text-gray-900';
+            $titleClass = $light ? 'mb-2 font-semibold text-white'
+                : ($compact ? 'mb-2 font-semibold text-gray-900' : 'border-b border-gray-200 px-4 py-3 font-semibold text-gray-900');
+            $titleLink = $light ? 'rounded-sm text-white hover:text-white/80 hover:underline focus-visible:outline-white' : 'hover:text-primary';
             $current = $model['root']['active'] ? ' aria-current="page"' : '';
-            $html .= '<div class="' . $titleClass . '"><a class="hover:text-primary" href="' . self::escape(self::safeHref($model['root']['url']) ?: '#') . '"' . $current . '>'
+            $html .= '<div class="' . $titleClass . '"><a class="' . $titleLink . '" href="' . self::escape(self::safeHref($model['root']['url']) ?: '#') . '"' . $current . '>'
                 . self::escape($title) . '</a></div>';
         }
 
         if ($mobileSelect) {
+            // 浅色：收起时透明底白字；展开的原生选项列表仍是白底深色字，各浏览器都看得清
+            $selectClass = $light
+                ? 'block w-full rounded border border-white/30 bg-transparent px-3 py-2 text-sm text-white focus-visible:outline-white *:bg-white *:text-gray-900'
+                : 'block w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm';
             $html .= '<div class="' . ($compact ? 'mb-2' : 'p-3') . ' md:hidden">'
-                . '<select class="block w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm" data-yk-category-nav-select aria-label="'
+                . '<select class="' . $selectClass . '" data-yk-category-nav-select aria-label="'
                 . self::escape(__('blox_catnav_select_label')) . '">'
                 . '<option value="' . self::escape(self::safeHref($model['root']['url']) ?: '#') . '">' . self::escape(__('blox_catnav_select_all')) . '</option>'
                 . self::selectOptions($model['items'], 0) . '</select></div>';
@@ -309,28 +321,38 @@ final class CategoryNavElement extends AbstractElement
     private static function stackedItem(array $item, array $options, int $level): string
     {
         $compact = (bool) $options['compact'];
+        $light = (bool) $options['light'];
         $children = $item['children'];
         $hasChildren = $children !== [];
         $panelId = $options['uid'] . '-' . $item['key'];
         $collapsed = $hasChildren && $options['accordion'] && !$item['open'];
 
-        $linkClass = $compact
-            ? 'flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 transition hover:text-primary'
-            : 'flex min-w-0 flex-1 items-center gap-2 py-2.5 pe-2 transition hover:bg-gray-50 hover:text-primary ' . ($level === 0 ? 'ps-4' : 'ps-3');
-        $linkClass .= $item['active'] ? ' font-semibold text-primary' . ($compact ? ' bg-gray-100' : ' bg-gray-50') : ' text-gray-700';
+        if ($light) {
+            $linkClass = 'flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 transition hover:bg-white/10 hover:text-white focus-visible:outline-white'
+                . ($item['active'] ? ' bg-white/15 font-semibold text-white' : ' text-white/80');
+        } else {
+            $linkClass = $compact
+                ? 'flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 transition hover:text-primary'
+                : 'flex min-w-0 flex-1 items-center gap-2 py-2.5 pe-2 transition hover:bg-gray-50 hover:text-primary ' . ($level === 0 ? 'ps-4' : 'ps-3');
+            $linkClass .= $item['active'] ? ' font-semibold text-primary' . ($compact ? ' bg-gray-100' : ' bg-gray-50') : ' text-gray-700';
+        }
 
         $html = '<li><div class="flex items-center">'
             . '<a class="' . $linkClass . '" href="' . self::escape(self::safeHref($item['url']) ?: '#') . '"' . ($item['active'] ? ' aria-current="page"' : '') . '>'
             . self::itemInner($item, $options) . '</a>';
         if ($hasChildren && $options['accordion']) {
-            $html .= '<button type="button" class="group flex h-8 w-8 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-primary' . ($compact ? '' : ' me-2') . '"'
+            $toggleClass = $light
+                ? 'text-white/60 hover:bg-white/10 hover:text-white focus-visible:outline-white'
+                : 'text-gray-400 hover:bg-gray-100 hover:text-primary';
+            $html .= '<button type="button" class="group flex h-8 w-8 shrink-0 items-center justify-center rounded ' . $toggleClass . ($compact ? '' : ' me-2') . '"'
                 . ' data-yk-category-nav-toggle aria-expanded="' . ($collapsed ? 'false' : 'true') . '" aria-controls="' . self::escape($panelId) . '">'
                 . '<i class="ti ti-chevron-down text-base transition-transform group-aria-[expanded=false]:-rotate-90 rtl:group-aria-[expanded=false]:rotate-90" aria-hidden="true"></i>'
                 . '<span class="sr-only">' . self::escape(__('blox_catnav_toggle', ['name' => (string) $item['name']])) . '</span></button>';
         }
         $html .= '</div>';
         if ($hasChildren) {
-            $childClass = $compact ? 'ms-2 space-y-0.5 border-s border-gray-200 ps-2' : 'ms-4 border-s border-gray-100 pb-1';
+            $childClass = $light ? 'ms-2 space-y-0.5 border-s border-white/20 ps-2'
+                : ($compact ? 'ms-2 space-y-0.5 border-s border-gray-200 ps-2' : 'ms-4 border-s border-gray-100 pb-1');
             $html .= '<ul id="' . self::escape($panelId) . '" class="' . $childClass . '"' . ($collapsed ? ' hidden' : '') . '>';
             foreach ($children as $child) {
                 $html .= self::stackedItem($child, $options, $level + 1);
@@ -344,7 +366,10 @@ final class CategoryNavElement extends AbstractElement
     private static function inlineLink(array $item, array $options): string
     {
         $class = 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 transition '
-            . (($item['active'] || $item['open']) ? 'border-primary bg-primary text-white' : 'border-gray-200 text-gray-700 hover:border-primary hover:text-primary');
+            . (($item['active'] || $item['open']) ? 'border-primary bg-primary text-white'
+                : ($options['light'] ? 'border-white/30 text-white/80 hover:border-white hover:bg-white/10 hover:text-white'
+                    : 'border-gray-200 text-gray-700 hover:border-primary hover:text-primary'))
+            . ($options['light'] ? ' focus-visible:outline-white' : '');
         return '<a class="' . $class . '" href="' . self::escape(self::safeHref($item['url']) ?: '#') . '"' . ($item['active'] ? ' aria-current="page"' : '') . '>'
             . self::itemInner($item, $options) . '</a>';
     }
@@ -360,7 +385,8 @@ final class CategoryNavElement extends AbstractElement
         }
         $html .= '<span class="min-w-0 truncate">' . self::escape((string) $item['name']) . '</span>';
         if ($item['count'] !== null) {
-            $html .= '<span class="ms-auto shrink-0 text-xs tabular-nums ' . ($item['active'] ? 'text-primary' : 'text-gray-400') . '">' . (int) $item['count'] . '</span>';
+            $countClass = $options['light'] ? 'text-white/60' : ($item['active'] ? 'text-primary' : 'text-gray-400');
+            $html .= '<span class="ms-auto shrink-0 text-xs tabular-nums ' . $countClass . '">' . (int) $item['count'] . '</span>';
         }
         return $html;
     }

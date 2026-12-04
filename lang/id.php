@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Gaya',
     'blox_catnav_style_card' => 'Kartu',
     'blox_catnav_style_compact' => 'Daftar ringkas',
+    'blox_catnav_light_links' => 'Tautan terang',
+    'blox_catnav_light_links_help' => 'Untuk footer gelap: latar transparan dan teks terang untuk judul, tautan, item saat ini, serta dropdown di layar kecil.',
     'blox_catnav_mobile_select' => 'Lipat menjadi dropdown di layar kecil',
     'blox_catnav_empty_hint' => 'Navigasi bagian: di halaman bagian, halaman produk, atau halaman tunggal, subbagian dari bagian saat ini ditampilkan otomatis; Anda juga dapat menentukan satu bagian di pengaturan.',
     'blox_catnav_select_label' => 'Pilih bagian',

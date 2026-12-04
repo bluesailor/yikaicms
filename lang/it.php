@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Stile',
     'blox_catnav_style_card' => 'Scheda',
     'blox_catnav_style_compact' => 'Elenco compatto',
+    'blox_catnav_light_links' => 'Link chiari',
+    'blox_catnav_light_links_help' => 'Per piè di pagina scuri: sfondo trasparente e testo chiaro per titolo, link, voce corrente e menu a discesa su schermi piccoli.',
     'blox_catnav_mobile_select' => 'Su schermi piccoli diventa un menu a tendina',
     'blox_catnav_empty_hint' => 'Navigazione categorie: nelle pagine sezione, prodotto e nella pagina singola elenca automaticamente le sottosezioni della sezione corrente. Puoi anche scegliere una sezione nelle impostazioni.',
     'blox_catnav_select_label' => 'Scegli una sezione',

@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Estilo',
     'blox_catnav_style_card' => 'Cartão',
     'blox_catnav_style_compact' => 'Lista compacta',
+    'blox_catnav_light_links' => 'Links claros',
+    'blox_catnav_light_links_help' => 'Para rodapés escuros: fundo transparente e texto claro no título, nos links, no item atual e no menu suspenso em telas pequenas.',
     'blox_catnav_mobile_select' => 'Usar lista suspensa em telas pequenas',
     'blox_catnav_empty_hint' => 'Navegação de seções: nas páginas de seções, produtos ou páginas individuais, lista automaticamente as subseções da seção atual. Você também pode definir uma seção nas configurações.',
     'blox_catnav_select_label' => 'Selecionar seção',

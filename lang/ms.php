@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Gaya',
     'blox_catnav_style_card' => 'Kad',
     'blox_catnav_style_compact' => 'Senarai padat',
+    'blox_catnav_light_links' => 'Pautan cerah',
+    'blox_catnav_light_links_help' => 'Untuk pengaki gelap: latar belakang lut sinar dan teks cerah untuk tajuk, pautan, item semasa serta senarai juntai bawah pada skrin kecil.',
     'blox_catnav_mobile_select' => 'Luntur kepada senarai juntai bawah pada skrin kecil',
     'blox_catnav_empty_hint' => 'Navigasi kategori: pada halaman bahagian, produk dan halaman tunggal, ia menyenaraikan sub-bahagian bagi bahagian semasa secara automatik. Anda juga boleh memilih satu bahagian dalam tetapan.',
     'blox_catnav_select_label' => 'Pilih bahagian',

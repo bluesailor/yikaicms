@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => '스타일',
     'blox_catnav_style_card' => '카드',
     'blox_catnav_style_compact' => '컴팩트 목록',
+    'blox_catnav_light_links' => '밝은 링크',
+    'blox_catnav_light_links_help' => '어두운 푸터용: 배경을 투명하게 하고 제목, 링크, 현재 항목, 작은 화면의 드롭다운을 밝은 글자로 표시합니다.',
     'blox_catnav_mobile_select' => '작은 화면에서 드롭다운으로 접기',
     'blox_catnav_empty_hint' => '섹션 내비게이션: 섹션 페이지, 제품 페이지, 단일 페이지에서는 현재 섹션의 하위 섹션을 자동으로 나열합니다. 설정에서 특정 섹션을 지정할 수도 있습니다.',
     'blox_catnav_select_label' => '섹션 선택',

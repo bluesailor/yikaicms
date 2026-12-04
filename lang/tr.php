@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Stil',
     'blox_catnav_style_card' => 'Kart',
     'blox_catnav_style_compact' => 'Kompakt liste',
+    'blox_catnav_light_links' => 'Açık renkli bağlantılar',
+    'blox_catnav_light_links_help' => 'Koyu alt bilgiler için: saydam arka plan; başlık, bağlantılar, geçerli öğe ve küçük ekrandaki açılır liste açık renkli yazılır.',
     'blox_catnav_mobile_select' => 'Küçük ekranlarda açılır listeye daralt',
     'blox_catnav_empty_hint' => 'Kategori navigasyonu: bölüm, ürün ve tek sayfalarda geçerli bölümün alt bölümlerini otomatik listeler. Ayarlardan bir bölüm de seçebilirsiniz.',
     'blox_catnav_select_label' => 'Bir bölüm seçin',

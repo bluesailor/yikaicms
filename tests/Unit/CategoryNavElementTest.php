@@ -204,6 +204,41 @@ final class CategoryNavElementTest extends TestCase
         self::assertStringContainsString('<ul class="space-y-0.5 hidden md:block">', $compact, '有下拉框时列表小屏隐藏');
     }
 
+    /** v2.3.5：深色页脚用的「浅色链接」——只在紧凑列表上生效，默认关闭，旧元素输出不变 */
+    public function testLightLinksIsOptInOnCompactListForDarkFooters(): void
+    {
+        [, $company] = $this->newsTree();
+        $GLOBALS['currentChannelId'] = $company;
+        $model = CategoryNavElement::buildModel(['depth' => '3', 'show_count' => '1']);
+
+        $controls = array_column((new CategoryNavElement())->controls(), null, 'key');
+        self::assertFalse($controls['light_links']['default']);
+        self::assertSame('style', $controls['light_links']['tab']);
+        self::assertSame(['style', '=', 'compact'], $controls['light_links']['required']);
+
+        $compact = CategoryNavElement::renderModel($model, ['style' => 'compact', 'show_count' => '1'], 'c');
+        self::assertSame($compact, CategoryNavElement::renderModel($model, ['style' => 'compact', 'show_count' => '1', 'light_links' => '0'], 'c'));
+        self::assertStringNotContainsString('text-white/80', $compact);
+        self::assertStringContainsString('class="block w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm"', $compact);
+        $card = CategoryNavElement::renderModel($model, [], 'k');
+        self::assertSame($card, CategoryNavElement::renderModel($model, ['light_links' => '1'], 'k'), '卡片自带白底：浅色链接不生效');
+
+        $light = CategoryNavElement::renderModel($model, ['style' => 'compact', 'show_count' => '1', 'light_links' => '1'], 'c');
+        self::assertStringContainsString('<nav class="yk-catnav text-sm yk-catnav-light bg-transparent"', $light);
+        self::assertDoesNotMatchRegularExpression('/(?<![\w\/:-])text-gray-\d+/', $light, '标题、链接、计数都不再用深色字');
+        self::assertDoesNotMatchRegularExpression('/(?<![\w\/:&_\]-])bg-(white|gray-\d+)(?![\w\/])/', $light, '没有自带白 / 灰底');
+        self::assertStringContainsString('<div class="mb-2 font-semibold text-white"><a class="rounded-sm text-white hover:text-white/80 hover:underline focus-visible:outline-white"', $light);
+        self::assertMatchesRegularExpression('#<a class="[^"]*bg-white/15 font-semibold text-white" href="/company/" aria-current="page">#', $light, '当前项');
+        self::assertMatchesRegularExpression('#<a class="[^"]*hover:bg-white/10 hover:text-white focus-visible:outline-white text-white/80" href="/industry/">#', $light, '普通链接、悬停、键盘焦点');
+        self::assertStringContainsString('border-s border-white/20', $light);
+        self::assertStringContainsString('text-white/60 hover:bg-white/10 hover:text-white focus-visible:outline-white', $light, '折叠按钮');
+        self::assertStringContainsString('<select class="block w-full rounded border border-white/30 bg-transparent px-3 py-2 text-sm text-white focus-visible:outline-white *:bg-white *:text-gray-900"', $light, '小屏下拉框不再自带白底，展开的选项仍可读');
+
+        $inline = CategoryNavElement::renderModel($model, ['style' => 'compact', 'layout' => 'inline', 'light_links' => '1', 'mobile_select' => '0'], 'i');
+        self::assertStringContainsString('border-white/30 text-white/80 hover:border-white hover:bg-white/10 hover:text-white focus-visible:outline-white', $inline);
+        self::assertStringContainsString('border-primary bg-primary text-white focus-visible:outline-white', $inline);
+    }
+
     public function testUnsafeLinksAndNamesAreEscaped(): void
     {
         $root = $this->channel('Root', 'root');

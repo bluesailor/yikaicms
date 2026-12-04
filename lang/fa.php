@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'سبک',
     'blox_catnav_style_card' => 'کارت',
     'blox_catnav_style_compact' => 'فهرست فشرده',
+    'blox_catnav_light_links' => 'پیوندهای روشن',
+    'blox_catnav_light_links_help' => 'برای پانویس‌های تیره: پس‌زمینه شفاف و متن روشن برای عنوان، پیوندها، مورد فعلی و فهرست کشویی در صفحه‌های کوچک.',
     'blox_catnav_mobile_select' => 'تبدیل به کادر کشویی در صفحه کوچک',
     'blox_catnav_empty_hint' => 'ناوبری دسته‌بندی: در صفحه بخش، محصول یا صفحه مستقل، زیربخش‌های بخش فعلی خودکار فهرست می‌شوند؛ می‌توانید بخش مشخصی را در تنظیمات انتخاب کنید.',
     'blox_catnav_select_label' => 'انتخاب بخش',

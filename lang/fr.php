@@ -9257,6 +9257,8 @@ return [
     'blox_catnav_style' => 'Style',
     'blox_catnav_style_card' => 'Carte',
     'blox_catnav_style_compact' => 'Liste compacte',
+    'blox_catnav_light_links' => 'Liens clairs',
+    'blox_catnav_light_links_help' => 'Pour les pieds de page sombres : fond transparent et texte clair pour le titre, les liens, l’élément actuel et la liste déroulante sur petit écran.',
     'blox_catnav_mobile_select' => 'Réduire en liste déroulante sur les petits écrans',
     'blox_catnav_empty_hint' => 'Navigation par catégories : sur les pages de rubrique, de produits et les pages simples, les sous-rubriques de la rubrique actuelle sont affichées automatiquement. Vous pouvez aussi choisir une rubrique dans les réglages.',
     'blox_catnav_select_label' => 'Choisir une rubrique',
