@@ -48,7 +48,7 @@ final class PluginMarketPageContractTest extends TestCase
         self::assertIsInt($check);
         self::assertIsInt($download);
         self::assertLessThan($download, $check);
-        self::assertStringContainsString('$this->installZip($tmpZip, $slug, $marketVersion, $origin)', $market);
+        self::assertStringContainsString('$this->installZipWithCode($tmpZip, $slug, $marketVersion, $origin)', $market);
         self::assertStringNotContainsString('deletePluginDir(', $market);
         self::assertStringNotContainsString('deletePluginDir($pluginSlug)', $case);
         self::assertStringNotContainsString('$zip->extractTo($pluginsDir)', $page);

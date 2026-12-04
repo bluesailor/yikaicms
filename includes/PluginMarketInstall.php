@@ -21,9 +21,18 @@ final class PluginMarketInstall
     /** @var Closure(string,int,int):array{body:?string,status:int,too_large:bool} */
     private Closure $httpGet;
 
-    /** @param null|Closure(string,int,int):array{body:?string,status:int,too_large:bool} $httpGet 测试注入 */
-    public function __construct(private string $root, ?Closure $httpGet = null)
+    /** @var Closure(string,string):void */
+    private Closure $log;
+
+    /**
+     * @param null|Closure(string,int,int):array{body:?string,status:int,too_large:bool} $httpGet 测试注入
+     * @param null|Closure(string,string):void $log 测试注入（action, message）；默认写管理日志
+     */
+    public function __construct(private string $root, ?Closure $httpGet = null, ?Closure $log = null)
     {
+        $this->log = $log ?? static function (string $action, string $message): void {
+            self::log($action, $message);
+        };
         $this->httpGet = $httpGet ?? static function (string $url, int $timeout, int $maxBytes, string $postBody = ''): array {
             $status = 0;
             $tooLarge = false;
@@ -63,7 +72,10 @@ final class PluginMarketInstall
         if (preg_match('/^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$/D', $slug) !== 1) return $fail(__('pl_bad_slug'));
         if (function_exists('retiredPlugins') && in_array($slug, retiredPlugins(), true)) return $fail(__('pl_built_in'));   // 已并入主程序，不再从市场装回来
         $catalog ??= $this->catalog();
-        if ($catalog === null) return $fail(__('pl_market_offline'));
+        if ($catalog === null) {
+            $this->failed('catalog', $slug, '', 'unavailable');
+            return $fail(__('pl_market_offline'));
+        }
         $item = self::find($catalog, $slug);
         if ($item && MarketDownloadStatus::reason($item) !== '') {
             return $fail(MarketDownloadStatus::message(MarketDownloadStatus::reason($item), (string) ($item['requires_cms'] ?? '')));
@@ -91,17 +103,26 @@ final class PluginMarketInstall
         }
 
         $tmpZip = tempnam(sys_get_temp_dir(), 'ykplg');
-        if (!is_string($tmpZip)) return $fail(__('pl_download_failed'));
+        if (!is_string($tmpZip)) {
+            $this->failed('download', $slug, $marketVersion, 'local_temp');
+            return $fail(__('pl_download_failed'));
+        }
         try {
             $download = ($this->httpGet)((string) $item['download_url'], 120, PluginMarketPackage::MAX_PACKAGE_BYTES);
             if ($download['body'] === null || file_put_contents($tmpZip, $download['body']) === false) {
+                $this->failed('download', $slug, $marketVersion,
+                    $download['too_large'] ? 'too_large' : ($download['body'] === null ? 'http_status' : 'local_write'),
+                    $download['body'] === null && !$download['too_large'] ? $download['status'] : null);
                 return $fail($download['too_large'] ? __('pl_package_too_large')
                     : ($download['body'] === null ? MarketDownloadStatus::httpMessage($download['status']) : __('pl_download_failed')));
             }
 
             // 完整性：sha256 必须一致
             $expected = strtolower((string) preg_replace('/^sha256:/', '', (string) $item['hash']));
-            if (!hash_equals($expected, strtolower((string) hash_file('sha256', $tmpZip)))) return $fail(__('pl_hash_failed'));
+            if (!hash_equals($expected, strtolower((string) hash_file('sha256', $tmpZip)))) {
+                $this->failed('verify', $slug, $marketVersion, 'hash');
+                return $fail(__('pl_hash_failed'));
+            }
 
             // 来源：RSA-SHA256 验签（规范串 slug|version|sha256:hash，公钥同在线升级）
             require_once __DIR__ . '/License.php';
@@ -109,12 +130,17 @@ final class PluginMarketInstall
             $canonical = $slug . '|' . $marketVersion . '|sha256:' . $expected;
             if ($sig === false || $sig === '' || !function_exists('openssl_verify')
                 || openssl_verify($canonical, $sig, license_pubkey(), OPENSSL_ALGO_SHA256) !== 1) {
+                $this->failed('verify', $slug, $marketVersion, 'signature');
                 return $fail(__('pl_sig_failed'));
             }
 
-            $result = $this->installZip($tmpZip, $slug, $marketVersion, $origin);
-            if ($result['ok']) self::log('market_install', 'Market plugin installed: ' . $result['slug'] . ' v' . $marketVersion);
-            return $result + ['version' => $result['ok'] ? $marketVersion : ''];
+            $result = $this->installZipWithCode($tmpZip, $slug, $marketVersion, $origin);
+            if ($result['ok']) {
+                ($this->log)('market_install', 'Market plugin installed: ' . $result['slug'] . ' v' . $marketVersion);
+            } else {
+                $this->failed('install', $slug, $marketVersion, $result['code']);
+            }
+            return ['ok' => $result['ok'], 'msg' => $result['msg'], 'slug' => $result['slug'], 'version' => $result['ok'] ? $marketVersion : ''];
         } finally {
             @unlink($tmpZip);
         }
@@ -126,6 +152,13 @@ final class PluginMarketInstall
      */
     public function installZip(string $zipPath, string $expectedSlug = '', string $expectedVersion = '', string $origin = 'local'): array
     {
+        $result = $this->installZipWithCode($zipPath, $expectedSlug, $expectedVersion, $origin);
+        return ['ok' => $result['ok'], 'msg' => $result['msg'], 'slug' => $result['slug']];
+    }
+
+    /** @return array{ok:bool,msg:string,slug:string,code:string} */
+    private function installZipWithCode(string $zipPath, string $expectedSlug, string $expectedVersion, string $origin): array
+    {
         $installer = new PluginInstaller($this->root . '/plugins', $this->root . '/storage');
         $result = $installer->install($zipPath, static function (string $pluginSlug): void {
             if (!pluginModel()->findBySlug($pluginSlug)) {
@@ -135,8 +168,22 @@ final class PluginMarketInstall
                 ]);
             }
         }, $expectedSlug, $expectedVersion, $origin);
-        if ($result['ok']) return ['ok' => true, 'msg' => __('pl_installed') . ': ' . $result['name'], 'slug' => $result['slug']];
-        return ['ok' => false, 'msg' => self::errorMessage($result['code']), 'slug' => $result['slug']];
+        if ($result['ok']) return ['ok' => true, 'msg' => __('pl_installed') . ': ' . $result['name'], 'slug' => $result['slug'], 'code' => ''];
+        return ['ok' => false, 'msg' => self::errorMessage($result['code']), 'slug' => $result['slug'], 'code' => $result['code']];
+    }
+
+    /**
+     * 市场安装失败写一行管理日志，分清是哪一步：catalog / download / verify / install。
+     * 只记阶段、插件、版本、原因码与 HTTP 状态码；不记下载地址（付费包地址带令牌）、授权码或域名。
+     */
+    private function failed(string $stage, string $slug, string $version, string $reason, ?int $httpStatus = null): void
+    {
+        $clean = static fn(string $value): string => (string) preg_replace('/[^A-Za-z0-9._-]/', '', substr($value, 0, 64));
+        $message = 'Market plugin install failed: stage=' . $clean($stage) . ' slug=' . $clean($slug)
+            . ($version !== '' ? ' version=' . $clean($version) : '')
+            . ' reason=' . ($clean($reason) !== '' ? $clean($reason) : 'unknown')
+            . ($httpStatus !== null ? ' http=' . $httpStatus : '');
+        ($this->log)('market_install_failed', $message);
     }
 
     public static function errorMessage(string $code): string
@@ -170,9 +217,6 @@ final class PluginMarketInstall
             curl_setopt_array($ch, [
                 CURLOPT_TIMEOUT => $timeout,
                 CURLOPT_SSL_VERIFYPEER => true, CURLOPT_FOLLOWLOCATION => false,
-                CURLOPT_POST => $postBody !== '',
-                CURLOPT_POSTFIELDS => $postBody !== '' ? $postBody : null,
-                CURLOPT_HTTPHEADER => $postBody !== '' ? ['Content-Type: application/x-www-form-urlencoded'] : [],
                 CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, $maxBytes, &$tooLarge): int {
                     if ($maxBytes > 0 && strlen($body) + strlen($chunk) > $maxBytes) {
                         $tooLarge = true;
@@ -182,6 +226,14 @@ final class PluginMarketInstall
                     return strlen($chunk);
                 },
             ]);
+            // CURLOPT_POSTFIELDS switches cURL to POST even when the value is null.
+            if ($postBody !== '') {
+                curl_setopt_array($ch, [
+                    CURLOPT_POST => true,
+                    CURLOPT_POSTFIELDS => $postBody,
+                    CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
+                ]);
+            }
             curl_exec($ch);
             $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             return !$tooLarge && $status >= 200 && $status < 300 && $body !== '' ? $body : null;
