@@ -109,6 +109,8 @@ $translationRead = [
     'title_key' => $titleKey, 'summary_key' => $summKey, 'body_field' => $bodyField,
 ];
 $source = TranslationWrite::source($src, $titleKey, $summKey, $bodySource, $bodyField);
+// 结构化参数按定义的翻译规则（2.4.0）：要翻译的名称与文本值、旧规格行的规则；没设规则时什么都不加
+if ($table === 'products') $source = ProductSpecTranslation::augment($source, ['translation_group_id' => $groupId] + $src, $toLang);
 $omitSeo = $table === 'contents' && ($src['type'] ?? '') === 'case' && !canEditCaseSeo();
 $seoKeys = $omitSeo ? array_fill_keys(caseSeoFields(), true) : [];
 try {

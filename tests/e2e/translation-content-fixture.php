@@ -16,6 +16,8 @@
  *   expire <批次>        把这一批各项的等待 / 租约时间清零（相当于过了退避时间或租约到期）
  *   worker               一个后台执行器进程：与定时任务同一段代码（drain 45 秒）
  *   cron-token           定时任务地址里的令牌（只给用例在内存里用）
+ *   spec-product         一款带结构化参数的中文产品（各翻译规则的参数定义、旧版参数行与对照表；扭矩先不设规则，留给后台改）
+ *   spec-state <编号> <后缀>  这款产品各语言的参数文本值、共用值、参数名、译文行的旧版参数与译文链接状态
  */
 
 declare(strict_types=1);
@@ -225,6 +227,61 @@ switch ($action) {
 
     case 'worker':
         $out = ['drained' => (new TranslationBatches($db))->drain(45)];
+        break;
+
+    case 'spec-product':
+        // 代码带随机后缀：同一个一次性站点上重跑也不撞代码
+        $tag = bin2hex(random_bytes(3));
+        $def = static fn (string $code, string $type, string $rule, array $labels, string $unit = ''): int => ProductSpecDefs::create([
+            'code' => 'e2e_' . $code . '_' . $tag, 'value_type' => $type, 'unit' => $unit, 'labels' => $labels, 'translate_rule' => $rule, 'status' => 1]);
+        $defs = [
+            'model_no' => $def('model_no', 'text', 'keep', ['zh-CN' => '型号']),
+            'tolerance' => $def('tolerance', 'text', 'keep', ['zh-CN' => '公差']),
+            'outer_dia' => $def('outer_dia', 'number', 'label', ['zh-CN' => '外径'], 'mm'),
+            'rated_load' => $def('rated_load', 'range', 'label', ['zh-CN' => '额定载荷', 'en' => 'Rated load (reviewed)'], 'kN'),
+            'torque' => $def('torque', 'text', '', ['zh-CN' => '扭矩']),
+            'material' => $def('material', 'text', 'value', ['zh-CN' => '材质']),
+            'note' => $def('note', 'text', '', ['zh-CN' => '检验']),
+            'mounting' => $def('mounting', 'text', 'value', ['zh-CN' => '安装方式']),
+        ];
+        $src = (int) productModel()->create(['title' => 'E2E回转支承', 'summary' => 'E2E回转支承摘要', 'content' => '<p>E2E回转支承正文</p>',
+            'specs' => json_encode([['name' => '型号', 'value' => '011.25.500'], ['name' => '安装方式', 'value' => '螺栓连接 M20×1.5'], ['name' => '润滑', 'value' => '锂基润滑脂']], JSON_UNESCAPED_UNICODE),
+            'slug' => 'e2e-ps-' . $tag, 'lang' => 'zh-CN', 'translation_group_id' => 0, 'status' => 1, 'created_at' => $now, 'updated_at' => $now]);
+        $db->execute("UPDATE {$p}products SET translation_group_id = id WHERE id = ?", [$src]);
+        $posted = ['e2e_model_no_' . $tag => 'YKS-011.25.500', 'e2e_tolerance_' . $tag => '±0.05 mm', 'e2e_outer_dia_' . $tag => '500',
+            'e2e_rated_load_' . $tag => ['min' => '120', 'max' => '180'], 'e2e_torque_' . $tag => '最大 35 kN·m（静态）',
+            'e2e_material_' . $tag => '42CrMo 合金钢', 'e2e_note_' . $tag => '出厂前逐件检测'];
+        $entries = ProductSpecValues::mergeInput([], $posted, array_fill_keys(array_keys($posted), '1'), 'zh-CN');
+        ProductSpecValues::replace($src, 'zh-CN', ProductSpecValues::validate($entries, [], 'zh-CN'));
+        metaModel()->set('product', $src, ProductSpecValues::LEGACY_MAP_META, json_encode(['型号' => 'e2e_model_no_' . $tag, '安装方式' => 'e2e_mounting_' . $tag], JSON_UNESCAPED_UNICODE));
+        $out = ['src' => $src, 'tag' => $tag, 'defs' => $defs];
+        break;
+
+    case 'spec-state':
+        $src = (int) ($argv[2] ?? 0);
+        $suffix = '_' . (string) ($argv[3] ?? '');
+        $short = static fn (string $code): string => (string) preg_replace('/^e2e_(.*)' . preg_quote($suffix, '/') . '$/', '$1', $code);
+        $out = ['texts' => [], 'shared' => [], 'labels' => [], 'rules' => [], 'targets' => [], 'specs' => [], 'links' => []];
+        foreach ($db->fetchAll("SELECT d.code, v.lang, v.value_key, v.value_text FROM {$p}product_spec_values v JOIN {$p}product_spec_defs d ON d.id = v.def_id
+            WHERE v.product_key = ? AND d.code LIKE ? ORDER BY d.code, v.lang, v.sort_order", [$src, '%' . $suffix]) as $row) {
+            if ((string) $row['lang'] === '') $out['shared'][] = [$short((string) $row['code']), (string) $row['value_key'], (string) $row['value_text']];
+            else $out['texts'][(string) $row['lang']][$short((string) $row['code'])] = (string) $row['value_text'];
+        }
+        ProductSpecDefs::forget();
+        foreach (ProductSpecDefs::byCode() as $code => $d) {
+            if (!str_ends_with((string) $code, $suffix)) continue;
+            $out['labels'][$short((string) $code)] = $d['labels'];
+            $out['rules'][$short((string) $code)] = (string) $d['translate_rule'];
+        }
+        $states = new TranslationState($db);
+        foreach (['en', 'ja'] as $lang) {
+            $id = (int) $db->fetchColumn("SELECT id FROM {$p}products WHERE translation_group_id = ? AND lang = ?", [$src, $lang]);
+            if ($id === 0) continue;
+            $link = $states->link('products', $id);
+            $out['targets'][$lang] = $id;
+            $out['specs'][$lang] = json_decode((string) productModel()->find($id)['specs'], true);
+            $out['links'][$lang] = ['state' => (string) ($link['state'] ?? ''), 'proposal' => (string) ($link['proposal_json'] ?? '') !== ''];
+        }
         break;
 
     case 'cron-token':

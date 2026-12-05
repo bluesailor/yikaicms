@@ -160,20 +160,37 @@ function translateContentFields(array $source, string $language, callable $chat,
     $segments = [];
     $specs = json_decode((string) ($source['specs'] ?? ''), true);
     $specBindings = [];
-    $specWalk = static function (mixed $value, array $path = []) use (&$specWalk, &$texts, &$specBindings): void {
+    // 2.4.0：旧规格行对应到设了翻译规则的参数时按规则处理（ProductSpecTranslation）：keep 整行不送模型，label 只送名称；
+    // 没有对应或没设规则的行与 2.3.4 相同
+    $specRules = is_array($source['product_spec_rules'] ?? null) ? $source['product_spec_rules'] : [];
+    $specWalk = static function (mixed $value, array $path = [], string $rule = '', bool $nameKey = false) use (&$specWalk, &$texts, &$specBindings, $specRules): void {
         if (is_array($value)) {
             foreach ($value as $key => $child) {
                 $next = array_merge($path, [$key]);
+                $childRule = $rule;
+                $childNameKey = $nameKey;
+                if ($path === [] && $specRules !== []) {
+                    $name = is_string($key) ? $key : (is_array($child) ? (string) ($child['name'] ?? $child['key'] ?? '') : '');
+                    $childRule = (string) ($specRules[$name] ?? '');
+                    // [{key,value}] 行（旧 CSV 导入）的名称在 key 里：设了 label / value 规则时也翻译它
+                    $childNameKey = is_array($child) && !isset($child['name']) && in_array($childRule, ['label', 'value'], true);
+                }
+                if ($childRule === 'keep') continue;
                 if (is_string($key) && !in_array($key, ['name', 'label', 'value', 'values', 'group', 'items', 'id', 'key', 'code', 'unit', 'type'], true)) {
                     $token = 'spec_' . count($specBindings);
                     $texts[$token] = $key;
                     $specBindings[$token] = ['path' => $next, 'key' => true];
                 }
-                $specWalk($child, $next);
+                $specWalk($child, $next, $childRule, $childNameKey);
             }
-        } elseif (is_string($value) && trim($value) !== '' && !in_array((string) end($path), ['id', 'key', 'code', 'unit'], true)) {
+        } elseif (is_string($value) && trim($value) !== '') {
+            $field = (string) end($path);
+            $isName = $field === 'name' || ($nameKey && $field === 'key');
+            if (!$isName && in_array($field, ['id', 'key', 'code', 'unit'], true)) return;
+            // 只翻名称：值原样（[{name,value}] 行的 value、{名称: 值} 的值）
+            if ($rule === 'label' && !$isName) return;
             // Pure measurements and model numbers must not be reformatted by the model.
-            // 2.3.1：工程符号也算「纯数值」（±0.02 mm、Ø320 mm、35 kN·m、≤5 μm、20 ℃、10 Ω），原样保留；按属性的翻译规则在 2.4.0 做
+            // 2.3.1：工程符号也算「纯数值」（±0.02 mm、Ø320 mm、35 kN·m、≤5 μm、20 ℃、10 Ω），原样保留
             if (translationIsMeasurement($value)) return;
             $token = 'spec_' . count($specBindings);
             $texts[$token] = $value;
@@ -181,6 +198,14 @@ function translateContentFields(array $source, string $language, callable $chat,
         }
     };
     if (is_array($specs)) $specWalk($specs);
+    // 2.4.0：结构化参数的名称与文本值（ProductSpecTranslation::augment 按定义的翻译规则挑出来的）
+    $productSpecTexts = [];
+    foreach (is_array($source['product_spec_texts'] ?? null) ? $source['product_spec_texts'] : [] as $field => $text) {
+        if (!is_string($text) || trim($text) === '') continue;
+        $token = 'pspec_' . count($productSpecTexts);
+        $productSpecTexts[$token] = (string) $field;
+        $texts[$token] = $text;
+    }
     foreach ($nodes as $node) {
         if (!$node instanceof DOMText && !$node instanceof DOMAttr) continue;
         if (trim($node->nodeValue) === '') continue;
@@ -295,8 +320,18 @@ function translateContentFields(array $source, string $language, callable $chat,
     if (is_array($specs)) $specs = $rewriteSpecs($specs);
     foreach (array_keys($specBindings) as $token) unset($translated[$token]);
     if (is_array($specs)) $translated['specs'] = json_encode($specs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    if ($productSpecTexts !== []) {
+        // 译文与送去翻译的原文一起带回：写库时与当时的原文比，期间改过就不写（ProductSpecTranslation::resolve）
+        $translated['product_spec_texts'] = [];
+        $translated['product_spec_sources'] = [];
+        foreach ($productSpecTexts as $token => $field) {
+            $translated['product_spec_texts'][$field] = (string) $translated[$token];
+            $translated['product_spec_sources'][$field] = (string) $source['product_spec_texts'][$field];
+            unset($translated[$token]);
+        }
+    }
     foreach ($textNodes as $key => $node) {
-        $node->nodeValue = implode(in_array($language, ['zh-CN', 'zh-TW', 'ja'], true) ? '' : ' ', array_map(static fn(string $part): string => $translated[$part], $segments[$key]));
+        $node->nodeValue = implode(in_array($language, ['zh-CN', 'zh-TW', 'ja'], true) ? '' : ' ', array_map(static function (string $part) use ($translated): string { $text = $translated[$part] ?? ''; return is_string($text) ? $text : ''; }, $segments[$key]));
         foreach ($segments[$key] as $part) unset($translated[$part]);
     }
     $html = '';

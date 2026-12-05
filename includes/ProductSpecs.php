@@ -36,7 +36,8 @@ final class ProductSpecDefs
 {
     public const TYPES = ['option', 'number', 'range', 'bool', 'text'];
     public const FILTERABLE_TYPES = ['option', 'number', 'range', 'bool'];
-    public const TRANSLATE_RULES = ['', 'keep', 'label', 'value'];   // 2.4.0 预留，2.3.4 不读
+    /** 翻译规则（2.4.0，见 ProductSpecTranslation）：'' 未设置（与 2.3.4 相同）、keep 原样保留、label 只翻名称、value 翻译值 */
+    public const TRANSLATE_RULES = ['', 'keep', 'label', 'value'];
     public const MAX_DEFINITIONS = 200;
     public const MAX_OPTIONS = 200;
     public const MAX_LABEL = 100;

@@ -107,7 +107,16 @@ if ($_ls_canTranslate && $_ls_item && $_ls_source && db()->tableExists('translat
             // 只列与现有译文不同、且这一行确有对应列的字段
             $body = $_ls_page ?? $row;
             $current = TranslationWrite::source($row, $_ls_titleKey, $_ls_summaryKey, $body, translationBodyField($body));
-            $_ls_proposal = ['at' => (int) $link['proposal_at'], 'fields' => TranslationState::proposalDiff($proposed, $current, $_ls_hideCaseSeo ? caseSeoFields() : [])];
+            $_ls_proposal = ['at' => (int) $link['proposal_at'], 'fields' => TranslationState::proposalDiff($proposed, $current, $_ls_hideCaseSeo ? caseSeoFields() : []),
+                'specs' => [], 'drift' => []];
+            if ($_ls_table === 'products') {
+                // 结构化参数的名称与文本值（2.4.0 翻译规则），以及数字、符号、单位与原文不一致的地方
+                $_ls_proposal['specs'] = ProductSpecTranslation::reviewRows($proposed, (string) $row['lang'], ProductSpecValues::productKey($row), (string) getLang());
+                if (isset($_ls_proposal['fields']['specs'])) {
+                    $_ls_proposal['drift']['specs'] = ProductSpecTranslation::tokenDiff(ProductSpecTranslation::flatten((string) ($_ls_source['specs'] ?? '')),
+                        ProductSpecTranslation::flatten((string) $proposed['specs']));
+                }
+            }
         }
     }
 }
@@ -168,25 +177,46 @@ $_ls_badge = static function (array $state): array {
 <div class="bg-blue-50 border border-blue-200 rounded-lg mb-4 px-5 py-4 text-sm" id="lseProposal">
     <p class="font-medium text-blue-900 mb-1"><?php echo e(__('lse_proposal_title')); ?></p>
     <p class="text-blue-800 mb-3"><?php echo e(str_replace(':time', date('Y-m-d H:i', $_ls_proposal['at']), __('lse_proposal_hint'))); ?></p>
-    <?php if ($_ls_proposal['fields'] === []): ?>
+    <?php
+    // 待审的字段与结构化参数项统一成一个列表：[字段名, 标题, 现有, 新译文, 数字符号单位的变化]
+    $_ls_rows = [];
+    foreach ($_ls_proposal['fields'] as $_ls_field => [$_ls_now, $_ls_new]) {
+        $_ls_rows[] = [$_ls_field, in_array($_ls_field, ['title', 'summary', 'content', 'specs', 'seo_title', 'seo_keywords', 'seo_description'], true) ? __('lse_field_' . $_ls_field) : $_ls_field,
+            $_ls_now, $_ls_new, $_ls_proposal['drift'][$_ls_field] ?? null];
+    }
+    foreach ($_ls_proposal['specs'] as $_ls_spec) {
+        $_ls_rows[] = [$_ls_spec['field'], __($_ls_spec['kind'] === 'label' ? 'lse_field_spec_label' : 'lse_field_spec_text', ['name' => $_ls_spec['name']]),
+            $_ls_spec['current'], $_ls_spec['new'], $_ls_spec['drift']];
+    }
+    ?>
+    <?php if ($_ls_rows === []): ?>
     <p class="text-blue-800 mb-3"><?php echo e(__('lse_proposal_same')); ?></p>
     <?php endif; ?>
-    <?php foreach ($_ls_proposal['fields'] as $_ls_field => [$_ls_now, $_ls_new]): ?>
-    <fieldset class="border-t border-blue-200 py-3">
+    <?php foreach ($_ls_rows as [$_ls_field, $_ls_title, $_ls_now, $_ls_new, $_ls_drift]): ?>
+    <fieldset class="border-t border-blue-200 py-3" data-field="<?php echo e($_ls_field); ?>">
         <label class="flex items-center gap-2 font-medium mb-2">
             <input type="checkbox" name="lse_fields[]" value="<?php echo e($_ls_field); ?>" checked>
-            <?php echo e(in_array($_ls_field, ['title', 'summary', 'content', 'specs', 'seo_title', 'seo_keywords', 'seo_description'], true) ? __('lse_field_' . $_ls_field) : $_ls_field); ?>
+            <?php echo e($_ls_title); ?>
         </label>
         <div class="grid gap-2 md:grid-cols-2">
             <div><span class="text-xs text-gray-500"><?php echo e(__('lse_proposal_current')); ?></span>
-                <textarea readonly rows="4" class="w-full border rounded p-2 text-xs bg-white"><?php echo e($_ls_now); ?></textarea></div>
+                <textarea readonly rows="<?php echo str_starts_with($_ls_field, 'spec_') ? 2 : 4; ?>" class="w-full border rounded p-2 text-xs bg-white" data-role="current"><?php echo e($_ls_now); ?></textarea></div>
             <div><span class="text-xs text-gray-500"><?php echo e(__('lse_proposal_new')); ?></span>
-                <textarea readonly rows="4" class="w-full border rounded p-2 text-xs bg-white"><?php echo e($_ls_new); ?></textarea></div>
+                <textarea readonly rows="<?php echo str_starts_with($_ls_field, 'spec_') ? 2 : 4; ?>" class="w-full border rounded p-2 text-xs bg-white" data-role="proposed"><?php echo e($_ls_new); ?></textarea></div>
         </div>
+        <?php if (is_array($_ls_drift) && ($_ls_drift['missing'] !== [] || $_ls_drift['added'] !== [])): ?>
+        <p class="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" data-testid="lse-token-drift" role="note">
+            <i class="ti ti-alert-triangle" aria-hidden="true"></i> <?php echo e(__('lse_token_drift')); ?>
+            <?php if ($_ls_drift['missing'] !== []): ?><span class="ms-2"><?php echo e(__('lse_token_missing')); ?>
+                <?php foreach ($_ls_drift['missing'] as $_ls_token): ?><mark class="bg-red-100 text-red-800 rounded px-1 font-mono line-through" data-token="missing"><?php echo e($_ls_token); ?></mark> <?php endforeach; ?></span><?php endif; ?>
+            <?php if ($_ls_drift['added'] !== []): ?><span class="ms-2"><?php echo e(__('lse_token_added')); ?>
+                <?php foreach ($_ls_drift['added'] as $_ls_token): ?><mark class="bg-amber-200 text-amber-900 rounded px-1 font-mono" data-token="added"><?php echo e($_ls_token); ?></mark> <?php endforeach; ?></span><?php endif; ?>
+        </p>
+        <?php endif; ?>
     </fieldset>
     <?php endforeach; ?>
     <div class="flex gap-2 pt-2">
-        <?php if ($_ls_proposal['fields'] !== []): ?>
+        <?php if ($_ls_rows !== []): ?>
         <button type="button" class="bg-primary text-white px-4 py-1.5 rounded text-sm" id="lseAccept" onclick="translationReview('translation_accept', Array.from(document.querySelectorAll('#lseProposal input[type=checkbox]:checked')).map(function (box) { return box.value; }), this)"><?php echo e(__('lse_proposal_accept')); ?></button>
         <?php endif; ?>
         <button type="button" class="border px-4 py-1.5 rounded text-sm" id="lseDiscard" onclick="translationReview('translation_discard', [], this)"><?php echo e(__('lse_proposal_discard')); ?></button>

@@ -428,7 +428,10 @@ final class TranslationBatches
             });
         $bodySource = $page ?? $src;
         try {
-            $translated = ($this->generator)(TranslationWrite::source($src, $spec['title'], $spec['summary'], $bodySource, translationBodyField($bodySource)), $lang, $context);
+            $source = TranslationWrite::source($src, $spec['title'], $spec['summary'], $bodySource, translationBodyField($bodySource));
+            // 产品的结构化参数按定义的翻译规则（2.4.0，与单条翻译同一处理）
+            if ($spec['table'] === 'products') $source = ProductSpecTranslation::augment($source, $src, $lang);
+            $translated = ($this->generator)($source, $lang, $context);
         } catch (AiRequestBudgetExhausted) {
             // 额度用完：这一项放回去、不算一次尝试；已成功的回复存下，继续时接着用
             $this->release($item, $now, ['partial_json' => AiRequestContext::encodeReplies($context->replies)]);

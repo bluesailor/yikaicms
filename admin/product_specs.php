@@ -65,7 +65,8 @@ function productSpecFormInput(array $langs, ?array $current): array
         'group_code' => (string) ($current['group_code'] ?? ''),
         'filterable' => $type !== 'text' ? postInt('filterable') : 0,
         'card' => postInt('card'),
-        'translate_rule' => (string) ($current['translate_rule'] ?? ''),
+        // 2.4.0 翻译规则；表单没带（旧页面）时保留原值
+        'translate_rule' => array_key_exists('translate_rule', $_POST) ? (string) post('translate_rule') : (string) ($current['translate_rule'] ?? ''),
         'sort_order' => (string) postInt('sort_order'),
         'status' => postInt('status'),
     ];
@@ -115,6 +116,9 @@ $typeLabels = [
     'option' => __('pspec_type_option'), 'number' => __('pspec_type_number'), 'range' => __('pspec_type_range'),
     'bool' => __('pspec_type_bool'), 'text' => __('pspec_type_text'),
 ];
+// 2.4.0 翻译规则的名称（选择框与列表标签）
+$ruleLabels = ['' => __('pspec_rule_default'), 'keep' => __('pspec_rule_keep'), 'label' => __('pspec_rule_label'), 'value' => __('pspec_rule_value')];
+$ruleShort = ['keep' => __('pspec_rule_keep_short'), 'label' => __('pspec_rule_label_short'), 'value' => __('pspec_rule_value_short')];
 $formType = $editDef['value_type'] ?? 'option';
 $formOptions = $editDef['options'] ?? [];
 if (!$editDef) $formOptions = [['code' => '', 'labels' => []]];
@@ -165,6 +169,7 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
                             <?php if ($def['unit'] !== ''): ?><span class="text-gray-500">· <?php echo e($def['unit']); ?></span><?php endif; ?>
                             <?php if ($def['value_type'] === 'option'): ?><span class="text-gray-500">· <?php echo e(sprintf(__('pspec_options_n'), count($def['options']))); ?></span><?php endif; ?>
                             <?php if ((int) $def['filterable'] === 1): ?><span class="ms-1 text-xs rounded bg-gray-100 px-1.5 py-0.5"><?php echo e(__('pspec_filterable_short')); ?></span><?php endif; ?>
+                            <?php if (isset($ruleShort[$def['translate_rule']])): ?><span class="ms-1 text-xs rounded bg-blue-50 text-blue-700 px-1.5 py-0.5" data-testid="product-spec-rule" data-rule="<?php echo e($def['translate_rule']); ?>"><?php echo e($ruleShort[$def['translate_rule']]); ?></span><?php endif; ?>
                         </td>
                         <td class="px-4 py-3 text-right tabular-nums" data-testid="product-spec-usage"><?php echo e(sprintf(__('pspec_usage_n'), $used)); ?></td>
                         <td class="px-4 py-3">
@@ -225,6 +230,15 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
                 <label for="specUnit" class="block text-sm font-medium text-gray-700 mb-1"><?php echo e(__('pspec_col_unit')); ?></label>
                 <input id="specUnit" type="text" name="unit" maxlength="32" value="<?php echo e($editDef['unit'] ?? ''); ?>" class="w-40 border rounded px-3 py-2" aria-describedby="specUnitTip">
                 <p id="specUnitTip" class="text-xs text-gray-500 mt-1"><?php echo e(__('pspec_unit_tip')); ?></p>
+            </div>
+            <div>
+                <label for="specTranslateRule" class="block text-sm font-medium text-gray-700 mb-1"><?php echo e(__('pspec_translate_rule')); ?></label>
+                <select id="specTranslateRule" name="translate_rule" class="w-full border rounded px-3 py-2" aria-describedby="specTranslateRuleTip">
+                    <?php foreach ($ruleLabels as $rule => $ruleLabel): ?>
+                    <option value="<?php echo e((string) $rule); ?>" <?php echo (string) ($editDef['translate_rule'] ?? '') === (string) $rule ? 'selected' : ''; ?>><?php echo e($ruleLabel); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <p id="specTranslateRuleTip" class="text-xs text-gray-500 mt-1"><?php echo e(__('pspec_translate_rule_tip')); ?></p>
             </div>
             <fieldset>
                 <legend class="text-sm font-medium text-gray-700 mb-1"><?php echo e(__('pspec_labels')); ?></legend>

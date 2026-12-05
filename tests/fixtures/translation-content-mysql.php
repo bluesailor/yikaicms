@@ -8,6 +8,8 @@
  *    已收到的回复不重发，新建的单页只有一行栏目、一行正文。
  * R4 单页栏目下两行正文：判过期、保护、写库都按编辑页打开的置顶那一行，另一行原样。
  * R5 等上级栏目期间与重试之后，已存下的模型回复不丢、不重发。
+ * R6 产品规格按参数定义的翻译规则（原样保留、只翻名称、翻译值、未设置）：两个执行器同时译英文、日文，
+ *    数字符号单位被改的英文值只进待审，同一定义的两种语言名称都不丢。
  */
 
 declare(strict_types=1);
@@ -380,6 +382,80 @@ try {
     $en5 = $db->fetchAll("SELECT channel_id FROM {$prefix}contents WHERE translation_group_id = ? AND lang = 'en' AND deleted_at IS NULL", [$a5]);
     $check(count($en5) === 1 && (int) $en5[0]['channel_id'] === $manualsEn2, 'R5: exactly one English article, under the restored English channel');
     $output['r5_requests'] = ['received' => count($bodies), 'distinct' => count($times)];
+
+    // R6（2.4.0，路线图 §4.5 第 3 项）：按参数定义的规格翻译规则。中文产品带结构化参数与旧规格行，两个执行器同时处理英文、日文。
+    // 服务商按词典回答：英文把「kN·m」改成「kNm」、把「M20×1.5」改成「M20x1.5」，日文都不改。
+    // 两个执行器会同时给同一条定义补英文、日文名称：锁定定义行重读后再写，哪种语言的名称都不能丢
+    file_put_contents($mockLog, '');
+    $c6 = static fn (string $name): string => $name . '_' . $tag;
+    $defs6 = [
+        'model' => ['text', 'keep', ['zh-CN' => '型号'], ''], 'tol' => ['text', 'keep', ['zh-CN' => '公差'], ''],
+        'od' => ['number', 'label', ['zh-CN' => '外径'], 'mm'], 'load' => ['range', 'label', ['zh-CN' => '额定载荷', 'en' => 'Rated load'], 'kN'],
+        'torque' => ['text', 'value', ['zh-CN' => '扭矩'], ''], 'material' => ['text', 'value', ['zh-CN' => '材质'], ''],
+        'note' => ['text', '', ['zh-CN' => '检验'], ''], 'mount' => ['text', 'value', ['zh-CN' => '安装方式'], ''],
+    ];
+    foreach ($defs6 as $name => [$type, $rule, $labels, $unit]) {
+        ProductSpecDefs::create(['code' => $c6($name), 'value_type' => $type, 'unit' => $unit, 'labels' => $labels, 'translate_rule' => $rule]);
+    }
+    file_put_contents("{$mockLog}.dict", json_encode([
+        'en' => ['外径' => 'Outer diameter', '扭矩' => 'Torque', '最大 35 kN·m（静态）' => 'Max. 35 kNm (static)', '材质' => 'Material',
+            '42CrMo 合金钢' => '42CrMo alloy steel', '安装方式' => 'Mounting', '螺栓连接 M20×1.5' => 'Bolted M20x1.5'],
+        'ja' => ['外径' => '外径', '额定载荷' => '定格荷重', '扭矩' => 'トルク', '最大 35 kN·m（静态）' => '最大 35 kN·m（静的）', '材质' => '材質',
+            '42CrMo 合金钢' => '42CrMo 合金鋼', '安装方式' => '取付方式', '螺栓连接 M20×1.5' => 'ボルト締結 M20×1.5'],
+    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    $p6 = (int) productModel()->create(['title' => "回转支承{$tag}", 'summary' => '摘要', 'content' => '<p>正文</p>', 'slug' => 'p6-' . $tag,
+        'specs' => json_encode([['name' => '型号', 'value' => '011.25.500'], ['name' => '安装方式', 'value' => '螺栓连接 M20×1.5']], JSON_UNESCAPED_UNICODE),
+        'lang' => 'zh-CN', 'translation_group_id' => 0, 'status' => 1, 'created_at' => $now, 'updated_at' => $now]);
+    $db->execute("UPDATE {$prefix}products SET translation_group_id = id WHERE id = ?", [$p6]);
+    $posted6 = [$c6('model') => 'YKS-011.25.500', $c6('tol') => '±0.05 mm', $c6('od') => '500', $c6('load') => ['min' => '120', 'max' => '180'],
+        $c6('torque') => '最大 35 kN·m（静态）', $c6('material') => '42CrMo 合金钢', $c6('note') => '出厂前逐件检测'];
+    ProductSpecValues::replace($p6, 'zh-CN', ProductSpecValues::validate(
+        ProductSpecValues::mergeInput([], $posted6, array_fill_keys(array_keys($posted6), '1'), 'zh-CN'), [], 'zh-CN'));
+    metaModel()->set('product', $p6, ProductSpecValues::LEGACY_MAP_META, json_encode(['型号' => $c6('model'), '安装方式' => $c6('mount')], JSON_UNESCAPED_UNICODE));
+    $shared6 = $db->fetchAll("SELECT def_id, num_min, num_max FROM {$prefix}product_spec_values WHERE product_key = ? AND lang = '' ORDER BY def_id", [$p6]);
+    $b6 = $svc->create(1, [$p6], ['en', 'ja'], 'zh-CN', time(), 'missing', 'product');
+    $results = $race("{$stem}.r6", 2, $endpoint);
+    $check($allOk($results) && $statuses($b6['batch_id']) === ['en:applied', 'ja:applied'], 'R6: both workers finished, English and Japanese applied (' . json_encode($statuses($b6['batch_id'])) . ')');
+    $check((int) $db->fetchColumn("SELECT MAX(attempts) FROM {$prefix}translation_batch_items WHERE batch_id = ?", [$b6['batch_id']]) === 1, 'R6: no item was claimed twice');
+    $texts6 = static function (string $lang) use ($db, $prefix, $p6, $tag): array {
+        $out = [];
+        foreach ($db->fetchAll("SELECT d.code, v.value_text FROM {$prefix}product_spec_values v JOIN {$prefix}product_spec_defs d ON d.id = v.def_id
+            WHERE v.product_key = ? AND v.lang = ?", [$p6, $lang]) as $row) $out[str_replace('_' . $tag, '', (string) $row['code'])] = (string) $row['value_text'];
+        ksort($out);
+        return $out;
+    };
+    $check($texts6('en') === ['material' => '42CrMo alloy steel', 'model' => 'YKS-011.25.500', 'tol' => '±0.05 mm'],
+        'R6: English keeps model and tolerance character for character, writes the material, holds back the torque whose unit changed (' . json_encode($texts6('en'), JSON_UNESCAPED_UNICODE) . ')');
+    $check($texts6('ja') === ['material' => '42CrMo 合金鋼', 'model' => 'YKS-011.25.500', 'tol' => '±0.05 mm', 'torque' => '最大 35 kN·m（静的）'],
+        'R6: Japanese keeps model and tolerance, writes torque and material (' . json_encode($texts6('ja'), JSON_UNESCAPED_UNICODE) . ')');
+    $check($db->fetchAll("SELECT def_id, num_min, num_max FROM {$prefix}product_spec_values WHERE product_key = ? AND lang = '' ORDER BY def_id", [$p6]) === $shared6,
+        'R6: shared number and range values are untouched');
+    ProductSpecDefs::forget();
+    $labels6 = static fn (string $name): array => ProductSpecDefs::findByCode($c6($name))['labels'] ?? [];
+    $check($labels6('od') === ['en' => 'Outer diameter', 'ja' => '外径', 'zh-CN' => '外径'] && $labels6('torque') === ['en' => 'Torque', 'ja' => 'トルク', 'zh-CN' => '扭矩']
+        && $labels6('material') === ['en' => 'Material', 'ja' => '材質', 'zh-CN' => '材质'],
+        'R6: both workers filled their own language name on the same definitions and neither was lost (' . json_encode($labels6('od'), JSON_UNESCAPED_UNICODE) . ')');
+    $check($labels6('load') === ['en' => 'Rated load', 'ja' => '定格荷重', 'zh-CN' => '额定载荷'] && $labels6('model') === ['zh-CN' => '型号'] && $labels6('note') === ['zh-CN' => '检验'],
+        'R6: the human English name is kept, keep and unset rules add no names');
+    $en6 = (int) $db->fetchColumn("SELECT id FROM {$prefix}products WHERE translation_group_id = ? AND lang = 'en'", [$p6]);
+    $ja6 = (int) $db->fetchColumn("SELECT id FROM {$prefix}products WHERE translation_group_id = ? AND lang = 'ja'", [$p6]);
+    $specs6 = static fn (int $id): array => json_decode((string) $db->fetchColumn("SELECT specs FROM {$prefix}products WHERE id = ?", [$id]), true) ?: [];
+    $proposal6 = static fn (int $id): ?array => json_decode((string) $db->fetchColumn("SELECT proposal_json FROM {$prefix}translation_links WHERE table_name = 'products' AND target_id = ?", [$id]), true);
+    $check($specs6($en6) === [['name' => '型号', 'value' => '011.25.500'], ['name' => '安装方式', 'value' => '螺栓连接 M20×1.5']]
+        && $specs6($ja6) === [['name' => '型号', 'value' => '011.25.500'], ['name' => '取付方式', 'value' => 'ボルト締結 M20×1.5']],
+        'R6: legacy rows: the kept row is unchanged in both languages, the English row whose symbol changed stays as the source');
+    $p6en = $proposal6($en6);
+    $check(array_column($p6en['product_specs'] ?? [], 'value', 'field') === ['spec_text:' . $c6('torque') => 'Max. 35 kNm (static)']
+        && str_contains((string) ($p6en['specs'] ?? ''), 'Bolted M20x1.5') && $proposal6($ja6) === null,
+        'R6: the English torque and legacy row wait for review, Japanese has nothing to review');
+    // 请求体按原样（不转义中文）连起来再找：送出的原文都在提示词里
+    $bodies6 = implode("\n", array_map(static fn (string $l): string => (string) json_encode(json_decode($l, true)['body'] ?? null, JSON_UNESCAPED_UNICODE),
+        file($mockLog, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []));
+    $check(str_contains($bodies6, '42CrMo 合金钢') && str_contains($bodies6, '外径'), 'R6: the request log is readable (the translated value and name were sent)');
+    $check(!str_contains($bodies6, 'YKS-011.25.500') && !str_contains($bodies6, '±0.05 mm') && !str_contains($bodies6, '出厂前逐件检测') && !str_contains($bodies6, '型号'),
+        'R6: kept values, kept names and parameters without a rule were never sent to the provider');
+    $output['r6_requests'] = count($mockBodies());
+    @unlink("{$mockLog}.dict");
 } finally {
     proc_terminate($mock);
     proc_close($mock);

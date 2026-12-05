@@ -10,6 +10,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/TranslationState.php';
+require_once __DIR__ . '/ProductSpecTranslation.php';
 
 final class TranslationWrite
 {
@@ -246,6 +247,15 @@ final class TranslationWrite
                 $this->db->rollback();
                 return ['id' => $id, 'conflict' => $refused];
             }
+            // 结构化参数（2.4.0 翻译规则）：与目标语言现有值不同的项一律进待审结果，什么都不直接写
+            $specItems = self::specItems($read, $translated, $target);
+            if ($specItems === null) {
+                $this->db->rollback();
+                return ['id' => $id, 'conflict' => 'source_changed'];
+            }
+            $translated = array_diff_key($translated, ['product_spec_texts' => true, 'product_spec_sources' => true]);
+            $specReview = ProductSpecTranslation::reviewAll($specItems);
+            if ($specReview !== []) $translated['product_specs'] = $specReview;
             (new TranslationState($this->db))->propose($read['table'], $id, (int) $read['src']['id'], $read['lang'], $translated, self::sourceFingerprint($read),
                 TranslationState::rowFingerprint($target, $read['title_key'], $read['summary_key'], $current['target_page']), time());
             adminLog('translate', 'propose', "为 {$read['table']}#{$id} 生成待审 {$read['lang']} 译文");
@@ -286,16 +296,22 @@ final class TranslationWrite
             if (!hash_equals(TranslationState::proposalRevision($link), $expectedRevision)) return $this->abort('proposal_changed');
             if (!TranslationState::same((string) $link['proposal_target_fp'], TranslationState::rowPrint($target, $titleKey, $summKey, $page))) return $this->abort('target_changed');
             $chosen = array_intersect_key($proposal, array_flip(array_intersect($fields, TranslationState::TRACKED)));
-            if ($chosen === []) return $this->abort('nothing_selected');
+            // 结构化参数项（2.4.0）：先核对每个选中项仍是生成时的值，再决定写不写
+            $specKey = $table === 'products' ? self::productKeyOf($target) : 0;
+            $specs = $specKey > 0 ? ProductSpecTranslation::accept($proposal, $fields, (string) ($target['lang'] ?? ''), $specKey, false) : ['chosen' => [], 'conflict' => ''];
+            if ($specs['conflict'] !== '') return $this->abort($specs['conflict']);
+            if ($chosen === [] && $specs['chosen'] === []) return $this->abort('nothing_selected');
 
             $bodyField = translationBodyField($page ?? $target);
             $changes = self::changes($page !== null ? array_diff_key($chosen, ['content' => true]) : $chosen, $target, $titleKey, $summKey, $bodyField);
             if ($changes !== [] && array_key_exists('updated_at', $target)) $changes['updated_at'] = time();
-            if ($changes !== []) {
+            if ($changes !== [] || $specs['chosen'] !== []) {
+                // 产品的历史快照含参数值：只采用参数项时也先存一版（采用前的样子）
                 $this->recordRevision(self::revisionType($table, $target), $id, (string) ($target['lang'] ?? ''),
                     [['table' => $table, 'id' => $id, 'fields' => array_intersect_key($target, $changes)]], (string) ($target[$titleKey] ?? ''));
-                $ctx['model']->updateById($id, $changes);
             }
+            if ($changes !== []) $ctx['model']->updateById($id, $changes);
+            if ($specs['chosen'] !== []) ProductSpecTranslation::accept($proposal, $specs['chosen'], (string) ($target['lang'] ?? ''), $specKey, true);
             if ($page !== null) {
                 $pageChanges = array_filter(['title' => $chosen['title'] ?? null, 'summary' => $chosen['summary'] ?? null, $bodyField => $chosen['content'] ?? null],
                     static fn (mixed $value): bool => $value !== null);
@@ -308,7 +324,7 @@ final class TranslationWrite
             $states->markReviewed($table, $id, (int) $link['source_id'], (string) $link['lang'], (string) $link['proposal_source_fp'],
                 TranslationState::rowFingerprint($after, $titleKey, $summKey, $page !== null ? $this->pageRow($id, false) : null), $adminId, time());
             $states->discardProposal($table, $id, time());
-            adminLog('translate', 'accept', "{$table}#{$id} 采用待审译文字段：" . implode(',', array_keys($chosen)));
+            adminLog('translate', 'accept', "{$table}#{$id} 采用待审译文字段：" . implode(',', array_merge(array_keys($chosen), $specs['chosen'])));
             $this->db->commit();
         } catch (Throwable $exception) {
             $this->db->rollback();
@@ -367,6 +383,26 @@ final class TranslationWrite
             throw $exception;
         }
         return '';
+    }
+
+    /**
+     * 产品译文这一刻要处理的结构化参数项（ProductSpecTranslation::resolve）；不是产品或参数表还没建时为空。
+     * null = 生成以来原文的参数名称或文本值改过。
+     * @param array<string,mixed> $read @param array<string,mixed> $translated @param array<string,mixed>|null $target
+     * @return list<array<string,mixed>>|null
+     */
+    private static function specItems(array $read, array $translated, ?array $target): ?array
+    {
+        if ($read['table'] !== 'products' || !ProductSpecValues::ready()) return [];
+        ProductSpecDefs::forget();   // 长时间运行的批量执行器：按库里此刻的定义（规则、已有名称）判断
+        $key = self::productKeyOf($target ?? ['id' => (int) $read['src']['id'], 'translation_group_id' => (int) $read['group_id']]);
+        return ProductSpecTranslation::resolve($read['src'], $translated, $read['lang'], $key);
+    }
+
+    /** 产品的参数规范键：同一翻译组共用（ProductSpecValues::productKey） @param array<string,mixed> $row */
+    private static function productKeyOf(array $row): int
+    {
+        return ProductSpecValues::productKey($row);
     }
 
     /** @param array<string,mixed> $read 同 apply()：源（单页含正文行）的可翻译字段指纹 */
@@ -475,6 +511,25 @@ final class TranslationWrite
                     $this->db->rollback();
                     return ['id' => (int) $target['id'], 'conflict' => 'target_protected'];
                 }
+            }
+            // 结构化参数（2.4.0 翻译规则）：写库这一刻按当前原文列出要处理的项；原文在生成后改过就整笔不写
+            $specItems = self::specItems($read, $translated, $target);
+            if ($specItems === null) {
+                $this->db->rollback();
+                return ['id' => $target ? (int) $target['id'] : 0, 'conflict' => 'source_changed'];
+            }
+            // 旧规格里「翻译值」规则的行：数字、符号、单位被改了的先照抄原文，机器译文交给审阅
+            $review = [];
+            if ($table === 'products' && isset($translated['specs']) && is_string($translated['specs'])) {
+                $guarded = ProductSpecTranslation::guardLegacy((string) ($src['specs'] ?? ''), $translated['specs'], ProductSpecTranslation::legacyRules($srcId));
+                if ($guarded['drift']) {
+                    $review['specs'] = $translated['specs'];
+                    $translated['specs'] = $guarded['specs'];
+                    if (array_key_exists('specs', $newData)) $newData['specs'] = $guarded['specs'];
+                }
+            }
+            $translated = array_diff_key($translated, ['product_spec_texts' => true, 'product_spec_sources' => true]);
+            if ($target) {
                 $changes = self::changes($translated, $target, $titleKey, $summKey, $bodyField);
                 if (array_key_exists('status', $target)) $changes['status'] = 0;
                 if (array_key_exists('updated_at', $target)) $changes['updated_at'] = time();
@@ -511,7 +566,15 @@ final class TranslationWrite
                 default => '',
             };
             if ($extOwner !== '' && !$target) ExtFields::copyValues($extOwner, $srcId, $newId);
-            (new TranslationState($this->db))->recordMachine($table, $newId, $srcId, $toLang, self::sourceFingerprint($read), $this->targetFingerprint($read, $newId), time());
+            if ($specItems !== []) {
+                $specReview = ProductSpecTranslation::writeSafe($specItems, $toLang, self::productKeyOf(['id' => $newId, 'translation_group_id' => $read['group_id']]));
+                if ($specReview !== []) $review['product_specs'] = $specReview;
+            }
+            $states = new TranslationState($this->db);
+            $targetFp = $this->targetFingerprint($read, $newId);
+            $states->recordMachine($table, $newId, $srcId, $toLang, self::sourceFingerprint($read), $targetFp, time());
+            // 不能直接写的规格项（目标语言已有不同的值、数字符号单位被改了）：存为这份译文的待审结果，到编辑页逐项决定
+            if ($review !== []) $states->propose($table, $newId, $srcId, $toLang, $review, self::sourceFingerprint($read), $targetFp, time());
             adminLog('translate', 'create', "为 {$table}#{$srcId} 创建 {$toLang} 翻译 → #{$newId}");
             if ($onWritten !== null) $onWritten($newId, 'applied');
             $this->db->commit();
