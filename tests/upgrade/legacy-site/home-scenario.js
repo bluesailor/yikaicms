@@ -208,7 +208,16 @@ module.exports = async function homeScenario({ site, label, browser, password, s
     const [popup] = await Promise.all([context.waitForEvent('page', { timeout: 30000 }), page.getByTestId('blox-front-preview').click()]);
     await popup.waitForLoadState('load');
     await popup.screenshot({ path: path.join(shotDir, shotName), fullPage: true }).catch(() => {});
-    const out = { url: popup.url().replace(site.url, ''), lang: await popup.locator('html').getAttribute('lang'), text: norm(await popup.locator('body').innerText()) };
+    const href = await page.getByTestId('blox-front-preview').getAttribute('href');
+    const opened = new URL(popup.url());
+    const out = { href, url: popup.url().replace(site.url, ''), lang: await popup.locator('html').getAttribute('lang'), text: norm(await popup.locator('body').innerText()) };
+    // One query string that keeps the editor language and adds the clean-preview flag.
+    out.params = {
+      single_query: (href || '').split('?').length <= 2 && popup.url().split('?').length <= 2,
+      preview: opened.searchParams.has('preview'),
+      lang_kept: lang === 'en' ? (opened.searchParams.get('lang') === 'en' || opened.pathname.startsWith('/en/')) : !opened.searchParams.has('lang') || opened.searchParams.get('lang') === 'zh-CN',
+      no_admin_bar: (await popup.getByTestId('admin-unpublished-changes').count()) === 0,
+    };
     out.shows_published = !!pubNow[lang] && out.text === pubNow[lang];
     await popup.close();
     // The preview page has no admin bar; the draft is previewed from the signed-in front end:
@@ -281,6 +290,7 @@ module.exports = async function homeScenario({ site, label, browser, password, s
     pubNow = { en: (await publicView('en')).text, 'zh-CN': (await publicView('zh-CN')).text };
     const pv = await preview('en', 'home-a4-en-preview.png');
     check(pv.lang === 'en', 'A: editor 前台预览 opens the English homepage', { url: pv.url, lang: pv.lang });
+    check(Object.values(pv.params).every(Boolean), 'A: 前台预览 link has one query string with the English language and the preview flag; no admin bar', { href: pv.href, url: pv.url, ...pv.params });
     observe('A: editor 前台预览 shows the published English homepage rather than the draft', pv.shows_published);
     check(!!pv.draft && pv.draft.lang === 'en' && lacks(pv.draft.text, values(MARK.en)).length === 0 && pv.draft.text.includes('普通问题'),
       'A: /en/ signed in → admin bar 未发布的更改 → 预览草稿 shows the English draft with the fallback', pv.draft ? { url: pv.draft.url, lang: pv.draft.lang, missing: lacks(pv.draft.text, values(MARK.en)) } : 'no 预览草稿 link');
@@ -326,6 +336,7 @@ module.exports = async function homeScenario({ site, label, browser, password, s
     pubNow = { en: (await publicView('en')).text, 'zh-CN': (await publicView('zh-CN')).text };
     const pv = await preview('zh-CN', 'home-b4-zh-preview.png');
     check(pv.lang === 'zh-CN', 'B: editor 前台预览 opens the Chinese homepage', { url: pv.url, lang: pv.lang });
+    check(Object.values(pv.params).every(Boolean), 'B: 前台预览 link has one query string with the preview flag and no English language; no admin bar', { href: pv.href, url: pv.url, ...pv.params });
     observe('B: editor 前台预览 shows the published Chinese homepage rather than the draft', pv.shows_published);
     check(!!pv.draft && pv.draft.lang === 'zh-CN' && lacks(pv.draft.text, values(MARK['zh-CN'])).length === 0 && has(pv.draft.text, values(MARK.en)).length === 0,
       'B: / signed in → admin bar 未发布的更改 → 预览草稿 shows the Chinese draft only', pv.draft ? { url: pv.draft.url, lang: pv.draft.lang, missing: lacks(pv.draft.text, values(MARK['zh-CN'])), leaked: has(pv.draft.text, values(MARK.en)) } : 'no 预览草稿 link');

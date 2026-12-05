@@ -3,7 +3,7 @@
  * One-off keys for the isolated upgrade, written into <dir> (a fresh temporary directory owned by run.js):
  *   sign-private.pem / sign-public.b64   test package-signing key pair (the site's LICENSE_PUBKEY_B64, the endpoint's private key)
  *   ca.pem                               test CA that the disposable sites trust for TLS (curl.cainfo / openssl.cafile)
- *   update.key / update.crt              certificate for update.yikaicms.com signed by that CA (served by update-proxy.js)
+ *   update.key / update.crt              certificate for update.yikaicms.com and down.yikai.cn signed by that CA (served by update-proxy.js)
  * Nothing here is a production key; the directory is removed with the run.
  *
  *   php make-keys.php <dir>
@@ -29,7 +29,7 @@ subjectKeyIdentifier = hash
 basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature,keyEncipherment
 extendedKeyUsage = serverAuth
-subjectAltName = DNS:update.yikaicms.com
+subjectAltName = DNS:update.yikaicms.com, DNS:down.yikai.cn
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid
 CNF);
@@ -49,7 +49,7 @@ $sign = $key();
 $export($sign, $dir . '/sign-private.pem');
 file_put_contents($dir . '/sign-public.b64', preg_replace('/-----[^-]+-----|\s/', '', openssl_pkey_get_details($sign)['key']));
 
-// TLS: CA, then a leaf for update.yikaicms.com
+// TLS: CA, then one leaf for update.yikaicms.com and down.yikai.cn (the language-pack index)
 $caKey = $key();
 $caCsr = openssl_csr_new(['commonName' => 'YikaiCMS upgrade-regression test CA (disposable)'], $caKey, $opts());
 $ca = openssl_csr_sign($caCsr, null, $caKey, 30, $opts(['x509_extensions' => 'v3_ca']), random_int(1000, PHP_INT_MAX));

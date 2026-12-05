@@ -291,6 +291,16 @@ if ($action === 'state') {
             if (($a['row'][$k] ?? null) !== ($b['row'][$k] ?? null)) $rows[] = (string) $k;
         }
         $changed[$name] = ['before' => $a['rows'] ?? null, 'after' => $b['rows'] ?? null, 'rows' => array_slice($rows, 0, 10)];
+        // The admin's 最近使用 list: every admin page that has a sidebar entry counts a visit, including the upgrade
+        // pages the rehearsal opens. Report the changed rows so run.js can tell those visits from anything else.
+        if ($name === 'admin_menu_usage' && $b !== null) {
+            $changed[$name]['detail'] = [];
+            foreach ($rows as $k) {
+                $r = db()->fetchOne("SELECT id, admin_id, url, title, used_count FROM {$p}admin_menu_usage WHERE id = ?", [(int) $k]);
+                $changed[$name]['detail'][] = $r === null ? ['id' => (int) $k, 'deleted' => true] : $r + ['was_present' => isset($a['row'][$k])];
+            }
+            $changed[$name]['upgrade_admin'] = (int) db()->fetchColumn("SELECT id FROM {$p}users WHERE username = 'admin'");
+        }
     }
     $s0 = $before['settings'];
     $s1 = $settings();

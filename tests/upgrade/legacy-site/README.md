@@ -27,6 +27,11 @@ through the administrator's normal online upgrade. The same browser scenarios ru
    After the upgrade the harness checks the stored data. The About drafts, published snapshots and revisions, and the
    homepage draft, published document and history must be byte-identical. No existing table row may change. The only
    settings that may change are upgrade bookkeeping.
+
+   One table change is expected: `admin_menu_usage` (the dashboard's 最近使用 list) counts every visit the signed-in
+   admin makes to a page with a sidebar entry, and the rehearsal opens 在线升级 and the database upgrade page. The harness
+   accepts that table only when every changed row belongs to the upgrading admin and names an admin page the rehearsal
+   loaded. Any other change to it, or to any other table, still fails.
 5. **Upgraded site.** Runs the same scenarios again.
 
 ## Scenarios
@@ -64,6 +69,13 @@ through the administrator's normal online upgrade. The same browser scenarios ru
   which answers only `update.yikaicms.com` and refuses every other host.
 - `update.yikaicms.com` is a copy of the real update API (`endpoint-fixture.php`) serving the local candidate.
   The candidate is signed with a one-off key, and the TLS certificate comes from a one-off CA (`make-keys.php`).
+- Every successful update check also refreshes the language-pack index from
+  `https://down.yikai.cn/soft/yikaicms/lang/index.json` (`LanguagePackSite::refreshIndex`). The proxy answers that one
+  path on `down.yikai.cn` with the index this release would publish, built from
+  `releases/lang/<target>/lang-packs-v<target>.json` and saved as `logs/lang-index.json`. Any other path there gets 404.
+  The harness checks that the index was fetched and cached in `lang_pack_index`, and that no pack was downloaded: the
+  sites use only bundled languages (zh-CN, en). If the index cannot be reached, the update check caches
+  `{"packs":null}`, retries after an hour, and the upgrade is not affected.
 - The site trusts the one-off key through `LICENSE_PUBKEY_B64` in its `config.php`, as the earlier upgrade rehearsals
   did.
 - Nothing leaves 127.0.0.1. `fixture.php` refuses to run unless all of the following hold:

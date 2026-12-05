@@ -16,7 +16,7 @@ const fieldOf = (request, name) => {
 };
 
 module.exports = async function upgradeUi({ site, label, browser, password, screens, say, from, to, check, note }) {
-  const result = { path: [], dialogs: [], api: [], steps_text: '', migrations: null, console_errors: [] };
+  const result = { path: [], admin_pages: [], dialogs: [], api: [], steps_text: '', migrations: null, console_errors: [] };
   const shotDir = path.join(screens, label);
   fs.mkdirSync(shotDir, { recursive: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -24,6 +24,12 @@ module.exports = async function upgradeUi({ site, label, browser, password, scre
   const page = await context.newPage();
   const shot = (name) => page.screenshot({ path: path.join(shotDir, name), fullPage: true }).catch(() => {});
   page.on('pageerror', (e) => result.console_errors.push('pageerror: ' + String(e.message).slice(0, 300)));
+  // Every admin page this rehearsal loads; run.js accepts 最近使用 (admin_menu_usage) rows for these pages only.
+  page.on('framenavigated', (f) => {
+    if (f !== page.mainFrame()) return;
+    const u = new URL(f.url());
+    if (u.origin === site.url && u.pathname.startsWith('/admin/') && !result.admin_pages.includes(u.pathname)) result.admin_pages.push(u.pathname);
+  });
   page.on('dialog', (d) => { result.dialogs.push({ type: d.type(), message: d.message().slice(0, 400) }); say('  [upgrade] dialog accepted: ' + d.message().slice(0, 160)); d.accept(); });
   page.on('response', async (r) => {
     const url = r.url();

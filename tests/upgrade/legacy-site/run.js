@@ -22,7 +22,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const lib = require('./lib');
-const { startUpdateProxy } = require('./update-proxy');
+const { startUpdateProxy, DOWNLOAD_HOST, LANG_INDEX_PATH } = require('./update-proxy');
 
 const here = __dirname;
 const repo = path.resolve(here, '../../..');
@@ -132,7 +132,13 @@ async function main() {
   await lib.waitFor(async () => ({ ok: (await fetch(`http://127.0.0.1:${endpointPort}/nope`)).status === 404 }), 'endpoint');
   const proxyLog = path.join(logs, 'proxy-requests.jsonl');
   fs.writeFileSync(proxyLog, '');
-  const proxy = await startUpdateProxy({ key: fs.readFileSync(path.join(keys, 'update.key')), cert: fs.readFileSync(path.join(keys, 'update.crt')), endpointPort, log: proxyLog });
+  // Every successful update check also refreshes the language-pack index on down.yikai.cn (LanguagePackSite::refreshIndex).
+  // Serve the index this release would publish (tools/sign-lang-packs.php writes the same shape) from the local summary.
+  const langSummary = JSON.parse(fs.readFileSync(path.join(cfg.releases, 'lang', cfg.target, `lang-packs-v${cfg.target}.json`), 'utf8'));
+  const langPacks = Object.fromEntries(Object.keys(langSummary.packs).sort().map((code) => [code, cfg.target]));
+  const langIndex = JSON.stringify({ schema: 1, packs: langPacks }, null, 2) + '\n';
+  fs.writeFileSync(path.join(logs, 'lang-index.json'), langIndex);
+  const proxy = await startUpdateProxy({ key: fs.readFileSync(path.join(keys, 'update.key')), cert: fs.readFileSync(path.join(keys, 'update.crt')), endpointPort, log: proxyLog, langIndex });
   const caFile = path.join(keys, 'ca.pem');
   const newSite = async (name, root) => {
     const s = new lib.SiteServer({ php, name, root, port: await lib.freePort(), logDir: logs, proxyPort: proxy.port, caFile });
@@ -205,7 +211,21 @@ async function main() {
   const upgradeKey = /^(auto_upgrade_|update_|upgrade_|last_upgrade|cms_version$|migrat|mig_|install_identity$|theme_updates_known$|lang_pack|sched_sweep_at$|cron_last_run$|site_health_last$|html_cache_|sidebar_pending)/;
   const unexpectedSettings = Object.keys(cmp.settings_changed).filter((k) => !upgradeKey.test(k));
   const newTables = Object.entries(cmp.tables_changed).filter(([, v]) => v.before === null).map(([k]) => k);
-  const changedTables = Object.keys(cmp.tables_changed).filter((t) => !newTables.includes(t));
+  // 最近使用 (admin_menu_usage) counts the signed-in admin's visits to pages that have a sidebar entry. The rehearsal's own
+  // visits to the upgrade pages are expected there; any other row (another admin, another page, a deleted row) is not.
+  const menu = cmp.tables_changed.admin_menu_usage;
+  const visited = report.phases.upgrade.admin_pages || [];
+  const menuFromRehearsal = !!menu && Array.isArray(menu.detail) && menu.detail.length > 0 && menu.before !== null && menu.after >= menu.before
+    && menu.detail.every((r) => !r.deleted && Number(r.admin_id) === menu.upgrade_admin && visited.includes(new URL(r.url, legacy.url).pathname));
+  if (menu) {
+    check(menuFromRehearsal, `admin_menu_usage: the only change is the upgrading admin's 最近使用 entries for the upgrade pages this rehearsal opened (${visited.join(', ')})`,
+      { before: menu.before, after: menu.after, rows: menu.detail, upgrade_admin: menu.upgrade_admin, visited });
+  }
+  const changedTables = Object.keys(cmp.tables_changed).filter((t) => !newTables.includes(t) && !(t === 'admin_menu_usage' && menuFromRehearsal));
+  let cachedIndex = null;
+  try { cachedIndex = JSON.parse((cmp.settings_changed.lang_pack_index || {}).after || 'null'); } catch {}
+  check(!!cachedIndex && JSON.stringify(cachedIndex.packs) === JSON.stringify(langPacks) && cachedIndex.fetched_at > 0,
+    `language-pack index: the update check fetched it from down.yikai.cn and cached all ${Object.keys(langPacks).length} packs (lang_pack_index)`, { cached: cachedIndex });
   check(changedTables.length === 0 && unexpectedSettings.length === 0,
     `upgrade changed no existing table row (${cmp.tables_compared} tables; new: ${newTables.join(', ') || 'none'}) and only upgrade bookkeeping settings`, { changedTables, unexpectedSettings, newTables, settings: Object.keys(cmp.settings_changed) });
   if (argv.keep === 'upgrade') return keepAlive({ legacy, repro: null, proxy });
@@ -217,7 +237,11 @@ async function main() {
   check(report.phases.upgraded.php_problems.length === 0, 'upgraded site: no PHP errors or warnings in the server logs', report.phases.upgraded.php_problems.slice(0, 10));
   const proxied = proxy.requests();
   report.network = { proxy_requests: proxied.length, refused: proxied.filter((r) => r.refused), hosts: [...new Set(proxied.map((r) => r.host || r.kind))] };
-  check(report.network.refused.length === 0, 'network: the sites contacted nothing but the substituted update server', report.network.refused.slice(0, 10));
+  check(report.network.refused.length === 0, 'network: the sites contacted nothing but the substituted update server and language-pack index', report.network.refused.slice(0, 10));
+  const downloads = proxied.filter((r) => r.kind === 'tls' && r.host === DOWNLOAD_HOST);
+  report.network.lang_index = downloads;
+  check(downloads.length > 0 && downloads.every((r) => r.method === 'GET' && r.path === LANG_INDEX_PATH && r.status === 200),
+    `language packs: down.yikai.cn served only ${LANG_INDEX_PATH} (${downloads.length} fetch(es)); no pack download, because the sites use only bundled languages (zh-CN, en)`, downloads.slice(0, 10));
   for (const phase of ['repro', 'upgraded']) {
     const p = report.phases[phase];
     if (!p) continue;
