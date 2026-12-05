@@ -31,11 +31,15 @@ $kinds = [
     'pages' => ['permission' => 'edit_page', 'source' => $byId('/admin/page_edit.php'), 'target' => $byId('/admin/page_edit.php')],
     'categories' => ['permission' => 'edit_product', 'source' => $categoryList, 'target' => $categoryList],
 ];
-// 有产品、文章、单页任一编辑权限即可进入（所有者 2026-11-20 定）；只显示自己能编辑的种类，
-// 批量翻译任务的入口只给 edit_product。一种都不能编辑时按产品权限的提示拒绝。
+// 有产品、文章、单页任一编辑权限即可进入（所有者 2026-11-20 定）；只显示自己能编辑的种类。
+// 批量翻译任务（2.4.0 起产品、文章、单页）按种类判权，与单条 AI 翻译同一规则（translationBatchTypes）。
+// 一种都不能编辑时按产品权限的提示拒绝。
 $kinds = array_filter($kinds, static fn (array $spec): bool => hasPermission($spec['permission']));
 if ($kinds === []) requirePermission('edit_product');
-$canBatch = hasPermission('edit_product');
+$batchTypes = translationBatchTypes();
+/** 本页的种类 → 批次的内容种类。文章页签里的案例等其它类型，建批时按「不是这种内容」跳过 */
+$kindBatchType = ['products' => 'product', 'contents' => 'article', 'pages' => 'page'];
+$canBatch = $batchTypes !== [];
 $kind = isset($kinds[$_GET['kind'] ?? '']) ? (string) $_GET['kind'] : (string) array_key_first($kinds);
 
 $currentMenu = 'translation_status';
@@ -84,7 +88,8 @@ $url = static fn (array $changes): string => BasePath::url('/admin/translation_s
     static fn (mixed $value): bool => $value !== '' && $value !== 'all' && $value !== 1 && $value !== 'products')));
 $sourceLink = $kinds[$kind]['source'];
 $targetLink = $kinds[$kind]['target'];
-$batchable = $kind === 'products' && $canBatch;   // 批量翻译任务目前只收产品
+$batchType = $kindBatchType[$kind] ?? '';
+$batchable = $batchType !== '' && in_array($batchType, $batchTypes, true);   // 产品分类没有批量翻译
 $badge = static function (array $cell): array {
     $status = $cell['status'];
     if ($status === null) return ['tss_missing', 'bg-gray-50 text-gray-400 border border-dashed'];
@@ -104,7 +109,7 @@ require_once ROOT_PATH . '/admin/includes/header.php';
         <div>
             <h1 class="text-2xl font-bold text-gray-800"><?php echo e(__('tss_title')); ?></h1>
             <p class="text-sm text-gray-500 mt-1 max-w-3xl"><?php echo e(__('tss_center_intro')); ?></p>
-            <?php if ($batchable): ?><p class="text-sm text-gray-500 mt-1 max-w-3xl"><?php echo e(__('tss_intro')); ?></p><?php endif; ?>
+            <?php if ($batchable): ?><p class="text-sm text-gray-500 mt-1 max-w-3xl"><?php echo e(__($batchType === 'product' ? 'tss_intro' : 'tss_intro_content')); ?></p><?php endif; ?>
         </div>
         <?php if ($canBatch): ?><a href="<?php echo e(BasePath::url('/admin/translation_tasks.php')); ?>" data-testid="tss-batch-tasks" class="text-sm text-primary hover:underline"><?php echo e(__('tbt_title')); ?></a><?php endif; ?>
     </div>
@@ -234,6 +239,7 @@ require_once ROOT_PATH . '/admin/includes/header.php';
         const fd = new FormData();
         fd.append('action', 'create');
         fd.append('mode', mode);
+        fd.append('type', <?php echo json_encode($batchType); ?>);
         ids.forEach((id) => fd.append('ids[]', id));
         langs.forEach((lang) => fd.append('langs[]', lang));
         try {

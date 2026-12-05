@@ -1,0 +1,173 @@
+<?php
+/**
+ * translation-batches-content.spec.js 的夹具：只在一次性的本地 SQLite 站点里运行。
+ *
+ *   seed                 建栏目、文章、单页与一组已发布已审的英文译文，输出各编号（JSON）
+ *   accounts             建只管文章 / 只管单页的两个账号（密码取环境变量 E2E_ACCOUNT_PASSWORD）
+ *   state <批次>         批次行与逐项状态
+ *   translations         文章 / 单页的译文行（按翻译组与语言）
+ *   reviewed             已发布已审译文的行指纹与前台地址
+ *   touch                改已审译文的原文（文章改标题，单页只改正文行）
+ *   create <种类> <模式> <语言> <编号…>   直接建批（不触发后台执行，留给可以被杀掉的执行器）
+ *   expire <批次>        把这一批各项的等待 / 租约时间清零（相当于过了退避时间或租约到期）
+ *   worker               一个后台执行器进程：与定时任务同一段代码（drain 45 秒）
+ *   cron-token           定时任务地址里的令牌（只给用例在内存里用）
+ */
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+define('ROOT_PATH', dirname(__DIR__, 2));
+if (!is_file(ROOT_PATH . '/storage/.smoke-state-backup/manifest.json')
+    || !str_starts_with(basename(ROOT_PATH), 'yikai-e2e-')) {
+    throw new RuntimeException('Disposable site required');
+}
+require ROOT_PATH . '/config/config.php';
+require ROOT_PATH . '/includes/functions.php';
+require ROOT_PATH . '/includes/models/autoload.php';
+require_once ROOT_PATH . '/includes/TranslationBatches.php';
+require_once ROOT_PATH . '/includes/TranslationState.php';
+require_once ROOT_PATH . '/includes/Cron.php';
+if (DB_DRIVER !== 'sqlite' || parse_url(SITE_URL, PHP_URL_HOST) !== '127.0.0.1') {
+    throw new RuntimeException('Local SQLite required');
+}
+
+$db = db();
+$p = DB_PREFIX;
+$now = time();
+$action = (string) ($argv[1] ?? '');
+$stateFile = ROOT_PATH . '/storage/e2e-translation-content.json';
+$seed = is_file($stateFile) ? (array) json_decode((string) file_get_contents($stateFile), true) : [];
+
+$channel = static function (string $name, string $lang = 'zh-CN', int $group = 0, string $type = 'list', int $parent = 0, int $status = 1) use ($db, $p, $now): int {
+    $id = (int) channelModel()->create(['name' => $name, 'slug' => 'e2e-c-' . bin2hex(random_bytes(4)), 'type' => $type, 'lang' => $lang,
+        'translation_group_id' => $group, 'parent_id' => $parent, 'description' => $name . ' 描述', 'status' => $status, 'created_at' => $now]);
+    if ($group === 0) $db->execute("UPDATE {$p}channels SET translation_group_id = id WHERE id = ?", [$id]);
+    return $id;
+};
+$article = static fn (string $title, int $channelId, string $lang = 'zh-CN', int $group = 0, string $body = ''): int => (int) contentModel()->create([
+    'title' => $title, 'summary' => $title . '摘要', 'content' => $body !== '' ? $body : '<p>' . $title . '正文</p>', 'slug' => 'e2e-a-' . bin2hex(random_bytes(4)),
+    'channel_id' => $channelId, 'type' => 'article', 'lang' => $lang, 'translation_group_id' => $group, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+]);
+$pageBody = static fn (int $channelId, string $title, string $body, string $lang = 'zh-CN'): int => (int) contentModel()->create([
+    'title' => $title, 'summary' => $title . '摘要', 'content' => $body, 'slug' => 'e2e-pg-' . bin2hex(random_bytes(4)),
+    'channel_id' => $channelId, 'type' => 'page', 'lang' => $lang, 'status' => 1, 'created_at' => $now, 'updated_at' => $now,
+]);
+$page = static function (string $name, int $parent = 0) use ($channel, $pageBody): int {
+    $id = $channel($name, 'zh-CN', 0, 'page', $parent);
+    $pageBody($id, $name, '<p>' . $name . '页面正文</p>');
+    return $id;
+};
+$bodyOf = static fn (int $channelId): ?array => $db->fetchOne("SELECT * FROM {$p}contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1", [$channelId]);
+$out = [];
+
+switch ($action) {
+    case 'seed':
+        if ($seed !== []) { $out = $seed; break; }
+        $states = new TranslationState($db);
+        // 站点「新闻」栏目下的一个子栏目（文章列表只列新闻栏目及其子栏目下的文章），有英文、日文版：文章直接翻
+        $root = (int) $db->fetchColumn("SELECT id FROM {$p}channels WHERE slug = 'news' AND lang = 'zh-CN' AND parent_id = 0");
+        if ($root === 0) throw new RuntimeException('The disposable site has no news channel');
+        $news = $channel('E2E新闻', 'zh-CN', 0, 'list', $root);
+        $newsEn = $channel('E2E News', 'en', $news, 'list', findTranslatedChannelId($root, 'en'));
+        $newsJa = $channel('E2Eニュース', 'ja', $news, 'list', findTranslatedChannelId($root, 'ja'));
+        $articles = [$article('E2E文章一', $news), $article('E2E文章二', $news), $article('E2E文章三', $news)];
+        $more = [$article('E2E续跑一', $news), $article('E2E续跑二', $news), $article('E2E失败重试', $news)];
+        // 顶层单页，与挂在「E2E关于」（列表栏目，没有任何译文）下的子单页
+        $contact = $page('E2E联系我们');
+        $about = $channel('E2E关于');
+        $history = $page('E2E公司历史', $about);
+        // 已发布、已审的英文文章与英文单页
+        $reviewedSrc = $article('E2E年度报告', $news);
+        $db->execute("UPDATE {$p}contents SET translation_group_id = id WHERE id = ?", [$reviewedSrc]);
+        $reviewedEn = $article('E2E Reviewed annual report', $newsEn, 'en', $reviewedSrc, '<p>E2E reviewed article body, checked by a person.</p>');
+        $states->markReviewed('contents', $reviewedEn, $reviewedSrc, 'en', TranslationState::rowFingerprint(contentModel()->find($reviewedSrc), 'title', 'summary'),
+            TranslationState::rowFingerprint(contentModel()->find($reviewedEn), 'title', 'summary'), 1, $now);
+        $policy = $page('E2E质保政策');
+        $policyEn = $channel('E2E Reviewed warranty policy', 'en', $policy, 'page');
+        $pageBody($policyEn, 'E2E Reviewed warranty policy', '<p>E2E reviewed page body, checked by a person.</p>', 'en');
+        $states->markReviewed('channels', $policyEn, $policy, 'en', TranslationState::rowFingerprint(channelModel()->find($policy), 'name', 'description', $bodyOf($policy)),
+            TranslationState::rowFingerprint(channelModel()->find($policyEn), 'name', 'description', $bodyOf($policyEn)), 1, $now);
+        $fresh = $article('E2E中断新文章', $news);
+        $out = compact('news', 'newsEn', 'newsJa', 'articles', 'more', 'contact', 'about', 'history', 'reviewedSrc', 'reviewedEn', 'policy', 'policyEn', 'fresh');
+        file_put_contents($stateFile, json_encode($out, JSON_THROW_ON_ERROR));
+        break;
+
+    case 'accounts':
+        $password = (string) getenv('E2E_ACCOUNT_PASSWORD');
+        if (strlen($password) < 12) throw new RuntimeException('Account password required');
+        foreach (['e2e_tbt_article' => ['edit_article'], 'e2e_tbt_page' => ['edit_page']] as $user => $permissions) {
+            if ($db->fetchOne("SELECT id FROM {$p}users WHERE username = ?", [$user])) continue;
+            $role = (int) $db->insert('roles', ['name' => 'E2E ' . $user, 'permissions' => json_encode($permissions), 'status' => 1, 'created_at' => $now]);
+            $db->insert('users', ['username' => $user, 'password' => password_hash($password, PASSWORD_DEFAULT), 'role_id' => $role, 'status' => 1, 'created_at' => $now, 'updated_at' => $now]);
+        }
+        $out = ['users' => ['article' => 'e2e_tbt_article', 'page' => 'e2e_tbt_page']];
+        break;
+
+    case 'state':
+        $id = (int) ($argv[2] ?? 0);
+        $batch = (array) $db->fetchOne("SELECT id, content_type, status, note, total, calls, requests, max_calls FROM {$p}translation_batches WHERE id = ?", [$id]);
+        $out = ['batch' => array_map(static fn (mixed $v): mixed => is_numeric($v) ? (int) $v : $v, $batch),
+            'items' => array_map(static fn (array $r): array => ['source_id' => (int) $r['source_id'], 'lang' => (string) $r['lang'], 'status' => (string) $r['status'], 'attempts' => (int) $r['attempts'],
+                'target_id' => (int) $r['target_id'], 'error' => (string) $r['error'], 'has_result' => $r['result_json'] !== null, 'leased' => (int) $r['lease_until'] > time()],
+                $db->fetchAll("SELECT * FROM {$p}translation_batch_items WHERE batch_id = ? ORDER BY id", [$id])),
+            'events' => array_column($db->fetchAll("SELECT event FROM {$p}translation_batch_events WHERE batch_id = ? ORDER BY id", [$id]), 'event')];
+        break;
+
+    case 'translations':
+        // 译文行：每个（原文，语言）应当正好一行
+        $ids = array_map('intval', array_slice($argv, 3));
+        $in = implode(',', $ids ?: [0]);
+        if (($argv[2] ?? '') === 'article') {
+            $out = $db->fetchAll("SELECT id, translation_group_id AS source, lang, title, channel_id, status FROM {$p}contents WHERE type = 'article' AND translation_group_id IN ({$in}) AND id NOT IN ({$in}) AND deleted_at IS NULL ORDER BY translation_group_id, lang, id");
+        } else {
+            $out = $db->fetchAll("SELECT c.id, c.translation_group_id AS source, c.lang, c.name AS title, c.parent_id, c.status, (SELECT COUNT(*) FROM {$p}contents b WHERE b.channel_id = c.id) AS bodies,"
+                . " (SELECT u.translation_group_id FROM {$p}channels u WHERE u.id = c.parent_id) AS parent_group, (SELECT u.lang FROM {$p}channels u WHERE u.id = c.parent_id) AS parent_lang"
+                . " FROM {$p}channels c WHERE c.type = 'page' AND c.translation_group_id IN ({$in}) AND c.id NOT IN ({$in}) ORDER BY c.translation_group_id, c.lang, c.id");
+        }
+        $out = array_map(static fn (array $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? (int) $v : $v, $r), $out);
+        break;
+
+    case 'reviewed':
+        $rows = [contentModel()->find((int) $seed['reviewedEn']), channelModel()->find((int) $seed['policyEn']), $bodyOf((int) $seed['policyEn'])];
+        // 行内容的指纹：浏览次数除外（前台每看一次就加一，和翻译无关）
+        $stable = array_map(static fn (array $row): array => array_diff_key($row, ['views' => true]), $rows);
+        $out = ['hash' => hash('sha256', json_encode($stable, JSON_THROW_ON_ERROR)),
+            'status' => [(int) $rows[0]['status'], (int) $rows[1]['status'], (int) $rows[2]['status']],
+            'article_url' => contentUrl($rows[0]), 'page_url' => channelUrl($rows[1]),
+            'article_rows' => (int) $db->fetchColumn("SELECT COUNT(*) FROM {$p}contents WHERE translation_group_id = ? AND lang = 'en' AND deleted_at IS NULL", [(int) $seed['reviewedSrc']]),
+            'page_rows' => (int) $db->fetchColumn("SELECT COUNT(*) FROM {$p}channels WHERE translation_group_id = ? AND lang = 'en'", [(int) $seed['policy']]),
+            'page_bodies' => (int) $db->fetchColumn("SELECT COUNT(*) FROM {$p}contents WHERE channel_id = ?", [(int) $seed['policyEn']]),
+            'proposals' => (int) $db->fetchColumn("SELECT COUNT(*) FROM {$p}translation_links WHERE proposal_json <> '' AND ((table_name = 'contents' AND target_id = ?) OR (table_name = 'channels' AND target_id = ?))",
+                [(int) $seed['reviewedEn'], (int) $seed['policyEn']])];
+        break;
+
+    case 'touch':
+        $db->execute("UPDATE {$p}contents SET title = 'E2E年度报告（修订）' WHERE id = ?", [(int) $seed['reviewedSrc']]);
+        $db->execute("UPDATE {$p}contents SET content = '<p>E2E质保政策（修订）</p>' WHERE channel_id = ?", [(int) $seed['policy']]);
+        $out = ['ok' => true];
+        break;
+
+    case 'create':
+        $out = (new TranslationBatches($db))->create(1, array_map('intval', array_slice($argv, 5)), explode(',', (string) $argv[4]), 'zh-CN', $now, (string) $argv[3], (string) $argv[2]);
+        break;
+
+    case 'expire':
+        $out = ['changed' => $db->execute("UPDATE {$p}translation_batch_items SET lease_until = 0 WHERE batch_id = ? AND status IN ('pending', 'generating')", [(int) ($argv[2] ?? 0)])];
+        break;
+
+    case 'worker':
+        $out = ['drained' => (new TranslationBatches($db))->drain(45)];
+        break;
+
+    case 'cron-token':
+        $out = ['token' => Cron::token()];
+        break;
+
+    default:
+        fwrite(STDERR, "unknown action\n");
+        exit(2);
+}
+echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);

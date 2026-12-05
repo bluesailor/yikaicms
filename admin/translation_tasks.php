@@ -1,10 +1,11 @@
 <?php
 /**
- * Yikai CMS - 批量翻译任务（评审 T03，第一条切片：产品）
+ * Yikai CMS - 批量翻译任务（评审 T03 起于产品；2.4.0 扩到文章与单页）
  *
- * 产品列表勾选 → 选语言 → 在这里逐项用 AI 翻成草稿。页面按批调用 step，关掉即停，
- * 回来点「继续」接着跑；生成结果先落库，中断后不重新调模型。「翻译缺失项」只新建缺的译文；
+ * 产品、文章列表或翻译工作中心勾选 → 选语言 → 在这里逐项用 AI 翻成草稿。页面按批调用 step，
+ * 后台执行器（定时任务）在关掉页面后也接着跑；生成结果先落库，中断后不重新调模型。「翻译缺失项」只新建缺的译文；
  * 「更新过期译文」（T04）只覆盖机器写入、没人改过的草稿，其余存为待审译文。
+ * 每批只收一种内容，按种类判权（translationBatchTypes()，与单条 AI 翻译同一规则）。
  * 状态机与恢复规则见 includes/TranslationBatches.php。
  */
 
@@ -18,8 +19,13 @@ require_once ROOT_PATH . '/includes/TranslationBatches.php';
 require_once ROOT_PATH . '/includes/Cron.php';
 
 checkLogin();
-requirePermission('edit_product');
-if (!canUseAdminTranslation()) permissionDenied();
+// 能用的种类：产品要 edit_product、文章要 edit_article、单页要 edit_page 与超管（同单条 AI 翻译）。
+// 一种都没有：先按 AI 翻译开关拒绝，再按产品权限给出原来的提示
+$allowedTypes = translationBatchTypes();
+if ($allowedTypes === []) {
+    if (!canUseAdminTranslation()) permissionDenied();
+    requirePermission('edit_product');
+}
 
 $currentMenu = 'translation_tasks';
 $pageTitle = __('tbt_title');
@@ -27,15 +33,35 @@ $tablesReady = db()->tableExists('translation_batches') && db()->tableExists('tr
 $service = new TranslationBatches(db());
 $languages = enabledLanguages();
 $defaultLang = (string) config('site_lang', 'zh-CN');
+/** 各种类的编辑页（原文与译文同一个） */
+$editUrls = ['product' => '/admin/product_edit.php?id=', 'article' => '/admin/article_edit.php?id=', 'page' => '/admin/page_edit.php?id='];
+/** 不是本账号能处理的种类的批次：看不到、动不了 */
+$requireType = static function (int $batchId) use ($service, $allowedTypes): string {
+    $type = $service->batchType($batchId);
+    if (!in_array($type, $allowedTypes, true)) permissionDenied();
+    return $type;
+};
 
-/** 页面上一项的显示数据（不含生成结果全文） @param array<string,mixed> $item @return array<string,mixed> */
-$itemView = static function (array $item) use ($languages): array {
+/**
+ * 页面上一项的显示数据（不含生成结果全文）
+ * @param array<string,mixed> $item @return array<string,mixed>
+ */
+$itemView = static function (array $item, string $type = 'product') use ($languages): array {
     $error = (string) $item['error'];
+    $note = $error;
+    if (in_array($error, ['source_changed', 'target_missing'], true)) $note = __('tbt_err_' . $error);
+    elseif ($error === 'source_missing') $note = __($type === 'product' ? 'tbt_err_source_missing' : 'tbt_err_source_missing_content');
+    elseif (str_starts_with($error, TranslationBatches::PARENT_MISSING . ':')) {
+        // 等上级栏目：显示栏目现在的名字（编号只给页面查用，不显示）
+        $parentId = (int) substr($error, strlen(TranslationBatches::PARENT_MISSING) + 1);
+        $name = $parentId > 0 ? (string) db()->fetchColumn('SELECT name FROM ' . DB_PREFIX . 'channels WHERE id = ?', [$parentId]) : '';
+        $note = __('tbt_err_parent_missing', ['name' => $name !== '' ? $name : '#' . $parentId]);
+    }
     return [
         'id' => (int) $item['id'], 'source_id' => (int) $item['source_id'], 'source_title' => (string) ($item['source_title'] ?? ''),
         'lang' => (string) $item['lang'], 'lang_name' => (string) ($languages[$item['lang']] ?? $item['lang']),
         'status' => (string) $item['status'], 'attempts' => (int) $item['attempts'], 'target_id' => (int) $item['target_id'],
-        'note' => in_array($error, ['source_missing', 'source_changed', 'target_missing'], true) ? __('tbt_err_' . $error) : $error,
+        'note' => $note,
     ];
 };
 
@@ -75,6 +101,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $now = time();
 
     if ($action === 'create') {
+        // 种类按请求带的；不带就是产品（2.4.0 以前的产品列表与翻译工作中心不带）
+        $type = (string) ($_POST['type'] ?? 'product');
+        if (!in_array($type, TranslationBatches::TYPES, true)) error(__('operation_failed'));
+        if (!in_array($type, $allowedTypes, true)) permissionDenied();
         $langs = array_values(array_intersect(array_map('strval', (array) ($_POST['langs'] ?? [])), array_keys($languages)));
         $langs = array_values(array_filter($langs, static fn (string $lang): bool => $lang !== $defaultLang));
         if ($langs === []) error(__('tbt_err_langs'));
@@ -82,19 +112,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!aiService()->isConfigured()) error(__('tbt_err_ai'));
         $ids = array_slice(array_map('intval', (array) ($_POST['ids'] ?? [])), 0, 500);
         try {
-            $created = $service->create(getAdminId(), $ids, $langs, $defaultLang, $now, ($_POST['mode'] ?? '') === 'update' ? 'update' : 'missing');
+            $created = $service->create(getAdminId(), $ids, $langs, $defaultLang, $now, ($_POST['mode'] ?? '') === 'update' ? 'update' : 'missing', $type);
         } catch (InvalidArgumentException) {
             error(__('tbt_err_empty'));
         }
         if ($created['total'] === 0) error(__($created['not_outdated'] > 0 ? 'tss_nothing_outdated' : 'tbt_err_empty'));
         // 立即在后台开跑（不等结果）；没配站点地址或连不上时，本页与定时任务照常接着跑
         Cron::kick('translation_batches');
-        adminLog('translate', 'batch_create', "批量翻译 #{$created['batch_id']}：{$created['total']} 项");
-        success(['id' => $created['batch_id']], __('tbt_created', [
+        adminLog('translate', 'batch_create', "批量翻译 #{$created['batch_id']}（{$type}）：{$created['total']} 项");
+        success(['id' => $created['batch_id']], __($type === 'product' ? 'tbt_created' : 'tbt_created_content', [
             'total' => (string) $created['total'], 'elsewhere' => (string) $created['queued_elsewhere'], 'skipped' => (string) ($created['not_source'] + $created['not_outdated']),
         ]));
     }
 
+    // 先判种类再判存在：不存在的批次按产品判，没有产品权限的账号得到的是「无权限」，不会借此探出批次号
+    $batchType = $requireType($batchId);
     if ($service->batch($batchId) === null) error(__('tbt_none'));
     $counts = null;
     $progress = true;
@@ -125,17 +157,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'status' => (string) ($current['status'] ?? ''),
         'progress' => $progress,
         'counts' => $counts ?? $allCounts,
-        'items' => array_map($itemView, $service->items($batchId)),
+        'items' => array_map(static fn (array $item): array => $itemView($item, $batchType), $service->items($batchId)),
     ] + ($current !== [] ? $batchView($current, $allCounts) : []), '');
 }
 
 $batchId = (int) ($_GET['id'] ?? 0);
 $batch = $tablesReady && $batchId > 0 ? $service->batch($batchId) : null;
-$batches = $tablesReady && $batch === null ? $service->recent(30) : [];
+$batchType = $batch !== null ? $requireType($batchId) : 'product';
+// 列表只列本账号能处理的种类；2.4.0 以前的批次都是产品
+$batches = $tablesReady && $batch === null ? array_slice(array_values(array_filter($service->recent(60),
+    static fn (array $row): bool => in_array(in_array((string) $row['content_type'], TranslationBatches::TYPES, true) ? (string) $row['content_type'] : 'product', $allowedTypes, true))), 0, 30) : [];
 $statusLabels = [];
-foreach (['pending', 'generating', 'generated', 'applied', 'proposed', 'exists', 'conflict', 'failed', 'cancelled', 'running', 'paused', 'done'] as $status) {
+foreach (['pending', 'generating', 'generated', 'applied', 'proposed', 'exists', 'conflict', 'failed', 'blocked', 'cancelled', 'running', 'paused', 'done'] as $status) {
     $statusLabels[$status] = __('tbt_st_' . $status);
 }
+$typeLabel = static fn (string $type): string => __('tbt_type_' . (in_array($type, TranslationBatches::TYPES, true) ? $type : 'product'));
 $langNames = static fn (string $json): string => implode(', ', array_map(static fn (string $lang): string => (string) ($languages[$lang] ?? $lang), (array) json_decode($json, true)));
 
 // 后台执行（CORE-01）：计划任务 10 分钟内调用过本站（心跳），关掉本页也会继续。
@@ -148,7 +184,7 @@ require_once ROOT_PATH . '/admin/includes/header.php';
 <div class="p-6 max-w-6xl">
     <div class="mb-6">
         <h1 class="text-2xl font-bold text-gray-800"><?php echo e(__('tbt_title')); ?></h1>
-        <p class="text-sm text-gray-500 mt-1 max-w-3xl"><?php echo e(__('tbt_intro')); ?></p>
+        <p class="text-sm text-gray-500 mt-1 max-w-3xl"><?php echo e(__(($batch !== null ? $batchType === 'product' : $allowedTypes === ['product']) ? 'tbt_intro' : 'tbt_intro_content')); ?></p>
         <p class="text-sm mt-1 max-w-3xl <?php echo $workerOn ? 'text-green-700' : 'text-amber-700'; ?>" data-tbt-worker="<?php echo $workerOn ? 'on' : 'off'; ?>"><?php echo e($workerOn ? __('tbt_worker_on', ['time' => date('H:i', $workerLast)]) : __('tbt_worker_off')); ?></p>
         <p class="text-sm mt-1"><a class="text-primary hover:underline" href="<?php echo e(BasePath::url('/admin/translation_status.php')); ?>"><?php echo e(__('tss_title')); ?></a></p>
     </div>
@@ -172,7 +208,7 @@ require_once ROOT_PATH . '/admin/includes/header.php';
             <tbody>
                 <?php foreach ($batches as $row): ?>
                 <tr class="border-t">
-                    <td class="px-4 py-2"><a class="text-primary hover:underline" href="?id=<?php echo (int) $row['id']; ?>"><?php echo e(__('tbt_batch', ['id' => (string) $row['id']])); ?></a> · <?php echo (int) $row['total']; ?></td>
+                    <td class="px-4 py-2"><a class="text-primary hover:underline" href="?id=<?php echo (int) $row['id']; ?>"><?php echo e(__('tbt_batch', ['id' => (string) $row['id']])); ?></a> · <span data-tbt-type="<?php echo e((string) $row['content_type']); ?>"><?php echo e($typeLabel((string) $row['content_type'])); ?></span> · <?php echo (int) $row['total']; ?></td>
                     <td class="px-4 py-2"><?php echo e($langNames((string) $row['langs'])); ?></td>
                     <td class="px-4 py-2"><?php echo e($statusLabels[$row['status']] ?? (string) $row['status']); ?></td>
                     <td class="px-4 py-2 text-gray-500"><?php echo e(date('Y-m-d H:i', (int) $row['created_at'])); ?></td>
@@ -184,10 +220,10 @@ require_once ROOT_PATH . '/admin/includes/header.php';
     </div>
     <?php else: ?>
     <p class="mb-4 text-sm"><a class="text-primary hover:underline" href="<?php echo e(BasePath::url('/admin/translation_tasks.php')); ?>">← <?php echo e(__('tbt_back')); ?></a></p>
-    <div class="bg-white rounded-lg shadow p-5 mb-4" id="tbtBatch" data-batch="<?php echo (int) $batch['id']; ?>">
+    <div class="bg-white rounded-lg shadow p-5 mb-4" id="tbtBatch" data-batch="<?php echo (int) $batch['id']; ?>" data-type="<?php echo e($batchType); ?>">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h2 class="font-semibold text-gray-800"><?php echo e(__('tbt_batch', ['id' => (string) $batch['id']])); ?></h2>
+                <h2 class="font-semibold text-gray-800"><?php echo e(__('tbt_batch', ['id' => (string) $batch['id']])); ?> · <?php echo e($typeLabel($batchType)); ?></h2>
                 <p class="text-sm text-gray-500"><?php echo e(__('tbt_langs')); ?>：<?php echo e($langNames((string) $batch['langs'])); ?></p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -207,7 +243,7 @@ require_once ROOT_PATH . '/admin/includes/header.php';
         <table class="w-full text-sm">
             <thead class="bg-gray-50 text-left text-gray-500">
                 <tr>
-                    <th class="px-4 py-2"><?php echo e(__('tbt_col_product')); ?></th>
+                    <th class="px-4 py-2"><?php echo e(__('tbt_col_' . $batchType)); ?></th>
                     <th class="px-4 py-2"><?php echo e(__('tbt_col_lang')); ?></th>
                     <th class="px-4 py-2"><?php echo e(__('tbt_col_status')); ?></th>
                     <th class="px-4 py-2"><?php echo e(__('tbt_col_note')); ?></th>
@@ -231,10 +267,10 @@ require_once ROOT_PATH . '/admin/includes/header.php';
     <script>
     const tbtLabels = <?php echo json_encode($statusLabels, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
     const tbtText = <?php echo json_encode(['open' => __('tbt_open'), 'review' => __('tbt_review'), 'running' => __('tbt_running')], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
-    const tbtEditUrl = <?php echo json_encode(BasePath::url('/admin/product_edit.php?id='), JSON_UNESCAPED_SLASHES); ?>;
+    const tbtEditUrl = <?php echo json_encode(BasePath::url($editUrls[$batchType]), JSON_UNESCAPED_SLASHES); ?>;
     const tbtOpen = ['pending', 'generating', 'generated'];
     let tbtState = <?php $initialCounts = $service->counts((int) $batch['id']); echo json_encode(['status' => (string) $batch['status'], 'counts' => (object) $initialCounts,
-        'items' => array_map($itemView, $service->items((int) $batch['id']))] + $batchView($batch, $initialCounts), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
+        'items' => array_map(static fn (array $item): array => $itemView($item, $batchType), $service->items((int) $batch['id']))] + $batchView($batch, $initialCounts), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
     let tbtLoop = false;
 
     function tbtCell(text, link) {

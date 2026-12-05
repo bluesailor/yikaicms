@@ -364,13 +364,17 @@ require ROOT_PATH . '/admin/includes/workflow_nav.php';   // 「文章列表 / �
     <div class="px-4 py-3 border-t flex items-center justify-between">
         <?php // 批量操作（借鉴 WordPress）：下拉选动作 + 应用按钮，替代并排按钮，
               // 避免误点破坏性操作，也便于以后加动作而不撑长工具栏 ?>
+        <?php // 批量翻译（2.4.0）：站点启用了第二种语言、账号能用 AI 翻译时出现（只翻默认语言的文章）
+              $tbtLangs = in_array('article', translationBatchTypes(), true) ? array_diff_key(enabledLanguages(), [(string) config('site_lang', 'zh-CN') => true]) : []; ?>
         <div class="flex items-center gap-2">
             <select id="bulkAction" aria-label="<?php echo e(__('admin_bulk_actions')); ?>" class="border rounded px-3 py-1.5 text-sm bg-white">
                 <option value=""><?php echo __('admin_bulk_actions'); ?></option>
                 <option value="batch_publish"><?php echo __('admin_published'); ?></option>
                 <option value="batch_unpublish"><?php echo __('admin_unpublished'); ?></option>
                 <?php if (hasPermission('delete_article')): ?><option value="batch_delete"><?php echo __('admin_move_to_trash'); ?></option><?php endif; ?>
+                <?php if ($tbtLangs !== []): ?><option value="batch_translate"><?php echo e(__('tbt_bulk')); ?></option><?php endif; ?>
             </select>
+            <?php if ($tbtLangs !== []): ?><a href="<?php echo e(BasePath::url('/admin/translation_tasks.php')); ?>" class="text-sm text-primary hover:underline"><?php echo e(__('tbt_title')); ?></a><?php endif; ?>
             <button onclick="applyBulk()" class="border px-4 py-1.5 rounded text-sm hover:bg-gray-50 text-gray-700"><?php echo __('admin_apply'); ?></button>
             <span id="bulkCount" class="text-xs text-gray-400"></span>
         </div>
@@ -460,6 +464,7 @@ document.addEventListener('change', function (e) {
 async function batchAction(action) {
     const ids = [...document.querySelectorAll('.row-check:checked')].map(cb => cb.value);
     if (!ids.length) { showMessage(<?= jsString(__('admin_please_select')) ?>, 'error'); return; }
+    if (action === 'batch_translate') { document.getElementById('tbtDialog').showModal(); return; }
     const labels = {
         batch_publish: <?= jsString(__('admin_published')) ?>,
         batch_unpublish: <?= jsString(__('admin_unpublished')) ?>,
@@ -470,6 +475,7 @@ async function batchAction(action) {
     if (data.code === 0) { showMessage(<?= jsString(__('admin_success')) ?>); setTimeout(() => location.reload(), 1000); }
 }
 </script>
+<?php require_once ROOT_PATH . '/admin/includes/batch_translate_dialog.php'; renderBatchTranslateDialog('article', $tbtLangs); ?>
 
 <?php adminModuleEnd(); ?>
 <?php require_once ROOT_PATH . '/admin/includes/footer.php'; ?>

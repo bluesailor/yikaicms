@@ -1,10 +1,13 @@
 <?php
 /**
- * 批量翻译任务（评审 T03，第一条切片：产品）。
+ * 批量翻译任务（评审 T03 起于产品；2.4.0 扩到文章与单页）。
  *
- * 一批 = 若干产品 × 若干目标语言，每个组合一项，逐项记状态：
+ * 一批 = 同一种内容（产品 / 文章 / 单页，存在 content_type）的若干条 × 若干目标语言，每个组合一项，逐项记状态：
  *   pending → generating（领取、带租约）→ generated（模型结果已落库）→ applied
  *   失败计次，满 3 次 failed；写库时源已变 → conflict；目标语言已有 → exists。
+ *   新建译文而目标语言还没有它的上级栏目 → blocked（不调模型、不占额度）；先翻译上级栏目，再点「重试」接着做，
+ *   写库时才发现上级没了的，已生成的结果留着，重试时直接写库，不再调模型。
+ * 三种内容共用同一套租约、额度、暂停 / 继续 / 重试与审阅规则；各自的表、标题列、单页正文行见 spec()。
  * 生成结果先落库再写内容：写库失败或进程中断后重试不再调模型；租约过期的项可被重新领取。
  * 两种批次：「翻译缺失项」只新建缺的译文（草稿），已有译文记 exists；
  * 「更新过期译文」（T04）只收原文改过的已有译文：建批时就带上 target_id——pending 且 target_id>0 即「更新这一条」。
@@ -36,6 +39,10 @@ final class TranslationBatches
      * 一条产品通常 2–6 次请求（每段正文一次、校对一次，修补与兼容重试另算），16 次够一项连同失败重试；这是防失控的上限，不是预估用量
      */
     public const REQUESTS_PER_ITEM = 16;
+    /** 批次可收的内容种类（translation_batches.content_type） */
+    public const TYPES = ['product', 'article', 'page'];
+    /** 等上级栏目的译文：error 记成 parent_missing:<上级栏目 id>，页面据此显示栏目名 */
+    public const PARENT_MISSING = 'parent_missing';
 
     /** @var Closure(array<string,mixed>, string, AiRequestContext): array<string,mixed> */
     private Closure $generator;
@@ -51,40 +58,69 @@ final class TranslationBatches
     }
 
     /**
-     * 建一批。源必须是站点默认语言的产品；已在别的未完成批次里的组合不再重复排队。
+     * 各种内容的读写口径，与单条「AI 翻译」（admin/includes/translate_action.php）、翻译工作中心（TranslationCoverage）一致：
+     * 产品与文章各在自己的表里、有回收站；单页是 type=page 的栏目行，标题、描述在栏目上，正文在栏目下的正文行。
+     * @return array{table:string,title:string,summary:string,trash:bool,row_type:?string,page:bool}
+     */
+    public static function spec(string $type): array
+    {
+        return match ($type) {
+            'product' => ['table' => 'products', 'title' => 'title', 'summary' => 'summary', 'trash' => true, 'row_type' => null, 'page' => false],
+            // 文章入口只收文章：案例等其它内容类型各有自己的权限，不借文章的批次翻译（同 translate_action 的 content_type 绑定）
+            'article' => ['table' => 'contents', 'title' => 'title', 'summary' => 'summary', 'trash' => true, 'row_type' => 'article', 'page' => false],
+            'page' => ['table' => 'channels', 'title' => 'name', 'summary' => 'description', 'trash' => false, 'row_type' => 'page', 'page' => true],
+            default => throw new InvalidArgumentException('translation_batch_type'),
+        };
+    }
+
+    /** 写库用的模型 */
+    private static function model(string $type): Model
+    {
+        return match ($type) {
+            'product' => productModel(),
+            'article' => contentModel(),
+            default => channelModel(),
+        };
+    }
+
+    /**
+     * 建一批。源必须是站点默认语言、属于这一种内容的记录；已在别的未完成批次里的组合不再重复排队。
      * missing：已有该语言版本的项记 exists。update：只收已有且原文改过的译文，其余跳过（不建项）。
-     * @param list<int> $productIds @param list<string> $langs 已校验过的目标语言
+     * @param list<int> $sourceIds @param list<string> $langs 已校验过的目标语言
+     * @param string $type 内容种类（self::TYPES）；调用方负责先按种类判权
      * @return array{batch_id:int,total:int,queued_elsewhere:int,not_source:int,not_outdated:int}
      */
-    public function create(int $adminId, array $productIds, array $langs, string $defaultLang, int $now, string $mode = 'missing'): array
+    public function create(int $adminId, array $sourceIds, array $langs, string $defaultLang, int $now, string $mode = 'missing', string $type = 'product'): array
     {
+        $spec = self::spec($type);
         $langs = array_values(array_unique(array_filter($langs, static fn (string $lang): bool => $lang !== '' && $lang !== $defaultLang)));
-        $productIds = array_values(array_unique(array_filter(array_map('intval', $productIds), static fn (int $id): bool => $id > 0)));
-        if ($langs === [] || $productIds === []) throw new InvalidArgumentException('translation_batch_empty');
+        $sourceIds = array_values(array_unique(array_filter(array_map('intval', $sourceIds), static fn (int $id): bool => $id > 0)));
+        if ($langs === [] || $sourceIds === []) throw new InvalidArgumentException('translation_batch_empty');
 
         $this->db->beginTransaction();
         try {
             $batchId = (int) $this->db->insert('translation_batches', [
-                'admin_id' => $adminId, 'content_type' => 'product', 'langs' => json_encode($langs, JSON_THROW_ON_ERROR),
+                'admin_id' => $adminId, 'content_type' => $type, 'langs' => json_encode($langs, JSON_THROW_ON_ERROR),
                 'status' => 'running', 'total' => 0, 'created_at' => $now, 'updated_at' => $now,
             ]);
             $total = $elsewhere = $notSource = $notOutdated = 0;
-            foreach ($productIds as $id) {
-                $src = $this->product($id);
+            foreach ($sourceIds as $id) {
+                $src = $this->source($type, $id);
                 if ($src === null || (string) $src['lang'] !== $defaultLang) {
                     $notSource++;
                     continue;
                 }
                 // 源行先挂上自己的翻译组，生成时记下的指纹与写库时一致
-                $this->db->execute('UPDATE ' . DB_PREFIX . 'products SET translation_group_id = id WHERE id = ? AND translation_group_id = 0', [$id]);
+                $this->db->execute('UPDATE ' . DB_PREFIX . $spec['table'] . ' SET translation_group_id = id WHERE id = ? AND translation_group_id = 0', [$id]);
+                if ((int) $src['translation_group_id'] === 0) $src['translation_group_id'] = $id;
                 foreach ($langs as $lang) {
-                    if ($this->openElsewhere($id, $lang)) {
+                    if ($this->openElsewhere($type, $id, $lang)) {
                         $elsewhere++;
                         continue;
                     }
-                    $existing = $this->existingTarget($id, $lang);
+                    $existing = $this->existingTarget($type, $id, $lang);
                     if ($mode === 'update') {
-                        if ($existing === 0 || !$this->outdated($src, $existing)) {
+                        if ($existing === 0 || !$this->outdated($type, $src, $existing)) {
                             $notOutdated++;
                             continue;
                         }
@@ -178,11 +214,24 @@ final class TranslationBatches
         };
     }
 
-    /** failed 与 conflict 重新排队；conflict 的旧结果作废（源已变，必须重新生成） */
+    /**
+     * failed、conflict 与 blocked 重新排队。conflict、failed 的旧结果作废（源已变或生成不合格，必须重新生成）；
+     * blocked（等上级栏目）的项若已有生成结果，直接回到 generated 写库，不再调模型——写库前照样核对原文指纹
+     */
     public function retry(int $batchId, int $now): int
     {
-        $n = $this->db->execute('UPDATE ' . DB_PREFIX . "translation_batch_items SET status = 'pending', attempts = 0, error = '', result_json = NULL, partial_json = NULL, source_fp = '', lease_until = 0, updated_at = ?"
-            . " WHERE batch_id = ? AND status IN ('failed', 'conflict')", [$now, $batchId]);
+        $t = DB_PREFIX . 'translation_batch_items';
+        $this->db->beginTransaction();
+        try {
+            $n = $this->db->execute("UPDATE {$t} SET status = 'generated', error = '', lease_until = 0, updated_at = ?"
+                . " WHERE batch_id = ? AND status = 'blocked' AND result_json IS NOT NULL AND source_fp <> ''", [$now, $batchId]);
+            $n += $this->db->execute("UPDATE {$t} SET status = 'pending', attempts = 0, error = '', result_json = NULL, partial_json = NULL, source_fp = '', lease_until = 0, updated_at = ?"
+                . " WHERE batch_id = ? AND status IN ('failed', 'conflict', 'blocked')", [$now, $batchId]);
+            $this->db->commit();
+        } catch (Throwable $error) {
+            $this->db->rollback();
+            throw $error;
+        }
         if ($n > 0) {
             // 人点了重试就是同意再花：请求额度至少留够这些项各 REQUESTS_PER_ITEM 次
             $this->db->execute('UPDATE ' . DB_PREFIX . "translation_batches SET status = 'running', note = '', updated_at = ?,"
@@ -258,7 +307,7 @@ final class TranslationBatches
         $this->db->beginTransaction();
         try {
             $n = $this->db->execute('UPDATE ' . DB_PREFIX . "translation_batches SET status = 'cancelled', updated_at = ? WHERE id = ? AND status IN ('running', 'paused')", [$now, $batchId]);
-            $this->db->execute('UPDATE ' . DB_PREFIX . "translation_batch_items SET status = 'cancelled', lease_until = 0, updated_at = ? WHERE batch_id = ? AND status IN ('pending', 'generating', 'generated')", [$now, $batchId]);
+            $this->db->execute('UPDATE ' . DB_PREFIX . "translation_batch_items SET status = 'cancelled', lease_until = 0, updated_at = ? WHERE batch_id = ? AND status IN ('pending', 'generating', 'generated', 'blocked')", [$now, $batchId]);
             if ($n === 1) $this->log($batchId, 0, 'cancelled', '', $now);
             $this->db->commit();
         } catch (Throwable $error) {
@@ -279,12 +328,20 @@ final class TranslationBatches
         return $this->db->fetchAll('SELECT * FROM ' . DB_PREFIX . 'translation_batches ORDER BY id DESC LIMIT ' . max(1, $limit));
     }
 
-    /** @return list<array<string,mixed>> 每项带源产品标题（不含生成结果全文） */
+    /** @return list<array<string,mixed>> 每项带源记录的标题（产品、文章的标题，单页的栏目名；不含生成结果全文） */
     public function items(int $batchId): array
     {
-        return $this->db->fetchAll('SELECT i.id, i.source_id, i.lang, i.status, i.attempts, i.target_id, i.error, p.title AS source_title'
-            . ' FROM ' . DB_PREFIX . 'translation_batch_items i LEFT JOIN ' . DB_PREFIX . 'products p ON p.id = i.source_id'
+        $spec = self::spec($this->batchType($batchId));
+        return $this->db->fetchAll('SELECT i.id, i.source_id, i.lang, i.status, i.attempts, i.target_id, i.error, p.' . $spec['title'] . ' AS source_title'
+            . ' FROM ' . DB_PREFIX . 'translation_batch_items i LEFT JOIN ' . DB_PREFIX . $spec['table'] . ' p ON p.id = i.source_id'
             . ' WHERE i.batch_id = ? ORDER BY i.id', [$batchId]);
+    }
+
+    /** 批次的内容种类；2.4.0 以前的批次都是产品。不认识的种类按产品处理，不让旧数据把页面弄崩 */
+    public function batchType(int $batchId): string
+    {
+        $type = (string) $this->db->fetchColumn('SELECT content_type FROM ' . DB_PREFIX . 'translation_batches WHERE id = ?', [$batchId]);
+        return in_array($type, self::TYPES, true) ? $type : 'product';
     }
 
     /** @return array<string,int> */
@@ -328,12 +385,16 @@ final class TranslationBatches
     private function generateItem(array $item, int $now): array|null|false
     {
         $id = (int) $item['id'];
-        $src = $this->product((int) $item['source_id']);
+        $batchId = (int) $item['batch_id'];
+        $type = $this->batchType($batchId);
+        $spec = self::spec($type);
+        $src = $this->source($type, (int) $item['source_id']);
         if ($src === null) {
             $this->markHeld($item, 'failed', ['error' => 'source_missing'], $now);
             return null;
         }
-        $existing = $this->existingTarget((int) $src['id'], (string) $item['lang']);
+        $lang = (string) $item['lang'];
+        $existing = $this->existingTarget($type, (int) $src['id'], $lang);
         if ((int) $item['target_id'] > 0) {
             // 更新项：译文在排队后被删掉了就不再生成
             if ($existing !== (int) $item['target_id']) {
@@ -343,9 +404,16 @@ final class TranslationBatches
         } elseif ($existing > 0) {
             $this->markHeld($item, 'exists', ['target_id' => $existing], $now);
             return null;
+        } elseif (($parent = TranslationWrite::missingParent($spec['table'], $src, $lang)) !== null) {
+            // 新建译文却还没有目标语言的上级栏目：不调模型、不占额度，等人先翻译上级栏目再点重试（2026-11-15 所有者裁决：不静默沿用、不自动建上级）。
+            // 这一次不算尝试，重试后照常有 3 次机会
+            if ($this->markHeld($item, 'blocked', ['attempts' => max(0, (int) $item['attempts'] - 1), 'error' => self::PARENT_MISSING . ':' . $parent['id'], 'partial_json' => null], $now)) {
+                $this->log($batchId, $id, 'blocked', $parent['name'], $now);
+            }
+            return null;
         }
         require_once ROOT_PATH . '/includes/content_translation.php';
-        $batchId = (int) $item['batch_id'];
+        $page = $spec['page'] ? $this->pageRow((int) $src['id']) : null;
         // 上次中断（额度暂停、服务商出错、执行器被杀）前已成功的模型回复：这次原样重放，不再发出、不再占额度。
         // 每收到一个成功回复就存进这一项（仍由本执行器持有时才写），接手的执行器从这里接着来
         $context = new AiRequestContext(fn (): bool => $this->reserveRequest($batchId), AiRequestContext::decodeReplies(
@@ -354,8 +422,9 @@ final class TranslationBatches
                 $this->db->update('translation_batch_items', ['partial_json' => AiRequestContext::encodeReplies($replies)],
                     'id = ? AND status = ? AND lease_until = ? AND attempts = ?', [$id, (string) $item['status'], (int) $item['lease_until'], (int) $item['attempts']]);
             });
+        $bodySource = $page ?? $src;
         try {
-            $translated = ($this->generator)(TranslationWrite::source($src, 'title', 'summary', $src, translationBodyField($src)), (string) $item['lang'], $context);
+            $translated = ($this->generator)(TranslationWrite::source($src, $spec['title'], $spec['summary'], $bodySource, translationBodyField($bodySource)), $lang, $context);
         } catch (AiRequestBudgetExhausted) {
             // 额度用完：这一项放回去、不算一次尝试；已成功的回复存下，继续时接着用
             $this->release($item, $now, ['partial_json' => AiRequestContext::encodeReplies($context->replies)]);
@@ -384,7 +453,7 @@ final class TranslationBatches
         // 调模型期间被取消、或租约过期被别的页面重新领走，这份结果就作废，不落库（评审 F03）
         $kept = $this->markHeld($item, 'generated', [
             'result_json' => json_encode($translated, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
-            'partial_json' => null, 'source_fp' => TranslationWrite::fingerprint($src), 'error' => '',
+            'partial_json' => null, 'source_fp' => self::sourceFp($src, $page), 'error' => '',
         ], $now, (int) $item['lease_until']);
         if (!$kept) return null;
         return $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'translation_batch_items WHERE id = ?', [$id]);
@@ -401,31 +470,38 @@ final class TranslationBatches
             $this->markHeld($item, 'pending', ['error' => 'result_unreadable'], $now);
             return;
         }
-        $src = $this->product((int) $row['source_id']);
+        $batchId = (int) $item['batch_id'];
+        $type = $this->batchType($batchId);
+        $spec = self::spec($type);
+        $src = $this->source($type, (int) $row['source_id']);
         if ($src === null) {
             $this->markHeld($item, 'failed', ['error' => 'source_missing'], $now);
             return;
         }
-        if (TranslationWrite::fingerprint($src) !== (string) $row['source_fp']) {
-            if ($this->markHeld($item, 'conflict', ['error' => 'source_changed'], $now)) $this->log((int) $item['batch_id'], $id, 'conflict', 'source_changed', $now);
+        $srcPage = $spec['page'] ? $this->pageRow((int) $src['id']) : null;
+        if (self::sourceFp($src, $srcPage) !== (string) $row['source_fp']) {
+            if ($this->markHeld($item, 'conflict', ['error' => 'source_changed'], $now)) $this->log($batchId, $id, 'conflict', 'source_changed', $now);
             return;
         }
         require_once ROOT_PATH . '/includes/content_translation.php';
         $lang = (string) $row['lang'];
         $groupId = (int) ($src['translation_group_id'] ?: $src['id']);
-        $bodyField = translationBodyField($src);
+        $bodyField = translationBodyField($srcPage ?? $src);
         $target = null;
+        $targetPage = null;
         if ((int) $row['target_id'] > 0) {
-            $target = $this->product((int) $row['target_id']);
+            $target = $this->source($type, (int) $row['target_id']);
             if ($target === null) {
                 $this->markHeld($item, 'failed', ['error' => 'target_missing'], $now);
                 return;
             }
+            // 写库层按 channel_id 取译文单页的正文行（ORDER BY id DESC），这里用同一口径，比对才对得上
+            if ($spec['page']) $targetPage = $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [(int) $target['id']]);
         }
         $read = [
-            'table' => 'products', 'model' => productModel(), 'lang' => $lang, 'group_id' => $groupId,
-            'src' => $src, 'src_page' => null, 'target' => $target, 'target_page' => null,
-            'title_key' => 'title', 'summary_key' => 'summary', 'body_field' => $bodyField,
+            'table' => $spec['table'], 'model' => self::model($type), 'lang' => $lang, 'group_id' => $groupId,
+            'src' => $src, 'src_page' => $srcPage, 'target' => $target, 'target_page' => $targetPage,
+            'title_key' => $spec['title'], 'summary_key' => $spec['summary'], 'body_field' => $bodyField,
         ];
         // 写内容与记「已写入」在同一事务里：先锁住这一项再确认没被取消、租约仍是自己的。
         // 取消要改这一行，会排在这次写库之后；只在写库前读一次状态不够，读完到写入之间仍可能被取消（评审 F03）
@@ -439,10 +515,23 @@ final class TranslationBatches
         try {
             $writer = new TranslationWrite($this->db);
             // 已有译文已发布、人改过或审过的不覆盖（写库层统一规则，见 TranslationWrite::apply），存为待审
-            $written = $writer->apply($read, $translated, TranslationWrite::newRow('products', $src, $translated, $lang, $groupId, 'title', 'summary', $bodyField), $guard, $settle);
+            // 已有译文时不用 newRow：它只在新建时用，而且新建时目标语言缺上级栏目会抛 translation_parent_missing
+            $newData = $target === null ? TranslationWrite::newRow($spec['table'], $src, $translated, $lang, $groupId, $spec['title'], $spec['summary'], $bodyField) : [];
+            $written = $writer->apply($read, $translated, $newData, $guard, $settle);
             if ($written['conflict'] === 'target_protected') {
                 $written = $writer->propose($read, $translated, $guard, $settle);
             }
+        } catch (DomainException $error) {
+            // 生成之后、写库之前，目标语言的上级栏目被删了：结果留着（result_json），等人补上上级栏目后点重试直接写库
+            if ($error->getMessage() === 'translation_parent_missing') {
+                $parent = TranslationWrite::missingParent($spec['table'], $src, $lang);
+                if ($this->markHeld($item, 'blocked', ['error' => self::PARENT_MISSING . ':' . (int) ($parent['id'] ?? 0)], $now)) {
+                    $this->log($batchId, $id, 'blocked', (string) ($parent['name'] ?? ''), $now);
+                }
+                return;
+            }
+            $this->markHeld($item, 'generated', ['error' => mb_substr($error->getMessage(), 0, 250)], $now);
+            return;
         } catch (Throwable $error) {
             // 结果还在，下一轮直接重试写库，不再调模型
             // 提交之后才抛错（例如提交后的回调）时这一项已是 applied，markHeld 对不上就不会把它改回去
@@ -453,7 +542,7 @@ final class TranslationBatches
             '', self::LEASE_LOST => null,   // 已在事务里记好；或这一项已不归本请求，什么都不动
             'target_exists' => $this->markHeld($item, 'exists', ['target_id' => $written['id'], 'error' => ''], $now),
             default => $this->markHeld($item, 'conflict', ['error' => $written['conflict']], $now)
-                && $this->log((int) $item['batch_id'], $id, 'conflict', (string) $written['conflict'], $now),
+                && $this->log($batchId, $id, 'conflict', (string) $written['conflict'], $now),
         };
     }
 
@@ -535,31 +624,59 @@ final class TranslationBatches
         return (string) $this->db->fetchColumn('SELECT status FROM ' . DB_PREFIX . 'translation_batches WHERE id = ?', [$batchId]);
     }
 
-    /** @return array<string,mixed>|null 未删除的产品 */
-    private function product(int $id): ?array
+    /** @return array<string,mixed>|null 这一种内容里未删除的一条（文章、单页还要类型对得上） */
+    private function source(string $type, int $id): ?array
     {
-        return $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'products WHERE id = ? AND deleted_at IS NULL', [$id]);
+        $spec = self::spec($type);
+        $where = ($spec['trash'] ? ' AND deleted_at IS NULL' : '') . ($spec['row_type'] !== null ? ' AND type = ?' : '');
+        return $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . $spec['table'] . ' WHERE id = ?' . $where,
+            $spec['row_type'] !== null ? [$id, $spec['row_type']] : [$id]);
     }
 
-    /** 源产品在目标语言的现有译文 id（回收站里的不算），没有返回 0 */
-    private function existingTarget(int $sourceId, string $lang): int
+    /** 单页栏目下的正文行：与单条「AI 翻译」取同一行（置顶优先、再取最新） @return array<string,mixed>|null */
+    private function pageRow(int $channelId): ?array
     {
-        $groupId = (int) ($this->db->fetchColumn('SELECT translation_group_id FROM ' . DB_PREFIX . 'products WHERE id = ?', [$sourceId]) ?: $sourceId);
-        return (int) ($this->db->fetchColumn('SELECT id FROM ' . DB_PREFIX . 'products WHERE translation_group_id = ? AND lang = ? AND id <> ? AND deleted_at IS NULL LIMIT 1', [$groupId, $lang, $sourceId]) ?: 0);
+        return $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY is_top DESC, id DESC LIMIT 1', [$channelId]);
+    }
+
+    /**
+     * 生成时记下、写库前核对的原文指纹。产品、文章就是整行指纹（与 2.4.0 以前的批次存的值相同，升级后照样续跑）；
+     * 单页的正文在正文行里，两行一起算：只改了单页正文也会被发现
+     * @param array<string,mixed> $src @param array<string,mixed>|null $page
+     */
+    private static function sourceFp(array $src, ?array $page): string
+    {
+        $row = TranslationWrite::fingerprint($src);
+        return $page === null ? $row : hash('sha256', $row . ':' . TranslationWrite::fingerprint($page));
+    }
+
+    /** 源记录在目标语言的现有译文 id（回收站里的不算），没有返回 0 */
+    private function existingTarget(string $type, int $sourceId, string $lang): int
+    {
+        $spec = self::spec($type);
+        $table = DB_PREFIX . $spec['table'];
+        $groupId = (int) ($this->db->fetchColumn("SELECT translation_group_id FROM {$table} WHERE id = ?", [$sourceId]) ?: $sourceId);
+        return (int) ($this->db->fetchColumn("SELECT id FROM {$table} WHERE translation_group_id = ? AND lang = ? AND id <> ?"
+            . ($spec['trash'] ? ' AND deleted_at IS NULL' : '') . ' LIMIT 1', [$groupId, $lang, $sourceId]) ?: 0);
     }
 
     /** 已有译文的原文在生成/审阅之后改过（未追踪的译文不知道来历，不算） @param array<string,mixed> $src */
-    private function outdated(array $src, int $targetId): bool
+    private function outdated(string $type, array $src, int $targetId): bool
     {
-        $link = (new TranslationState($this->db))->link('products', $targetId);
-        $target = $this->product($targetId);
+        $spec = self::spec($type);
+        $link = (new TranslationState($this->db))->link($spec['table'], $targetId);
+        $target = $this->source($type, $targetId);
         if ($link === null || $target === null) return false;
-        return TranslationState::status($link, TranslationState::rowPrint($src, 'title', 'summary'), TranslationState::rowPrint($target, 'title', 'summary'))['outdated'];
+        // 单页的正文行与翻译工作中心同一口径（ORDER BY id DESC），这样两处对「过期」的判断一致
+        $body = fn (array $row): ?array => $spec['page'] ? $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [(int) $row['id']]) : null;
+        return TranslationState::status($link, TranslationState::rowPrint($src, $spec['title'], $spec['summary'], $body($src)),
+            TranslationState::rowPrint($target, $spec['title'], $spec['summary'], $body($target)))['outdated'];
     }
 
-    private function openElsewhere(int $sourceId, string $lang): bool
+    /** 同一种内容的同一条、同一语言已在别的未完成批次里（不同种类的编号互不相干） */
+    private function openElsewhere(string $type, int $sourceId, string $lang): bool
     {
         return (bool) $this->db->fetchColumn('SELECT 1 FROM ' . DB_PREFIX . 'translation_batch_items i JOIN ' . DB_PREFIX . 'translation_batches b ON b.id = i.batch_id'
-            . " WHERE i.source_id = ? AND i.lang = ? AND i.status IN ('pending', 'generating', 'generated') AND b.status IN ('running', 'paused') LIMIT 1", [$sourceId, $lang]);
+            . " WHERE i.source_id = ? AND i.lang = ? AND b.content_type = ? AND i.status IN ('pending', 'generating', 'generated') AND b.status IN ('running', 'paused') LIMIT 1", [$sourceId, $lang, $type]);
     }
 }

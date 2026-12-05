@@ -47,6 +47,8 @@ try {
   run(['tests/fixtures/product-drafts-mysql.php', 'concurrency'], '09-concurrency', true);
   // 2.3.4 structured values: two language versions, forced failure while writing values, pre-2.3.4 drafts and history
   run(['tests/fixtures/product-drafts-mysql.php', 'spec-drafts'], '10-spec-drafts', true);
+  // 2.4.0 article and page batches next to a product batch: racing workers, missing parent channel, killed worker
+  run(['tests/fixtures/product-drafts-mysql.php', 'content-workers'], '11-content-workers', true);
   report.passed = true;
 } catch (error) {
   report.error = error.message;

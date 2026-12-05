@@ -449,6 +449,9 @@ if ($action === 'provision') {
 } elseif ($action === 'spec-drafts') {
     // 2.3.4 structured values in drafts, preview, apply and restore (own file: shares $check / $output with this one)
     require __DIR__ . '/product-spec-drafts-mysql.php';
+} elseif ($action === 'content-workers') {
+    // 2.4.0 article and page batches: racing workers, missing parent channel, killed worker (own file: shares $check / $output with this one)
+    require __DIR__ . '/translation-content-mysql.php';
 }
 
 if ($action !== 'worker' && $action !== 'tworker' && $action !== 'spec-preview') {

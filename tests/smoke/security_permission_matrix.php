@@ -108,6 +108,8 @@ try {
         ['proposal-preview','GET','/admin/ai_proposals.php?preview='.$item,null,['admin']],
         ['proposal-apply','POST','/admin/ai_proposals.php',['action'=>'apply','item_ids'=>[$item]],['admin']],
         ['translation-batch-create','POST','/admin/translation_tasks.php',['action'=>'create','ids'=>[1],'langs'=>['en']],['admin']],
+        ['translation-batch-create-article','POST','/admin/translation_tasks.php',['action'=>'create','type'=>'article','ids'=>[1],'langs'=>['en']],['admin','article']],
+        ['translation-batch-create-page','POST','/admin/translation_tasks.php',['action'=>'create','type'=>'page','ids'=>[1],'langs'=>['en']],['admin']],
         ['translation-batch-step','POST','/admin/translation_tasks.php',['action'=>'step','batch_id'=>1],['admin']],
         ['translation-batch-status','POST','/admin/translation_tasks.php',['action'=>'status','batch_id'=>1],['admin']],
         ['translation-status','GET','/admin/translation_status.php',null,['admin','article','page','other']],
