@@ -99,7 +99,7 @@ final class TranslationPublish
     private function pageBody(array $spec, array $row): ?array
     {
         if (!$spec['pages'] || ($row['type'] ?? '') !== 'page') return null;
-        return $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [(int) $row['id']]);
+        return TranslationState::pageBody($this->db, (int) $row['id']);
     }
 
     /** 默认的发布动作：与后台列表页「发布」同一条路 @param array<string,mixed> $row */

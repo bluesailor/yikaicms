@@ -131,6 +131,44 @@ final class TranslationBatchesContentTest extends TestCase
         self::assertSame([['文章一'], ['下载中心']], $r['item_titles'], '列表显示各自的标题列');
     }
 
+    public function testPageUpdatesReadAndWriteTheBodyRowThePageEditorOpens(): void
+    {
+        $r = $this->probe('pinned_body');
+        foreach (['machine' => '译文栏目下两行正文', 'source_rows' => '原文栏目下也有两行正文'] as $kind => $why) {
+            $m = $r[$kind];
+            self::assertSame(0, $m['outdated_before_edit'], $why . '：都没改，不算过期');
+            self::assertSame(1, $m['outdated_after_edit'], $why . '：只改了编辑页打开的那一行原文，算过期');
+            self::assertSame('applied', $m['item'], $why);
+            self::assertTrue($m['editor_row_is_pinned'], $why . '：重新打开编辑页仍是置顶的那一行');
+            self::assertSame('<p>[en] 新版正文</p>', $m['editor_body'], $why . '：新译文写进编辑页打开的那一行');
+            self::assertTrue($m['secondary_unchanged'], $why . '：另一行正文一个字都不动');
+            self::assertSame('<p>[en] 原文页面正文</p>', $m['secondary_body'], $why);
+        }
+
+        foreach (['published' => '编辑页那一行已发布', 'edited' => '编辑页那一行人改过'] as $kind => $why) {
+            $p = $r[$kind];
+            self::assertSame(1, $p['outdated_after_edit'], $why);
+            self::assertSame('proposed', $p['item'], $why . '：新译文存为待审');
+            self::assertTrue($p['pinned_unchanged'], $why . '：这一行不动');
+            self::assertTrue($p['secondary_unchanged'], $why . '：另一行也不动');
+            self::assertSame('<p>[en] 新版正文</p>', $p['proposal_content'], $why);
+        }
+    }
+
+    public function testRepliesSavedBeforeTheParentWentMissingAreReplayedAfterRetry(): void
+    {
+        $r = $this->probe('blocked_keeps_replies');
+        self::assertSame(['status' => 'pending', 'saved' => 1, 'sends' => ['part1' => 1, 'part2' => 1]], $r['after_failure'], '第二次请求中断：第一次的回复存着');
+        self::assertSame(['status' => 'blocked', 'saved' => 1, 'sends' => ['part1' => 1, 'part2' => 1], 'requests' => 2], $r['blocked'],
+            '进入等上级栏目：不发请求，存下的回复留着');
+        self::assertSame(1, $r['retried']);
+        self::assertSame(1, $r['saved_after_retry'], '点重试也不丢存下的回复');
+        self::assertSame('applied', $r['done']['status']);
+        self::assertSame(['part1' => 1, 'part2' => 2], $r['done']['sends'], '第一次请求只发过一次，只补发了第二次');
+        self::assertSame(3, $r['done']['batch']['requests'], '整批一共发出 3 次请求');
+        self::assertSame([['title' => '[en] 产品手册', 'channel_id' => $r['news_en2']]], $r['en'], '只写了一份译文，挂在补回的栏目下');
+    }
+
     public function testPauseResumeAndCancelWorkTheSameForArticles(): void
     {
         $r = $this->probe('pause_resume');

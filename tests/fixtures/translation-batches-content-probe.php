@@ -293,6 +293,102 @@ switch ((string) ($argv[1] ?? '')) {
         $out['after_cancel'] = $items($blocked['batch_id']);
         break;
 
+    case 'pinned_body':
+        // 单页栏目下有两行正文：编辑页打开的是置顶的那一行（编号更小），另有一行更新、未置顶的草稿，文字相同。
+        // 读原文、判断过期、指纹、保护、写库都要落在编辑页打开的那一行（Codex 12-05 在 14982cff 上复现：写进了另一行）
+        $editorBody = static fn (int $channelId): ?array => db()->fetchOne('SELECT * FROM yikai_contents WHERE channel_id = ? ORDER BY is_top DESC, id DESC LIMIT 1', [$channelId]);
+        $bodyRow = static fn (int $channelId, string $lang, string $content, int $top, int $status): int => (int) contentModel()->create([
+            'title' => 'T', 'summary' => 'S', 'content' => $content, 'slug' => 'pg-' . bin2hex(random_bytes(3)), 'channel_id' => $channelId, 'type' => 'page',
+            'lang' => $lang, 'is_top' => $top, 'status' => $status, 'created_at' => $now, 'updated_at' => $now]);
+        // $twoSourceRows：原文栏目下也有一行更新、未置顶的正文（文字相同），用来看「只改了编辑页那一行原文」能不能被判为过期
+        $variant = static function (string $name, string $kind, bool $twoSourceRows = false) use ($channel, $bodyRow, $editorBody, $generator, $items, $now): array {
+            $src = $channel($name, 'zh-CN', 0, 'page');
+            $srcPinned = $bodyRow($src, 'zh-CN', '<p>原文页面正文</p>', 1, 1);
+            if ($twoSourceRows) $bodyRow($src, 'zh-CN', '<p>原文页面正文</p>', 0, 0);
+            $en = $channel('[en] ' . $name, 'en', $src, 'page');
+            db()->execute('UPDATE yikai_channels SET status = 0 WHERE id = ?', [$en]);   // 译文栏目是草稿
+            $enPinned = $bodyRow($en, 'en', '<p>[en] 原文页面正文</p>', 1, $kind === 'published' ? 1 : 0);
+            $enSecondary = $bodyRow($en, 'en', '<p>[en] 原文页面正文</p>', 0, 0);
+            (new TranslationState(db()))->recordMachine('channels', $en, $src, 'en',
+                TranslationState::rowFingerprint(channelModel()->find($src), 'name', 'description', contentModel()->find($srcPinned)),
+                TranslationState::rowFingerprint(channelModel()->find($en), 'name', 'description', contentModel()->find($enPinned)), $now);
+            // 人改过编辑页打开的那一行（另一行没动）
+            if ($kind === 'edited') db()->execute('UPDATE yikai_contents SET content = ? WHERE id = ?', ['<p>Edited by hand</p>', $enPinned]);
+            $svc = new TranslationBatches(db(), $generator());
+            $r = ['outdated_before_edit' => $svc->create(1, [$src], ['en'], 'zh-CN', $now, 'update', 'page')['total']];
+            // 只改编辑页打开的那一行原文
+            db()->execute('UPDATE yikai_contents SET content = ? WHERE id = ?', ['<p>新版正文</p>', $srcPinned]);
+            $pinnedBefore = contentModel()->find($enPinned);
+            $secondaryBefore = contentModel()->find($enSecondary);
+            $created = $svc->create(1, [$src], ['en'], 'zh-CN', $now + 1, 'update', 'page');
+            $svc->step($created['batch_id'], 30, static fn (): int => $now + 1);
+            $link = db()->fetchOne("SELECT proposal_json FROM yikai_translation_links WHERE table_name = 'channels' AND target_id = ?", [$en]);
+            return $r + [
+                'outdated_after_edit' => $created['total'],
+                'item' => $items($created['batch_id'])[0]['status'] ?? null,
+                'editor_row_is_pinned' => (int) ($editorBody($en)['id'] ?? 0) === $enPinned,
+                'editor_body' => (string) ($editorBody($en)['content'] ?? ''),
+                'pinned_unchanged' => TranslationWrite::fingerprint($pinnedBefore) === TranslationWrite::fingerprint(contentModel()->find($enPinned)),
+                'secondary_unchanged' => TranslationWrite::fingerprint($secondaryBefore) === TranslationWrite::fingerprint(contentModel()->find($enSecondary)),
+                'secondary_body' => (string) contentModel()->find($enSecondary)['content'],
+                'proposal_content' => (string) (json_decode((string) ($link['proposal_json'] ?? ''), true)['content'] ?? ''),
+            ];
+        };
+        $out['machine'] = $variant('关于本公司', 'machine');
+        $out['source_rows'] = $variant('企业文化', 'machine', true);
+        $out['published'] = $variant('服务条款', 'published');
+        $out['edited'] = $variant('隐私声明', 'edited');
+        break;
+
+    case 'blocked_keeps_replies':
+        // 两次模型请求的文章：第一次成功并存下回复，第二次网络中断；退避期间目标语言栏目被删，到点再跑时进入「等上级栏目」。
+        // 存下的回复要留着：补回栏目、点重试后只补发第二次（Codex 12-05 在 14982cff 上复现：第一次被重发）
+        $news = $channel('新闻');
+        $newsEn = $channel('News', 'en', $news);
+        $a = $article('产品手册', $news);
+        $sends = ['part1' => 0, 'part2' => 0];
+        $failPart2 = 1;
+        $svc = new TranslationBatches(db(), static function (array $source, string $lang, AiRequestContext $context) use (&$sends, &$failPart2): array {
+            $parts = [];
+            foreach (['part1', 'part2'] as $part) {
+                $key = AiRequestContext::key($part . ':' . $source['title'] . '→' . $lang, 'system', 0.2, true);
+                if (isset($context->replies[$key])) {
+                    $context->replayed++;
+                    $parts[$part] = $context->replies[$key]['content'];
+                    continue;
+                }
+                $context->beforeRequest();
+                $sends[$part]++;
+                if ($part === 'part2' && $failPart2-- > 0) {
+                    $context->interrupted = true;   // 与 AiService 一致：没拿到回复
+                    throw new RuntimeException('connection reset');
+                }
+                $context->interrupted = false;
+                $context->remember($key, "[{$lang}] {$part}");
+                $parts[$part] = "[{$lang}] {$part}";
+            }
+            return ['title' => "[{$lang}] " . $source['title'], 'summary' => $parts['part1'], 'content' => '<p>' . $parts['part2'] . '</p>'];
+        });
+        $saved = static fn (int $batch): int => count(AiRequestContext::decodeReplies((string) db()->fetchColumn('SELECT partial_json FROM yikai_translation_batch_items WHERE batch_id = ?', [$batch])));
+        $created = $svc->create(1, [$a], ['en'], 'zh-CN', $now, 'missing', 'article');
+        $id = $created['batch_id'];
+        $svc->step($id, 30, static fn (): int => $now);
+        $out['after_failure'] = ['status' => $items($id)[0]['status'], 'saved' => $saved($id), 'sends' => $sends];
+        // 退避还没到：删掉英文栏目
+        db()->execute('DELETE FROM yikai_channels WHERE id = ?', [$newsEn]);
+        $later = $now + TranslationBatches::backoff(1) + 1;
+        $svc->step($id, 30, static fn (): int => $later);
+        $out['blocked'] = ['status' => $items($id)[0]['status'], 'saved' => $saved($id), 'sends' => $sends, 'requests' => $batchRow($id)['requests']];
+        // 补回英文栏目，点重试
+        $newsEn2 = $channel('News', 'en', $news);
+        $out['retried'] = $svc->retry($id, $later + 10);
+        $out['saved_after_retry'] = $saved($id);
+        $svc->step($id, 30, static fn (): int => $later + 10);
+        $out['done'] = ['status' => $items($id)[0]['status'], 'sends' => $sends, 'batch' => $batchRow($id)];
+        $out['en'] = array_map(static fn (array $row): array => ['title' => $row['title'], 'channel_id' => (int) $row['channel_id']], $articlesIn('en'));
+        $out['news_en2'] = $newsEn2;
+        break;
+
     default:
         fwrite(STDERR, "unknown scenario\n");
         exit(2);

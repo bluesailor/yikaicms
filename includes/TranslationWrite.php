@@ -382,10 +382,10 @@ final class TranslationWrite
         return TranslationState::rowFingerprint($row, $read['title_key'], $read['summary_key'], $read['src_page'] !== null ? $this->pageRow($id, false) : null);
     }
 
-    /** @return array<string,mixed>|null 单页栏目下的正文行 */
+    /** @return array<string,mixed>|null 单页栏目下编辑页打开的那一行正文（TranslationState::pageBody） */
     private function pageRow(int $channelId, bool $lock): ?array
     {
-        $page = $this->db->fetchOne('SELECT id FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [$channelId]);
+        $page = TranslationState::pageBody($this->db, $channelId);
         if (!$page) return null;
         return $lock ? $this->db->lockRow('contents', (int) $page['id']) : $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE id = ?', [(int) $page['id']]);
     }
@@ -560,8 +560,7 @@ final class TranslationWrite
         }
         $page = null;
         if ($read['src_page'] !== null) {
-            $page = $this->db->fetchOne('SELECT id FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [$id]);
-            $page = $page ? $this->db->lockRow('contents', (int) $page['id']) : null;
+            $page = $this->pageRow($id, true);
             if (self::fingerprint($page) !== self::fingerprint($read['target_page'])) return $none('target_changed', $id);
         }
         return ['conflict' => '', 'id' => $id, 'target' => $target, 'target_page' => $page];

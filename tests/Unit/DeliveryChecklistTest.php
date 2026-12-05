@@ -17,7 +17,7 @@ final class DeliveryChecklistTest extends TestCase
     {
         return [
             "CREATE TABLE settings (id INTEGER PRIMARY KEY AUTOINCREMENT, \"group\" TEXT DEFAULT 'basic', \"key\" TEXT UNIQUE, value TEXT, type TEXT DEFAULT 'text', name TEXT DEFAULT '', tip TEXT DEFAULT '', options TEXT, sort_order INT DEFAULT 0)",
-            "CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, title TEXT, summary TEXT DEFAULT '', content TEXT DEFAULT '', status INTEGER DEFAULT 1, deleted_at INTEGER DEFAULT NULL)",
+            "CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, title TEXT, summary TEXT DEFAULT '', content TEXT DEFAULT '', status INTEGER DEFAULT 1, is_top INTEGER DEFAULT 0, deleted_at INTEGER DEFAULT NULL)",
         ];
     }
 
@@ -154,7 +154,7 @@ final class DeliveryChecklistTest extends TestCase
     public function testArticlesAndChannelsAreCountedSeparatelyFromProducts(): void
     {
         db()->execute("CREATE TABLE channels (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, parent_id INTEGER DEFAULT 0, name TEXT, description TEXT DEFAULT '', content TEXT DEFAULT '', type TEXT DEFAULT 'list', status INTEGER DEFAULT 1)");
-        db()->execute("CREATE TABLE contents (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, channel_id INTEGER DEFAULT 0, type TEXT DEFAULT 'article', title TEXT, summary TEXT DEFAULT '', content TEXT DEFAULT '', status INTEGER DEFAULT 1, deleted_at INTEGER DEFAULT NULL)");
+        db()->execute("CREATE TABLE contents (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, channel_id INTEGER DEFAULT 0, type TEXT DEFAULT 'article', title TEXT, summary TEXT DEFAULT '', content TEXT DEFAULT '', status INTEGER DEFAULT 1, is_top INTEGER DEFAULT 0, deleted_at INTEGER DEFAULT NULL)");
         try {
             // 栏目：「关于」单页有已发布的英文版；「新闻」没有英文版
             db()->execute("INSERT INTO channels (id, lang, translation_group_id, name, type, status) VALUES (1, 'zh-CN', 0, '关于', 'page', 1), (2, 'zh-CN', 0, '新闻', 'list', 1), (3, 'en', 1, 'About', 'page', 1), (4, 'zh-CN', 0, '未启用', 'list', 0)");
@@ -194,7 +194,7 @@ final class DeliveryChecklistTest extends TestCase
     {
         db()->execute("CREATE TABLE product_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, parent_id INTEGER DEFAULT 0, name TEXT, description TEXT DEFAULT '', status INTEGER DEFAULT 1)");
         db()->execute("CREATE TABLE channels (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, parent_id INTEGER DEFAULT 0, name TEXT, description TEXT DEFAULT '', content TEXT DEFAULT '', type TEXT DEFAULT 'list', status INTEGER DEFAULT 1)");
-        db()->execute("CREATE TABLE contents (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, channel_id INTEGER DEFAULT 0, type TEXT DEFAULT 'article', title TEXT, summary TEXT DEFAULT '', content TEXT DEFAULT '', status INTEGER DEFAULT 1, deleted_at INTEGER DEFAULT NULL)");
+        db()->execute("CREATE TABLE contents (id INTEGER PRIMARY KEY AUTOINCREMENT, lang TEXT, translation_group_id INTEGER DEFAULT 0, channel_id INTEGER DEFAULT 0, type TEXT DEFAULT 'article', title TEXT, summary TEXT DEFAULT '', content TEXT DEFAULT '', status INTEGER DEFAULT 1, is_top INTEGER DEFAULT 0, deleted_at INTEGER DEFAULT NULL)");
         try {
             // 产品：日文版已发布，产品译文齐了
             db()->execute("INSERT INTO products (id, lang, translation_group_id, title, status) VALUES (1, 'zh-CN', 1, '回转支承', 1), (2, 'ja', 1, '旋回輪', 1)");

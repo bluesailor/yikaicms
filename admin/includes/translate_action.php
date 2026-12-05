@@ -82,13 +82,14 @@ if ($existing && !$retranslate) {
 $target = $existing ? $model->find((int) $existing['id']) : null;
 if ($target) requireTranslationPermission($table, $target, (string) ($langSwitcher['content_type'] ?? ''));
 
-$pageContent = null;
-if ($table === 'channels' && ($src['type'] ?? '') === 'page') {
-    $pageContent = contentModel()->queryOne('SELECT * FROM ' . contentModel()->tableName() . ' WHERE channel_id = ? ORDER BY is_top DESC, id DESC LIMIT 1', [$srcId]);
-}
-$bodySource = $pageContent ?: $src;
 require_once ROOT_PATH . '/includes/content_translation.php';
 require_once ROOT_PATH . '/includes/TranslationWrite.php';
+// 单页的正文行：原文与译文都取编辑页打开的那一行（TranslationState::pageBody）
+$pageContent = null;
+if ($table === 'channels' && ($src['type'] ?? '') === 'page') {
+    $pageContent = TranslationState::pageBody(db(), $srcId);
+}
+$bodySource = $pageContent ?: $src;
 // 新建译文前：目标语言里还没有它所在的栏目（或上级栏目、上级分类）就不建，提示先翻译上级。
 // 放在调模型之前，不为一条存不进去的译文花翻译请求（2026-11-15 所有者裁决）
 if ($target === null) {
@@ -104,7 +105,7 @@ $translationRead = [
     'table' => $table, 'model' => $model, 'lang' => $toLang, 'group_id' => $groupId,
     'src' => ['translation_group_id' => $groupId] + $src, 'src_page' => $pageContent,
     'target' => $target,
-    'target_page' => $target && $pageContent ? contentModel()->queryOne('SELECT * FROM ' . contentModel()->tableName() . ' WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [(int) $target['id']]) : null,
+    'target_page' => $target && $pageContent ? TranslationState::pageBody(db(), (int) $target['id']) : null,
     'title_key' => $titleKey, 'summary_key' => $summKey, 'body_field' => $bodyField,
     // 调用页有没有逐字段审阅界面（lang_switcher_edit）。没有的（产品分类列表）不存看不到的待审结果
     'review_ui' => ($langSwitcher['review_ui'] ?? true) !== false,

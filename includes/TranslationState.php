@@ -66,6 +66,17 @@ final class TranslationState
     }
 
     /**
+     * 单页栏目下的正文行：置顶优先、再取最新，与单页编辑页（admin/page_edit.php）打开的是同一行。
+     * 一个栏目下可能有好几行正文；翻译的读原文、判断过期、指纹、保护与写库都按这一行，
+     * 新译文才会写进编辑页看到的那一行，而不是另一行没人看的草稿（2.4.0 评审：原来有几处按 id DESC 取）。
+     * @return array<string,mixed>|null
+     */
+    public static function pageBody(Database $db, int $channelId): ?array
+    {
+        return $db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY is_top DESC, id DESC LIMIT 1', [$channelId]);
+    }
+
+    /**
      * 一行内容的可翻译字段指纹（单页的正文在栏目下的正文行里，传 $bodyRow）。存库用这个。
      * @param array<string,mixed> $row @param array<string,mixed>|null $bodyRow
      */

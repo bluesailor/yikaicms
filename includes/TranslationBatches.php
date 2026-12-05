@@ -215,8 +215,9 @@ final class TranslationBatches
     }
 
     /**
-     * failed、conflict 与 blocked 重新排队。conflict、failed 的旧结果作废（源已变或生成不合格，必须重新生成）；
-     * blocked（等上级栏目）的项若已有生成结果，直接回到 generated 写库，不再调模型——写库前照样核对原文指纹
+     * failed、conflict 与 blocked 重新排队。conflict、failed 的旧结果与存下的回复都作废（源已变或生成不合格，必须重新生成）；
+     * blocked（等上级栏目）的项若已有生成结果，直接回到 generated 写库，不再调模型——写库前照样核对原文指纹；
+     * 还没生成完的，存下的回复留着，重新生成时只补发没拿到回复的请求
      */
     public function retry(int $batchId, int $now): int
     {
@@ -225,8 +226,10 @@ final class TranslationBatches
         try {
             $n = $this->db->execute("UPDATE {$t} SET status = 'generated', error = '', lease_until = 0, updated_at = ?"
                 . " WHERE batch_id = ? AND status = 'blocked' AND result_json IS NOT NULL AND source_fp <> ''", [$now, $batchId]);
+            $n += $this->db->execute("UPDATE {$t} SET status = 'pending', attempts = 0, error = '', result_json = NULL, source_fp = '', lease_until = 0, updated_at = ?"
+                . " WHERE batch_id = ? AND status = 'blocked'", [$now, $batchId]);
             $n += $this->db->execute("UPDATE {$t} SET status = 'pending', attempts = 0, error = '', result_json = NULL, partial_json = NULL, source_fp = '', lease_until = 0, updated_at = ?"
-                . " WHERE batch_id = ? AND status IN ('failed', 'conflict', 'blocked')", [$now, $batchId]);
+                . " WHERE batch_id = ? AND status IN ('failed', 'conflict')", [$now, $batchId]);
             $this->db->commit();
         } catch (Throwable $error) {
             $this->db->rollback();
@@ -406,8 +409,9 @@ final class TranslationBatches
             return null;
         } elseif (($parent = TranslationWrite::missingParent($spec['table'], $src, $lang)) !== null) {
             // 新建译文却还没有目标语言的上级栏目：不调模型、不占额度，等人先翻译上级栏目再点重试（2026-11-15 所有者裁决：不静默沿用、不自动建上级）。
-            // 这一次不算尝试，重试后照常有 3 次机会
-            if ($this->markHeld($item, 'blocked', ['attempts' => max(0, (int) $item['attempts'] - 1), 'error' => self::PARENT_MISSING . ':' . $parent['id'], 'partial_json' => null], $now)) {
+            // 这一次不算尝试，重试后照常有 3 次机会。之前已成功的模型回复（partial_json）原样留着：
+            // 等的是上级栏目，回复本身没问题，补上栏目重试时接着重放、不再重发（回复按请求内容记键，原文改过就对不上、自然重发）
+            if ($this->markHeld($item, 'blocked', ['attempts' => max(0, (int) $item['attempts'] - 1), 'error' => self::PARENT_MISSING . ':' . $parent['id']], $now)) {
                 $this->log($batchId, $id, 'blocked', $parent['name'], $now);
             }
             return null;
@@ -495,8 +499,8 @@ final class TranslationBatches
                 $this->markHeld($item, 'failed', ['error' => 'target_missing'], $now);
                 return;
             }
-            // 写库层按 channel_id 取译文单页的正文行（ORDER BY id DESC），这里用同一口径，比对才对得上
-            if ($spec['page']) $targetPage = $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [(int) $target['id']]);
+            // 译文单页的正文行：与写库层、编辑页同一行（TranslationState::pageBody），比对才对得上
+            if ($spec['page']) $targetPage = $this->pageRow((int) $target['id']);
         }
         $read = [
             'table' => $spec['table'], 'model' => self::model($type), 'lang' => $lang, 'group_id' => $groupId,
@@ -633,10 +637,10 @@ final class TranslationBatches
             $spec['row_type'] !== null ? [$id, $spec['row_type']] : [$id]);
     }
 
-    /** 单页栏目下的正文行：与单条「AI 翻译」取同一行（置顶优先、再取最新） @return array<string,mixed>|null */
+    /** 单页栏目下的正文行：编辑页打开的那一行，原文与译文都按它取（见 TranslationState::pageBody） @return array<string,mixed>|null */
     private function pageRow(int $channelId): ?array
     {
-        return $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY is_top DESC, id DESC LIMIT 1', [$channelId]);
+        return TranslationState::pageBody($this->db, $channelId);
     }
 
     /**
@@ -667,8 +671,8 @@ final class TranslationBatches
         $link = (new TranslationState($this->db))->link($spec['table'], $targetId);
         $target = $this->source($type, $targetId);
         if ($link === null || $target === null) return false;
-        // 单页的正文行与翻译工作中心同一口径（ORDER BY id DESC），这样两处对「过期」的判断一致
-        $body = fn (array $row): ?array => $spec['page'] ? $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [(int) $row['id']]) : null;
+        // 单页的正文行与编辑页、翻译工作中心同一行，几处对「过期」的判断一致
+        $body = fn (array $row): ?array => $spec['page'] ? $this->pageRow((int) $row['id']) : null;
         return TranslationState::status($link, TranslationState::rowPrint($src, $spec['title'], $spec['summary'], $body($src)),
             TranslationState::rowPrint($target, $spec['title'], $spec['summary'], $body($target)))['outdated'];
     }

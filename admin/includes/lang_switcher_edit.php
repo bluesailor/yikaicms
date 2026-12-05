@@ -84,8 +84,9 @@ if ($_ls_canTranslate && $_ls_item && $_ls_source && db()->tableExists('translat
     require_once ROOT_PATH . '/includes/content_translation.php';
     $_ls_titleKey = (string) ($langSwitcher['title_field'] ?? 'title');
     $_ls_summaryKey = (string) ($langSwitcher['summary_field'] ?? 'summary');
+    // 单页的正文行：编辑页打开的那一行，与写库、审阅、批量翻译同一行
     $_ls_pageOf = static fn (array $row): ?array => $_ls_table === 'channels' && ($row['type'] ?? '') === 'page'
-        ? contentModel()->queryOne('SELECT * FROM ' . contentModel()->tableName() . ' WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [(int) $row['id']]) : null;
+        ? TranslationState::pageBody(db(), (int) $row['id']) : null;
     $_ls_text = static fn (mixed $value): string => is_scalar($value) || $value === null ? (string) $value : (string) json_encode($value, JSON_UNESCAPED_UNICODE);
     // 比较用：JSON 文本（参数表）按解析后的值比，「{}」与「[]」这类写法差异不算改动
     $_ls_same = static function (mixed $a, mixed $b) use ($_ls_text): bool {

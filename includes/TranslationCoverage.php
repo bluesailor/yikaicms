@@ -330,7 +330,7 @@ final class TranslationCoverage
     private function pageBody(bool $pages, array $row): ?array
     {
         if (!$pages || ($row['type'] ?? '') !== 'page') return null;
-        return $this->db->fetchOne('SELECT * FROM ' . DB_PREFIX . 'contents WHERE channel_id = ? ORDER BY id DESC LIMIT 1', [(int) $row['id']]);
+        return TranslationState::pageBody($this->db, (int) $row['id']);
     }
 
     /**
