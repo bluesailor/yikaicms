@@ -221,3 +221,97 @@ test('product specs: per-definition rules, protected tokens held for review, rev
   expect(now.links.en).toEqual({ state: 'reviewed', proposal: false });
   expect(now.shared).toEqual(before.shared);
 });
+
+// §9.6 复核：译文产品上打开着的私有草稿（ProductEditDraft）不会把之后写入的参数值写回旧值。
+// 草稿的基准指纹含参数值（specv）：草稿之后采用了新的译文参数值、中文编辑又改了共用值，
+// 旧标签页保存被拒（409）；重新打开后草稿还在、可以再存草稿，但不能发布（按钮禁用，强行提交 409）；
+// 新的本语言参数值与共用值都没被覆盖，草稿保留。
+test('product specs: a stale target draft cannot publish over newer translated or shared values', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
+  test.setTimeout(180000);
+  await saveLanguages(page, ['zh-CN', 'en', 'ja']);
+  await useMockAi(page);
+  writeDict(dict);
+  const spec = fixture(['spec-product', 'value']);
+  const code = (name) => `e2e_${name}_${spec.tag}`;
+  const read = () => fixture(['spec-state', spec.src, spec.tag]);
+  const draftOf = (id) => fixture(['product-draft', id]);
+  const outerDia = (state) => state.shared.find((row) => row[0] === 'outer_dia')[3];
+
+  // 英文版：扭矩改了单位，留在待审，没写入
+  await page.goto(`/admin/product_edit.php?id=${spec.src}`);
+  await page.locator(`button[onclick^="createTranslation('en'"]`).click();
+  await page.waitForURL((url) => url.pathname.endsWith('/admin/product_edit.php') && url.searchParams.get('id') !== String(spec.src), { timeout: 30000 });
+  const en = read().targets.en;
+  expect(read().texts.en.torque).toBeUndefined();
+  expect(Number(outerDia(read()))).toBe(500);
+
+  // 旧标签页：打开英文编辑页，改标题存草稿（草稿里的参数值：没有英文扭矩、外径 500）
+  const stale = await context.newPage();
+  await stale.goto(`/admin/product_edit.php?id=${en}`);
+  await stale.locator('[name="title"]').fill('E2E Slewing bearing (draft)');
+  const drafted = stale.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('product_edit.php'));
+  const staleReloaded = stale.waitForNavigation({ waitUntil: 'domcontentloaded' });
+  await stale.locator('button[name="product_save"][value="draft"]').click();
+  expect((await (await drafted).json()).code).toBe(0);
+  await staleReloaded;
+  await expect(stale.locator('[name="product_editing_draft"]')).toHaveValue('1');
+  const saved = draftOf(en);
+  expect(saved.draft).toBe(true);
+  expect(saved.title).toBe('E2E Slewing bearing (draft)');
+  expect(saved.specv.torque, '草稿里没有英文扭矩').toBeUndefined();
+  expect(Number(saved.specv.outer_dia)).toBe(500);
+  // 另一个只看现行版本的旧标签页（?live=1）
+  const liveTab = await context.newPage();
+  await liveTab.goto(`/admin/product_edit.php?id=${en}&live=1`);
+
+  // 草稿之后：审阅区采用新的英文扭矩；中文编辑把共用的外径改成 520
+  await page.goto(`/admin/product_edit.php?id=${en}`);
+  const panel = page.locator('#lseProposal');
+  for (const box of await panel.locator('input[type=checkbox]').all()) {
+    if (await box.getAttribute('value') !== `spec_text:${code('torque')}`) await box.uncheck();
+  }
+  const accepting = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('product_edit.php'));
+  await page.locator('#lseAccept').click();
+  expect((await (await accepting).json()).code).toBe(0);
+  await expect(panel.locator(`fieldset[data-field="spec_text:${code('torque')}"]`)).toHaveCount(0);   // 采用后本页重新载入
+  expect(fixture(['spec-shared', spec.src, spec.tag, '520']).changed).toBe(true);
+  const newer = read();
+  expect(newer.texts.en.torque).toBe('Max. 35 kNm (static)');
+  expect(Number(outerDia(newer))).toBe(520);
+
+  // 旧标签页再存草稿、只看现行版本的旧标签页发布：都 409
+  const savingStale = stale.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('product_edit.php'));
+  await stale.locator('button[name="product_save"][value="draft"]').click();
+  expect((await savingStale).status()).toBe(409);
+  const publishingLive = liveTab.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('product_edit.php'));
+  await liveTab.locator('button[name="product_save"][value="apply"]').click();
+  expect((await publishingLive).status()).toBe(409);
+  await stale.close();
+  await liveTab.close();
+
+  // 重新打开：草稿还在、提示现行版本已更新，发布按钮禁用；再存一次草稿可以，但发布仍被拒
+  await page.goto(`/admin/product_edit.php?id=${en}`);
+  await expect(page.locator('[name="product_editing_draft"]')).toHaveValue('1');
+  await expect(page.locator('[name="title"]')).toHaveValue('E2E Slewing bearing (draft)');
+  await expect(page.locator('button[name="product_save"][value="apply"]')).toBeDisabled();
+  const resaving = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('product_edit.php'));
+  const reopened = page.waitForNavigation({ waitUntil: 'domcontentloaded' });
+  await page.locator('button[name="product_save"][value="draft"]').click();
+  expect((await (await resaving).json()).code).toBe(0);
+  await reopened;
+  await expect(page.locator('button[name="product_save"][value="apply"]')).toBeDisabled();
+  const form = await page.locator('#editForm').evaluate((el) => Object.fromEntries(new FormData(el)));
+  const forced = await page.request.post(`/admin/product_edit.php?id=${en}`, { form: { ...form, _token: await csrf(page), product_save: 'apply' } });
+  expect(forced.status()).toBe(409);
+  expect((await forced.json()).msg).toBe('当前产品已更新。请先查看当前版本，再决定如何合并草稿。');
+
+  const after = read();
+  expect(after.texts.en, '新的英文参数值没被草稿覆盖').toEqual(newer.texts.en);
+  expect(after.shared, '共用值没被草稿覆盖').toEqual(newer.shared);
+  expect(after.titles.en, '现行标题也没变').toBe(newer.titles.en);
+  const kept = draftOf(en);
+  expect(kept.draft, '冲突时草稿保留').toBe(true);
+  expect(kept.title).toBe('E2E Slewing bearing (draft)');
+  expect(kept.specv.torque).toBeUndefined();
+});

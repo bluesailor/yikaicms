@@ -16,7 +16,9 @@
  *   expire <批次>        把这一批各项的等待 / 租约时间清零（相当于过了退避时间或租约到期）
  *   worker               一个后台执行器进程：与定时任务同一段代码（drain 45 秒）
  *   cron-token           定时任务地址里的令牌（只给用例在内存里用）
- *   spec-product         一款带结构化参数的中文产品（各翻译规则的参数定义、旧版参数行与对照表；扭矩先不设规则，留给后台改）
+ *   spec-product [扭矩规则]  一款带结构化参数的中文产品（各翻译规则的参数定义、旧版参数行与对照表；扭矩默认不设规则，留给后台改）
+ *   spec-shared <编号> <后缀> <外径>  像中文编辑那样改这款产品的共用参数值「外径」（别的编辑在译文草稿之后保存了中文版）
+ *   product-draft <编号>  这个产品的私有草稿：有没有、标题、草稿里的参数值（代码 => 共用值 / 文本值）
  *   spec-state <编号> <后缀>  这款产品各语言的参数文本值、共用值、参数名、译文行的旧版参数与译文链接状态
  */
 
@@ -239,7 +241,7 @@ switch ($action) {
             'tolerance' => $def('tolerance', 'text', 'keep', ['zh-CN' => '公差']),
             'outer_dia' => $def('outer_dia', 'number', 'label', ['zh-CN' => '外径'], 'mm'),
             'rated_load' => $def('rated_load', 'range', 'label', ['zh-CN' => '额定载荷', 'en' => 'Rated load (reviewed)'], 'kN'),
-            'torque' => $def('torque', 'text', '', ['zh-CN' => '扭矩']),
+            'torque' => $def('torque', 'text', (string) ($argv[2] ?? ''), ['zh-CN' => '扭矩']),
             'material' => $def('material', 'text', 'value', ['zh-CN' => '材质']),
             'note' => $def('note', 'text', '', ['zh-CN' => '检验']),
             'mounting' => $def('mounting', 'text', 'value', ['zh-CN' => '安装方式']),
@@ -262,9 +264,9 @@ switch ($action) {
         $suffix = '_' . (string) ($argv[3] ?? '');
         $short = static fn (string $code): string => (string) preg_replace('/^e2e_(.*)' . preg_quote($suffix, '/') . '$/', '$1', $code);
         $out = ['texts' => [], 'shared' => [], 'labels' => [], 'rules' => [], 'targets' => [], 'specs' => [], 'links' => []];
-        foreach ($db->fetchAll("SELECT d.code, v.lang, v.value_key, v.value_text FROM {$p}product_spec_values v JOIN {$p}product_spec_defs d ON d.id = v.def_id
+        foreach ($db->fetchAll("SELECT d.code, v.lang, v.value_key, v.value_text, v.num_min, v.num_max FROM {$p}product_spec_values v JOIN {$p}product_spec_defs d ON d.id = v.def_id
             WHERE v.product_key = ? AND d.code LIKE ? ORDER BY d.code, v.lang, v.sort_order", [$src, '%' . $suffix]) as $row) {
-            if ((string) $row['lang'] === '') $out['shared'][] = [$short((string) $row['code']), (string) $row['value_key'], (string) $row['value_text']];
+            if ((string) $row['lang'] === '') $out['shared'][] = [$short((string) $row['code']), (string) $row['value_key'], (string) $row['value_text'], (string) $row['num_min'], (string) $row['num_max']];
             else $out['texts'][(string) $row['lang']][$short((string) $row['code'])] = (string) $row['value_text'];
         }
         ProductSpecDefs::forget();
@@ -279,8 +281,31 @@ switch ($action) {
             if ($id === 0) continue;
             $link = $states->link('products', $id);
             $out['targets'][$lang] = $id;
+            $out['titles'][$lang] = (string) productModel()->find($id)['title'];
             $out['specs'][$lang] = json_decode((string) productModel()->find($id)['specs'], true);
             $out['links'][$lang] = ['state' => (string) ($link['state'] ?? ''), 'proposal' => (string) ($link['proposal_json'] ?? '') !== ''];
+        }
+        break;
+
+    case 'spec-shared':
+        $src = (int) ($argv[2] ?? 0);
+        $code = 'e2e_outer_dia_' . (string) ($argv[3] ?? '');
+        $published = ProductSpecValues::forProduct($src, 'zh-CN');
+        $entries = ProductSpecValues::mergeInput($published, [$code => (string) ($argv[4] ?? '')], [$code => '1'], 'zh-CN');
+        $out = ['changed' => ProductSpecValues::replace($src, 'zh-CN', ProductSpecValues::validate($entries, $published, 'zh-CN'))];
+        break;
+
+    case 'product-draft':
+        $record = contentRevisionModel()->productEditDraft((int) ($argv[2] ?? 0));
+        $out = ['draft' => $record !== null];
+        if ($record !== null) {
+            $snapshot = json_decode((string) $record['snapshot'], true);
+            $out['title'] = (string) ($snapshot['fields']['title'] ?? '');
+            $out['specv'] = [];
+            foreach ((array) ($snapshot['specv'] ?? []) as $entry) {
+                $value = (string) ($entry['text'] ?? '') !== '' ? (string) $entry['text'] : (string) ($entry['min'] ?? '');
+                $out['specv'][(string) preg_replace('/^e2e_(.*)_[0-9a-f]{6}$/', '$1', (string) $entry['def'])] = $value;
+            }
         }
         break;
 
