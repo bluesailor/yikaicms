@@ -107,6 +107,7 @@ final class SiteTemplateData
             }
             $tables[$table] = $rows;
         }
+        if ($export) $tables['metas'] = self::withoutOmittedProductMetas($tables['metas'], $tables['products']);
         $settings = [];
         foreach (settingModel()->getAll() as $key => $value) {
             if ($export && preg_match('/(?:_history|_draft)(?:_|$)|^home_(?:blox|layout)_data(?:_|$)/', $key)) continue;
@@ -128,6 +129,22 @@ final class SiteTemplateData
         ksort($settings);
         if ($export) self::freezeComponentPins($tables, $settings);
         return ['tables' => $tables, 'settings' => $settings];
+    }
+
+    /**
+     * 产品 meta 只跟着导出的产品走（2.4.0）：下架、已删除的产品不进包，它们的 meta 以前却照样按 owner 类型导出，
+     * 导入后成了没有产品的孤立行。只作用于导出；完整快照（导入前备份、撤销、数据指纹）不经这里，原样保留。
+     *
+     * @param list<array<string,mixed>> $metas
+     * @param list<array<string,mixed>> $products 已按导出规则筛过的产品行
+     * @return list<array<string,mixed>>
+     */
+    private static function withoutOmittedProductMetas(array $metas, array $products): array
+    {
+        $exported = [];
+        foreach ($products as $product) $exported[(int) $product['id']] = true;
+        return array_values(array_filter($metas, static fn(array $row): bool =>
+            (string) $row['owner_type'] !== 'product' || isset($exported[(int) $row['owner_id']])));
     }
 
     /**
