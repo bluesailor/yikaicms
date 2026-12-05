@@ -211,6 +211,22 @@ test('pages: from the translation center; a sub-page waits for its parent channe
   // 有了译文的原文单页，编辑页里还是它自己的名称（语言版本条曾把编辑页的页面数据换成译文的正文行）
   await page.goto(`/admin/page_edit.php?id=${seed.contact}`);
   await expect(page.locator('input[name="name"]')).toHaveValue('E2E联系我们');
+
+  // 保存也是保存它自己：只改描述后存盘，名称、别名、正文还是这一页的，两份译文一个字都不变
+  const pageRows = () => fixture(['page-rows', seed.contact, ...fixture(['translations', 'page', seed.contact]).map((row) => row.id)]);
+  const beforeSave = pageRows();
+  expect(beforeSave).toHaveLength(3);
+  await page.locator('textarea[name="description"]').fill('E2E联系我们（改过的描述）');
+  const saving = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('page_edit.php'));
+  await page.locator('#editForm button[type="submit"]').click();
+  expect((await (await saving).json()).code).toBe(0);
+  const afterSave = pageRows();
+  expect([afterSave[0].name, afterSave[0].slug, afterSave[0].lang, afterSave[0].body_title]).toEqual([beforeSave[0].name, beforeSave[0].slug, 'zh-CN', beforeSave[0].body_title]);
+  expect(afterSave[0].description).toBe('E2E联系我们（改过的描述）');
+  expect(afterSave[0].body, '存下的正文是这一页自己的').toContain('E2E联系我们页面正文');
+  expect(afterSave[0].content).toBe(afterSave[0].body);
+  expect(afterSave.slice(1), '译文的栏目行和正文行原样').toEqual(beforeSave.slice(1));
+
   await page.goto(`${tasksUrl}?id=${pageBatch}`);
   await expect(rows).toHaveCount(4);
 

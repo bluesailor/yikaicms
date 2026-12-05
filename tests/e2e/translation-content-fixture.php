@@ -130,6 +130,17 @@ switch ($action) {
         $out = array_map(static fn (array $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? (int) $v : $v, $r), $out);
         break;
 
+    case 'page-rows':
+        // 单页的栏目行和正文行（单页编辑页保存的就是这两行），按传入的顺序
+        foreach (array_map('intval', array_slice($argv, 2)) as $id) {
+            $row = (array) $db->fetchOne("SELECT id, lang, name, slug, description, content FROM {$p}channels WHERE id = ?", [$id]);
+            $body = $bodyOf($id) ?? [];
+            $out[] = ['id' => (int) ($row['id'] ?? 0), 'lang' => (string) ($row['lang'] ?? ''), 'name' => (string) ($row['name'] ?? ''), 'slug' => (string) ($row['slug'] ?? ''),
+                'description' => (string) ($row['description'] ?? ''), 'content' => (string) ($row['content'] ?? ''),
+                'body_title' => (string) ($body['title'] ?? ''), 'body' => (string) ($body['content'] ?? '')];
+        }
+        break;
+
     case 'reviewed':
         $rows = [contentModel()->find((int) $seed['reviewedEn']), channelModel()->find((int) $seed['policyEn']), $bodyOf((int) $seed['policyEn'])];
         // 行内容的指纹：浏览次数除外（前台每看一次就加一，和翻译无关）
