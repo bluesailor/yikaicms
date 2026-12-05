@@ -550,8 +550,12 @@ async function categoryReview(action, btn) {
     try {
         const data = await safeJson(await fetch(location.pathname, { method: 'POST', body }));
         showMessage(data.msg || '', data.code === 0 ? 'success' : 'error');
-        if (data.code === 0) setTimeout(() => location.reload(), 600);
-        else btn.disabled = false;
+        if (data.code === 0) {
+            // 重新载入列表，但去掉 ?review=：否则审阅完弹窗又自己打开
+            const next = new URL(location.href);
+            next.searchParams.delete('review');
+            setTimeout(() => location.replace(next.href), 600);
+        } else btn.disabled = false;
     } catch (exception) {
         btn.disabled = false;
         showMessage(<?= jsString(__('admin_request_failed')) ?>, 'error');

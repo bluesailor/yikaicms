@@ -609,8 +609,9 @@ test('product categories: a regenerated live translation waits for field-by-fiel
     expect(after).toEqual({ name: 'E2E Hydraulic pumps (live)', description: proposedDescription, seo_title: before.seo_title, status: 1, state: 'reviewed', proposal: false });
     expect(await frontText(), '名称没采用，前台照旧').toContain('E2E Hydraulic pumps (live)');
 
-    // 采用后待审标记消失，弹窗里也不再有审阅区
-    await page.goto('/admin/product_category.php?lang=en');
+    // 采用后页面重新载入英文列表（地址里不再带 review，弹窗不会自己再打开）；待审标记消失，弹窗里也不再有审阅区
+    await page.waitForURL((url) => url.pathname.endsWith('/admin/product_category.php') && url.searchParams.get('lang') === 'en' && !url.searchParams.has('review'));
+    await expect(page.locator('#editModal')).toBeHidden();
     const row = page.locator('#pcatRows tr').filter({ hasText: 'E2E Hydraulic pumps (live)' });
     await expect(row.getByTestId('product-category-review')).toHaveCount(0);
     await row.getByTestId('product-category-edit').click();
