@@ -1,25 +1,21 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/TranslationGlossary.php';
+
 function translationBodyField(array $source): string
 {
     return in_array(($source['content_type'] ?? ''), ['blocks', 'blox'], true)
         && !empty($source['blocks_data']) ? 'blocks_data' : 'content';
 }
 
-/** Reviewed vocabulary remains visible to the model so it can understand the sentence. */
+/**
+ * Reviewed vocabulary remains visible to the model so it can understand the sentence.
+ * 2.4.0：站点术语表（后台「翻译术语表」）在前，与它相同或互相包含的内置默认术语让位，见 TranslationGlossary。
+ */
 function translationTerms(string $language): array
 {
-    static $dictionary = null;
-    if ($dictionary === null) $dictionary = json_decode((string) file_get_contents(__DIR__ . '/../config/translation_terms.json'), true) ?: [];
-    $terms = [];
-    foreach (is_array($dictionary[$language] ?? null) ? $dictionary[$language] : [] as $original => $variants) {
-        if (!is_string($original) || $original === '') continue;
-        $variants = is_array($variants) ? $variants : [$variants];
-        $variants = array_values(array_filter($variants, static fn(mixed $value): bool => is_string($value) && $value !== ''));
-        if ($variants) $terms[$original] = $variants;
-    }
-    return $terms;
+    return TranslationGlossary::terms($language);
 }
 
 /** Validate every field, including reviewed terminology, before any draft is replaced. */
@@ -45,7 +41,11 @@ function translationNeedsRepair(string $original, mixed $value, string $language
         $found = false;
         foreach ($variants as $variant) {
             $words = array_map(static fn(string $word): string => preg_quote($word, '/'), explode(' ', $variant));
-            if (preg_match('/(?<!\p{L})' . implode('\s+', $words) . '(?!\p{L})/iu', $value)) { $found = true; break; }
+            // 词边界只对用空格分词的文字有意义：日文、中文、韩文汉字的译法前后紧挨着别的字也算出现了
+            $cjk = '[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー]';
+            $before = preg_match('/^' . $cjk . '/u', $variant) === 1 ? '' : '(?<!\p{L})';
+            $after = preg_match('/' . $cjk . '$/u', $variant) === 1 ? '' : '(?!\p{L})';
+            if (preg_match('/' . $before . implode('\s+', $words) . $after . '/iu', $value)) { $found = true; break; }
         }
         if (!$found) return true;
     }

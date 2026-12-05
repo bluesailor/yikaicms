@@ -19,6 +19,8 @@
  *   spec-product [扭矩规则]  一款带结构化参数的中文产品（各翻译规则的参数定义、旧版参数行与对照表；扭矩默认不设规则，留给后台改）
  *   spec-shared <编号> <后缀> <外径>  像中文编辑那样改这款产品的共用参数值「外径」（别的编辑在译文草稿之后保存了中文版）
  *   product-draft <编号>  这个产品的私有草稿：有没有、标题、草稿里的参数值（代码 => 共用值 / 文本值）
+ *   glossary-article     「E2E新闻」栏目下一篇带术语、型号、尺寸和链接的中文文章（先 seed）
+ *   glossary-state <编号> 这篇文章的英文、日文译文（标题、摘要、正文）与译文链接状态，以及站点术语表各语言的存储值
  *   spec-state <编号> <后缀>  这款产品各语言的参数文本值、共用值、参数名、译文行的旧版参数与译文链接状态
  */
 
@@ -306,6 +308,27 @@ switch ($action) {
                 $value = (string) ($entry['text'] ?? '') !== '' ? (string) $entry['text'] : (string) ($entry['min'] ?? '');
                 $out['specv'][(string) preg_replace('/^e2e_(.*)_[0-9a-f]{6}$/', '$1', (string) $entry['def'])] = $value;
             }
+        }
+        break;
+
+    case 'glossary-article':
+        if ($seed === []) throw new RuntimeException('seed first');
+        $id = $article('回转支承选型指南', (int) $seed['news'], 'zh-CN', 0, '<p>型号 YKS-011.25.500 <a href="/products/yks.html">回转支承</a>，外径 500 mm。</p>');
+        $db->execute("UPDATE {$p}contents SET translation_group_id = id, summary = ? WHERE id = ?", ['回转支承选型要点', $id]);
+        $out = ['src' => $id];
+        break;
+
+    case 'glossary-state':
+        $src = (int) ($argv[2] ?? 0);
+        $states = new TranslationState($db);
+        $out = ['rows' => [], 'settings' => []];
+        foreach ($db->fetchAll("SELECT id, lang, title, summary, content, status FROM {$p}contents WHERE translation_group_id = ? AND id <> ? AND deleted_at IS NULL ORDER BY lang", [$src, $src]) as $row) {
+            $link = $states->link('contents', (int) $row['id']);
+            $out['rows'][(string) $row['lang']] = ['id' => (int) $row['id'], 'title' => (string) $row['title'], 'summary' => (string) $row['summary'], 'content' => (string) $row['content'],
+                'status' => (int) $row['status'], 'state' => (string) ($link['state'] ?? ''), 'proposal' => (string) ($link['proposal_json'] ?? '') !== ''];
+        }
+        foreach ($db->fetchAll("SELECT `key`, value FROM {$p}settings WHERE `key` LIKE 'translation_glossary_%' ORDER BY `key`") as $row) {
+            $out['settings'][substr((string) $row['key'], strlen('translation_glossary_'))] = json_decode((string) $row['value'], true);
         }
         break;
 

@@ -13,7 +13,8 @@
  *   "same"  翻译请求原样交回原文（模型回复不合格）
  *   "slow:N" 先等 N 秒再正常应答（测试在这段时间里杀掉执行器）
  * 译文词典：AI_MOCK_LOG.dict 文件（JSON，{"目标语言代码": {"原文": "译文"}}）里有的原文按词典回答（规格翻译规则 e2e 用它
- * 模拟服务商改动数字、符号、单位），没有的仍回「Translated <crc32>」
+ * 模拟服务商改动数字、符号、单位），没有的仍回「Translated <crc32>」；某语言下 "@repair" 里的条目只用于重译轮（术语表 e2e：
+ *   模拟模型第一次没用术语、重译时用对）
  *   其余          OpenAI 兼容格式，回复里带上路径和模型，便于核对请求真正到了哪
  */
 
@@ -79,7 +80,14 @@ if (str_contains($path, '/translate/')) {
     }
     $dict = is_file($log . '.dict') ? json_decode((string) file_get_contents($log . '.dict'), true) : null;
     $words = [];
-    if (is_array($dict) && preg_match('/\(language code: ([A-Za-z-]+)\)/', $prompt, $m) === 1 && is_array($dict[$m[1]] ?? null)) $words = $dict[$m[1]];
+    // 目标语言：首轮提示里的「(language code: xx)」；重译轮只在系统提示里写「Target language: …(xx)」
+    $system = '';
+    foreach ($messages as $message) if (is_array($message) && ($message['role'] ?? '') === 'system') $system = (string) ($message['content'] ?? '');
+    $target = preg_match('/\(language code: ([A-Za-z-]+)\)/', $prompt, $m) === 1 ? $m[1]
+        : (preg_match('/Target language: [^(]*\(([A-Za-z-]+)\)/', $system, $m) === 1 ? $m[1] : '');
+    if (is_array($dict) && $target !== '' && is_array($dict[$target] ?? null)) $words = $dict[$target];
+    // 词典里的 "@repair"：重译轮（「Translate every supplied value completely」）按它回答，模拟模型第二次才用对术语
+    if (str_starts_with($prompt, 'Translate every supplied value completely') && is_array($words['@repair'] ?? null)) $words = $words['@repair'] + $words;
     $reply = isset($input['translation']) && is_array($input['translation']) ? $input['translation']
         : array_map(static fn (mixed $text): mixed => is_string($text) && trim($text) !== '' ? (string) ($words[$text] ?? 'Translated ' . crc32($text)) : $text, $input);
     echo json_encode(['choices' => [['message' => ['content' => json_encode($reply)]]], 'usage' => ['prompt_tokens' => 3, 'completion_tokens' => 2, 'total_tokens' => 5]]);

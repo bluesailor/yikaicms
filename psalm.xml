@@ -73,8 +73,9 @@
                 <!-- 2.2 AI 外部访问与提案审核页：$currentMenu/$pageTitle 供后台 header 使用 -->
                 <file name="admin/ai_access.php" />
                 <file name="admin/ai_proposals.php" />
-                <!-- T03 批量翻译任务页、T04 翻译状态页、T09 交付检查清单：同上 -->
+                <!-- T03 批量翻译任务页、T04 翻译状态页、T09 交付检查清单、2.4.0 翻译术语表：同上 -->
                 <file name="admin/translation_tasks.php" />
+                <file name="admin/translation_glossary.php" />
                 <file name="admin/translation_status.php" />
                 <file name="admin/delivery_check.php" />
                 <!-- Variables consumed by ignored editor partials through require scope. -->
@@ -151,8 +152,9 @@
                 <!-- 2.2 新增独立入口（AI 外部访问、提案审核） -->
                 <file name="admin/ai_access.php" />
                 <file name="admin/ai_proposals.php" />
-                <!-- T03 批量翻译任务页、T04 翻译状态页、T09 交付检查清单 -->
+                <!-- T03 批量翻译任务页、T04 翻译状态页、T09 交付检查清单、2.4.0 翻译术语表 -->
                 <file name="admin/translation_tasks.php" />
+                <file name="admin/translation_glossary.php" />
                 <file name="admin/translation_status.php" />
                 <file name="admin/delivery_check.php" />
                 <!-- 2.0.3 新增独立入口（技术支持临时访问） -->
