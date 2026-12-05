@@ -42,6 +42,22 @@ if (($_POST['action'] ?? '') === 'preview') {
     outputBloxCanvasPreview(true, 0);
 }
 $action = (string) ($_POST['action'] ?? '');
+if ($action === 'product_picker') {
+    $rawSlugs = $_POST['selected'] ?? '[]';
+    $query = $_POST['q'] ?? '';
+    $page = $_POST['page'] ?? '1';
+    if (!is_string($rawSlugs) || strlen($rawSlugs) > 32000 || !is_string($query) || !is_string($page)) {
+        error(__('blox_bad_request'));
+    }
+    $slugs = HomeBloxBlockSchema::normalizeProductSlugs(json_decode($rawSlugs, true, 8));
+    $model = productModel();
+    $result = $model->searchPublishedHomeChoices(mb_substr(trim($query), 0, 100), max(1, min(10000, (int) $page)));
+    $result['selected'] = array_map(static fn (array $row): array => [
+        'slug' => (string) $row['slug'],
+        'title' => (string) $row['title'],
+    ], $model->getPublishedHomeSelection($slugs));
+    success($result);
+}
 if ($action === 'convert_about') {
     try {
         $raw = (string) ($_POST['block_data'] ?? '{}');

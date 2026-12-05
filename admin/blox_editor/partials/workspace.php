@@ -676,7 +676,8 @@ declare(strict_types=1);
 
                             <?php require __DIR__ . '/source-link.php'; ?>
                             <?php require __DIR__ . '/partners-manager.php'; ?>
-                            <template x-if="selEl && selEl.type === 'home-block' && panelTab === 'content'">
+                            <?php if ($isHomeBlox): require __DIR__ . '/home-product-manager.php'; endif; ?>
+                            <template x-if="selEl && selEl.type === 'home-block' && panelTab === 'content' && !isManualHomeProductSelection()">
                                 <div class="rounded border border-blue-200 bg-blue-50/60 p-3">
                                     <div class="flex items-start gap-3">
                                         <span class="w-9 h-9 rounded bg-white border border-blue-200 text-blue-600 inline-flex items-center justify-center shrink-0">
@@ -1599,7 +1600,7 @@ declare(strict_types=1);
                                         <span class="h-px flex-1 bg-gray-100"></span>
                                     </div>
                                 </template>
-                                <div :data-control-key="ctrl.key" x-show="!ctrl.option_preview"
+                                <div :data-control-key="ctrl.key" x-show="!ctrl.option_preview && !(isManualHomeProductSelection() && ['sort', 'limit'].includes(ctrl.key))"
                                      :class="ctrl.responsive || ctrl.key === 'faq_style' || ctrl.key === 'table_style' || ctrl.key === 'custom_style' || ['textarea','richtext','image','about_layout','faq_repeater','org_repeater','pricing_plans','table_grid','items_repeater'].indexOf(ctrl.type) !== -1 ? 'blox-property-span-full' : ''">
                                     <template x-if="ctrl.type !== 'checkbox' && !ctrl.compact_richtext">
                                         <div class="flex items-center justify-between gap-2 mb-1.5">

@@ -184,6 +184,7 @@
         "admin/blox_home_api.php": {
             "action_candidates": [
                 "convert_about",
+                "product_picker",
                 "publish",
                 "rollback"
             ]

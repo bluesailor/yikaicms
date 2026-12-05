@@ -404,7 +404,10 @@ final class HomeBloxRenderContext
             return null;
         }
 
-        if (!HomeBloxBlockSchema::hasQueryOverride($elementData)
+        $isProduct = ($channel['type'] ?? '') === 'product';
+        $selection = $block['product_selection'][siteLang()] ?? [];
+        $manual = $isProduct && !empty($selection['manual']);
+        if (!$manual && !HomeBloxBlockSchema::hasQueryOverride($elementData)
             && isset($this->homeChannelsMap[$channelId])) {
             return $channel;
         }
@@ -423,10 +426,12 @@ final class HomeBloxRenderContext
         }
         $channel['per_row'] = max(1, min(HomeBloxBlockSchema::MAX_COLUMNS, $perRow));
 
-        if (($channel['type'] ?? '') === 'product') {
-            $contents = $sort === 'recommend'
-                ? getProducts(0, $limit, 0, ['sort' => 'recommend_first'])
-                : getProducts(0, $limit, 0);
+        if ($isProduct) {
+            $contents = $manual
+                ? productModel()->getPublishedHomeSelection($selection['slugs'])
+                : ($sort === 'recommend'
+                    ? getProducts(0, $limit, 0, ['sort' => 'recommend_first'])
+                    : getProducts(0, $limit, 0));
             $channel['contents'] = $contents;
             $channel['is_product'] = true;
             $channel['categories'] = productCategoryModel()->getTopLevel(6);

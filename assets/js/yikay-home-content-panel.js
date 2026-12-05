@@ -78,6 +78,107 @@
         isPartnersBlock() {
             return !!(this.selEl && this.selEl.type === "home-block" && this.selEl.data.block_type === "partners");
         },
+        isHomeProductBlock() {
+            var node = this.selEl;
+            var match = node && node.type === "home-block" && /^channel:([1-9][0-9]*)$/.exec(String((node.data || {}).block_type || ""));
+            return !!(this.homeMode && match && this.homeProductChannelIds.includes(Number(match[1])));
+        },
+        homeProductSelection() {
+            var data = this.isHomeProductBlock() && this.selEl.data.product_selection;
+            return data && data[this.homeProductLanguage] || { manual: false, slugs: [] };
+        },
+        isManualHomeProductSelection() {
+            return this.homeProductSelection().manual === true;
+        },
+        writeHomeProductSelection(manual, slugs) {
+            if (!this.isHomeProductBlock()) return;
+            var node = this.selEl, lang = this.homeProductLanguage;
+            this.flushHistory(true);
+            this.runCommand("home-product-selection", function () {
+                node.data.product_selection = Object.assign({}, node.data.product_selection, {
+                    [lang]: { manual: manual, slugs: slugs },
+                });
+            });
+            this.flushHistory(true);
+        },
+        setHomeProductMode(manual) {
+            var selection = this.homeProductSelection();
+            if (selection.manual !== manual) this.writeHomeProductSelection(manual, selection.slugs.slice());
+        },
+        syncHomeProductPicker(id, manual) {
+            if (!manual || !id) {
+                this.homeProductPicker = null;
+                this.homeProductDrag = "";
+                return;
+            }
+            if (this.homeProductPicker && this.homeProductPicker.id === id) return;
+            this.homeProductDrag = "";
+            this.homeProductPicker = { id: id, query: "", items: [], titles: {}, page: 0, more: false, loading: false, error: false, sequence: 0 };
+            this.searchHomeProducts("", false);
+        },
+        async searchHomeProducts(query, append) {
+            var picker = this.homeProductPicker;
+            if (!picker || !this.isManualHomeProductSelection() || (append && (!picker.more || picker.loading))) return;
+            var sequence = ++picker.sequence, page = append ? picker.page + 1 : 1;
+            if (!append) {
+                picker.items = [];
+                picker.more = false;
+                picker.query = query;
+            }
+            picker.loading = true;
+            picker.error = false;
+            var body = new URLSearchParams({
+                action: "product_picker", _token: this.csrf, q: query, page: String(page),
+                selected: JSON.stringify(this.homeProductSelection().slugs),
+            });
+            try {
+                var response = await fetch(this.endpoint, { method: "POST", body: body });
+                var result = await response.json();
+                if (this.homeProductPicker !== picker || picker.sequence !== sequence) return;
+                if (!response.ok || result.code !== 0 || !result.data) throw new Error("Product search failed");
+                var data = result.data;
+                picker.items = append ? picker.items.concat(data.items) : data.items;
+                picker.page = page;
+                picker.more = data.more;
+                data.selected.concat(data.items).forEach(function (item) { picker.titles["$" + item.slug] = item.title; });
+            } catch (_) {
+                if (this.homeProductPicker === picker && picker.sequence === sequence) picker.error = true;
+            } finally {
+                if (this.homeProductPicker === picker && picker.sequence === sequence) picker.loading = false;
+            }
+        },
+        homeProductTitle(slug) {
+            var titles = this.homeProductPicker && this.homeProductPicker.titles;
+            return (titles && titles["$" + slug]) || slug;
+        },
+        changeHomeProduct(action, slug, target) {
+            if (!this.isManualHomeProductSelection()) return;
+            var slugs = this.homeProductSelection().slugs.slice();
+            var index = slugs.indexOf(slug);
+            if (action === "add") {
+                if (index >= 0 || slugs.length >= this.homeProductMax) return;
+                slugs.push(slug);
+            } else {
+                if (index < 0) return;
+                if (action === "remove") slugs.splice(index, 1);
+                else {
+                    var position = action === "up" ? index - 1 : (action === "down" ? index + 1 : slugs.indexOf(target));
+                    if (position < 0 || position >= slugs.length || position === index) return;
+                    slugs.splice(position, 0, slugs.splice(index, 1)[0]);
+                }
+            }
+            this.writeHomeProductSelection(true, slugs);
+        },
+        startHomeProductDrag(event, slug) {
+            this.homeProductDrag = slug;
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("application/x-yikai-home-product", slug);
+        },
+        dropHomeProduct(event, slug) {
+            var from = event.dataTransfer.getData("application/x-yikai-home-product");
+            if (from && from === this.homeProductDrag) this.changeHomeProduct("move", from, slug);
+            this.homeProductDrag = "";
+        },
         partnerItems() {
             if (!this.isPartnersBlock()) return [];
             var data = this.selEl.data.partners_custom ? this.selEl.data : (this.homeFieldSeeds.partners || {});

@@ -420,6 +420,69 @@ class ProductModel extends Model
         );
     }
 
+    /** @param list<string> $slugs */
+    public function getPublishedHomeSelection(array $slugs): array
+    {
+        if ($slugs === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($slugs), '?'));
+        $where = "p.status = 1 AND p.deleted_at IS NULL AND p.slug IN ($marks)";
+        $params = $slugs;
+        if (isMultiLangEnabled('products')) {
+            $where .= ' AND p.lang = ?';
+            $params[] = siteLang();
+        }
+        $rows = db()->fetchAll(
+            "SELECT p.*, pc.name AS category_name, pc.slug AS category_slug FROM {$this->tableName()} p
+             LEFT JOIN " . DB_PREFIX . "product_categories pc ON pc.id = p.category_id
+             WHERE $where ORDER BY p.id DESC",
+            $params
+        );
+        $bySlug = [];
+        foreach ($rows as $row) {
+            $bySlug[(string) $row['slug']] ??= $row;
+        }
+        $ordered = [];
+        foreach ($slugs as $slug) {
+            if (isset($bySlug[$slug])) {
+                $ordered[] = $bySlug[$slug];
+            }
+        }
+        return $ordered;
+    }
+
+    /**
+     * @psalm-api 首页产品选择器（admin/blox_home_api.php 的 product_picker，该文件不在 Psalm 扫描范围）
+     * @return array{items:list<array{slug:string,title:string}>,more:bool}
+     */
+    public function searchPublishedHomeChoices(string $query, int $page): array
+    {
+        $where = 'status = 1 AND deleted_at IS NULL AND slug <> ?';
+        $params = [''];
+        if (isMultiLangEnabled('products')) {
+            $where .= ' AND lang = ?';
+            $params[] = siteLang();
+        }
+        if ($query !== '') {
+            $where .= ' AND (title LIKE ? OR model LIKE ? OR slug LIKE ?)';
+            $term = '%' . $query . '%';
+            array_push($params, $term, $term, $term);
+        }
+        array_push($params, 21, ($page - 1) * 20);
+        $rows = db()->fetchAll(
+            "SELECT slug, title FROM {$this->tableName()} WHERE $where ORDER BY id DESC LIMIT ? OFFSET ?",
+            $params
+        );
+        return [
+            'items' => array_map(static fn (array $row): array => [
+                'slug' => (string) $row['slug'],
+                'title' => (string) $row['title'],
+            ], array_slice($rows, 0, 20)),
+            'more' => count($rows) > 20,
+        ];
+    }
+
     /** Resolve public numeric links like slug links, without admitting drafts. */
     public function getPublishedForLanguage(int $id): ?array
     {

@@ -255,6 +255,26 @@ trait HomeBloxRuntimeTrait
             || in_array((string) ($data['sort'] ?? ''), ['recommend', 'latest'], true);
     }
 
+    /** @return list<string> */
+    public static function normalizeProductSlugs(mixed $input): array
+    {
+        if (!is_array($input)) {
+            return [];
+        }
+        $slugs = [];
+        foreach ($input as $slug) {
+            if (!is_string($slug) || $slug === '' || mb_strlen($slug) > 255
+                || preg_match('/[\x00-\x20\x7f]/', $slug) || in_array($slug, $slugs, true)) {
+                continue;
+            }
+            $slugs[] = $slug;
+            if (count($slugs) === self::MAX_ITEMS) {
+                break;
+            }
+        }
+        return $slugs;
+    }
+
     /** @return array<string, string> */
     public static function sourceOptions(): array
     {

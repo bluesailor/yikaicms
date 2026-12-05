@@ -10406,4 +10406,17 @@ e.g. steel|Stainless steel',
     'blox_product_specs_markup' => 'Specification markup',
     'blox_product_specs_markup_table' => 'Table',
     'blox_product_specs_markup_dl' => 'Definition list (dl)',
-    ];
+
+    // 首页产品手动选择与排序（2.4.0 路线图 4.5 第 7 项，移植自 7840cf88）
+    'blox_home_products_source' => 'Product source',
+    'blox_home_products_auto' => 'Automatic',
+    'blox_home_products_manual' => 'Choose products manually',
+    'blox_home_products_hint' => 'Choose up to :n published products. Drag the handles or use the up and down buttons to reorder.',
+    'blox_home_products_search' => 'Search by product name or model',
+    'blox_home_products_loading' => 'Searching for products…',
+    'blox_home_products_no_matches' => 'No matching published products.',
+    'blox_home_products_retry' => 'Search failed. Try again',
+    'blox_home_products_more' => 'Load more',
+    'blox_home_products_empty' => 'No products selected. The block follows its empty state settings on the live site.',
+    'blox_home_products_remove' => 'Remove product',
+];

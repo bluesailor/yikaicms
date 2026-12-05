@@ -22,7 +22,7 @@ function observeUnsafeWrites(page) {
     const body = requestForm(request);
     if (url.pathname === '/admin/blox_home_api.php') {
       const action = body.get('action') || 'save';
-      if (action !== 'preview') entries.push('home:' + action);
+      if (action !== 'preview' && action !== 'product_picker') entries.push('home:' + action);
       return;
     }
     if (url.pathname === '/admin/blox_template_api.php') {

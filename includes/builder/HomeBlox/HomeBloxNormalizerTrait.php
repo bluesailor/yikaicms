@@ -118,6 +118,27 @@ trait HomeBloxNormalizerTrait
         $sort = (string) ($data['sort'] ?? 'inherit');
         $data['sort'] = in_array($sort, ['inherit', 'recommend', 'latest'], true) ? $sort : 'inherit';
 
+        if (array_key_exists('product_selection', $data)) {
+            $selections = [];
+            if (preg_match('/^channel:[1-9][0-9]*$/D', $type) && is_array($data['product_selection'])) {
+                foreach ($data['product_selection'] as $lang => $selection) {
+                    if (!is_string($lang) || !LanguageRegistry::has($lang) || !is_array($selection)) {
+                        continue;
+                    }
+                    $manual = ($selection['manual'] ?? false) === true;
+                    $slugs = self::normalizeProductSlugs($selection['slugs'] ?? null);
+                    if ($manual || $slugs !== []) {
+                        $selections[$lang] = ['manual' => $manual, 'slugs' => $slugs];
+                    }
+                }
+            }
+            if ($selections === []) {
+                unset($data['product_selection']);
+            } else {
+                $data['product_selection'] = $selections;
+            }
+        }
+
         $emptyState = (string) ($data['empty_state'] ?? 'hide');
         $data['empty_state'] = $emptyState === 'message' ? 'message' : 'hide';
         $emptyText = trim(strip_tags((string) ($data['empty_text'] ?? '')));

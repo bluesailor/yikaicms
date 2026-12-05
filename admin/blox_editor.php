@@ -869,6 +869,9 @@ foreach ($registryMeta as $type => $m) {
 // 分类显示名：category 是机器值，界面要中文
 $catLabels = ['basic' => __('blox_cat_basic'), 'media' => __('blox_cat_media'), 'layout' => __('blox_layout'), 'advanced' => __('blox_cat_advanced'), 'dynamic' => __('blox_cat_dynamic')];
 $homeEditorBlueprints = $isHomeBlox ? HomeBloxBlockSchema::editorBlueprints() : [];
+$homeProductChannelIds = $isHomeBlox
+    ? array_map('intval', array_column(channelModel()->where(['type' => 'product', 'status' => 1]), 'id'))
+    : [];
 require __DIR__ . '/blox_editor/source-links.php';
 $homeFieldSeeds = $isHomeBlox ? [
     'about' => HomeAboutContent::resolve(getChannelBySlug('about', true)),
@@ -1710,6 +1713,11 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
             docSettings: <?php echo json_encode((object) $docSettings, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
             homeMode: <?php echo $isHomeBlox ? 'true' : 'false'; ?>,
+            homeProductChannelIds: <?= json_encode($homeProductChannelIds) ?>,
+            homeProductLanguage: <?= json_encode($isHomeBlox ? siteLang() : '', JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            homeProductMax: <?= HomeBloxBlockSchema::MAX_ITEMS ?>,
+            homeProductPicker: null,
+            homeProductDrag: '',
             pageTemplateTarget: <?php echo !$isHomeBlox && (($templateId && ($templateType ?? '') === 'page') || (!$templateId && ($page['type'] ?? '') === 'page')) ? 'true' : 'false'; ?>,
             homePublished: <?php echo $isHomeBlox && HomeBloxDocument::isActive() && HomeBloxDocument::hasPublished() ? 'true' : 'false'; ?>,
             homeActionBusy: false,

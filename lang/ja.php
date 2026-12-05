@@ -10548,4 +10548,17 @@ voltage|電圧|220V',
     'blox_product_specs_markup' => '仕様の表示形式',
     'blox_product_specs_markup_table' => '表',
     'blox_product_specs_markup_dl' => '定義リスト（dl）',
-    ];
+
+    // 首页产品手动选择与排序（2.4.0 路线图 4.5 第 7 项，移植自 7840cf88）
+    'blox_home_products_source' => '製品の表示方法',
+    'blox_home_products_auto' => '自動表示',
+    'blox_home_products_manual' => '製品を手動で選ぶ',
+    'blox_home_products_hint' => '公開済みの製品を最大 :n 件選べます。ハンドルをドラッグするか、上下ボタンで並べ替えてください。',
+    'blox_home_products_search' => '製品名または型番で検索',
+    'blox_home_products_loading' => '製品を検索中…',
+    'blox_home_products_no_matches' => '該当する公開済み製品が見つかりません。',
+    'blox_home_products_retry' => '検索できませんでした。再試行',
+    'blox_home_products_more' => 'さらに読み込む',
+    'blox_home_products_empty' => '製品が選択されていません。公開サイトではこのブロックの空表示設定に従います。',
+    'blox_home_products_remove' => '製品を取り除く',
+];
