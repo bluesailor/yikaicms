@@ -486,6 +486,141 @@ final class HomeBannerItemElementTest extends TestCase
         $this->assertArrayNotHasKey(HomeBannerItemElement::EDIT_KEY, $children($inherit)[0]['data']);
     }
 
+    /**
+     * A non-default language editor saves a slide's text and button URLs as that language's own values even when it
+     * shows the same value as the shared document: a slide added on this page that has no English banner record (the
+     * editor shows the Chinese text), and a button URL that Chinese and English share. Those used to be written into the
+     * shared document, so they replaced the Chinese value and English never got its own.
+     */
+    public function testNonDefaultEditorNeverOverwritesTheDefaultLanguage(): void
+    {
+        $slides = $this->bannerSections([
+            ['id' => 'one', 'type' => 'home-banner-item', 'data' => ['title' => '中文一', 'btn1_text' => '了解更多', 'btn1_url' => '/about.html', 'image' => '/one.jpg', 'image_mobile' => '/one-m.jpg', 'translation_group_id' => 10]],
+            ['id' => 'own', 'type' => 'home-banner-item', 'data' => ['title' => '本页幻灯', 'subtitle' => '本页副标题', 'btn1_text' => '查看', 'btn1_url' => '/zh-own.html', 'image' => '/own.jpg']],
+        ]);
+        $english = [['id' => 101, 'translation_group_id' => 10, 'lang' => 'en', 'title' => 'First', 'btn1_text' => 'Learn more', 'btn1_url' => '/about.html']];
+
+        $view = HomeBannerItemElement::forEditor($slides, $english, 'en');
+        $this->assertSame(['First', '/about.html'], [$this->slide($view, 0)['title'], $this->slide($view, 0)['btn1_url']]);
+        $this->assertSame(['本页幻灯', '/zh-own.html'], [$this->slide($view, 1)['title'], $this->slide($view, 1)['btn1_url']], 'no English record: the Chinese text shows');
+        $this->assertSame($slides, $this->save($view), 'opening and saving without edits changes nothing');
+
+        $view = $this->edit($view, 0, ['btn1_url' => '/en-one.html']);
+        $view = $this->edit($view, 1, ['title' => 'Own slide', 'btn1_url' => '/en-own.html']);
+        $saved = $this->save($view);
+        $this->assertSame(['中文一', '/about.html', '/one.jpg', '/one-m.jpg'], $this->fields($saved, 0, ['title', 'btn1_url', 'image', 'image_mobile']));
+        $this->assertSame(['本页幻灯', '/zh-own.html', '本页副标题'], $this->fields($saved, 1, ['title', 'btn1_url', 'subtitle']));
+        $this->assertSame(['en' => ['btn1_url' => '/en-one.html']], $this->slide($saved, 0)[HomeBannerItemElement::I18N_KEY]);
+        $this->assertSame(['en' => ['title' => 'Own slide', 'btn1_url' => '/en-own.html']], $this->slide($saved, 1)[HomeBannerItemElement::I18N_KEY]);
+        $this->assertArrayNotHasKey(HomeBannerItemElement::EDIT_KEY, $this->slide($saved, 1));
+
+        // Chinese (default language) edits the same fields afterwards: English keeps what it saved.
+        $chinese = $this->edit(HomeBannerItemElement::forEditor($saved, [], 'zh-CN', true), 0, ['btn1_url' => '/zh-one.html']);
+        $chinese = $this->edit($chinese, 1, ['title' => '本页幻灯（改）', 'btn1_url' => '/zh-own-2.html', 'subtitle' => '新的副标题']);
+        $saved = $this->save($chinese);
+        $this->assertSame(['/zh-one.html', '本页幻灯（改）', '/zh-own-2.html'], [$this->slide($saved, 0)['btn1_url'], $this->slide($saved, 1)['title'], $this->slide($saved, 1)['btn1_url']]);
+        $front = HomeBannerItemElement::applyLocalizedContent(HomeBannerItemElement::normalizeChildren($this->children($saved)), $english, 'en');
+        $this->assertSame(['First', '/en-one.html', 'Learn more'], [$front[0]['title'], $front[0]['btn1_url'], $front[0]['btn1_text']]);
+        $this->assertSame(['Own slide', '/en-own.html'], [$front[1]['title'], $front[1]['btn1_url']]);
+        // Fallback is unchanged until English saves a value of its own: the record, else the Chinese value.
+        $this->assertSame(['新的副标题', '查看'], [$front[1]['subtitle'], $front[1]['btn1_text']]);
+        $this->assertSame(['/one.jpg', '/one-m.jpg'], [$front[0]['image'], $front[0]['image_mobile']], 'images stay shared');
+        $reopened = HomeBannerItemElement::forEditor($saved, $english, 'en');
+        $this->assertSame(['/en-one.html', 'Own slide', '/en-own.html', '新的副标题'], [$this->slide($reopened, 0)['btn1_url'], $this->slide($reopened, 1)['title'], $this->slide($reopened, 1)['btn1_url'], $this->slide($reopened, 1)['subtitle']]);
+    }
+
+    /**
+     * 同步轮播图管理 → editing a slide copies the listed banner records into the page (本页独立轮播). In the English editor
+     * those are the English records: the shared document must get the Chinese records of the same translation group,
+     * and only the fields English changed become English values.
+     */
+    public function testEnglishEditorSeedsKeepTheChineseRecordsAsSharedContent(): void
+    {
+        $chinese = [
+            ['id' => 1, 'translation_group_id' => 1, 'lang' => 'zh-CN', 'title' => '中文一', 'btn1_text' => '了解更多', 'btn1_url' => '/about.html', 'image' => '/zh-one.jpg', 'image_mobile' => '/zh-one-m.jpg'],
+        ];
+        $english = [
+            ['id' => 4, 'translation_group_id' => 1, 'lang' => 'en', 'title' => 'First', 'btn1_text' => 'Learn more', 'btn1_url' => '/about.html', 'image' => '/en-one.jpg'],
+            ['id' => 5, 'translation_group_id' => 5, 'lang' => 'en', 'title' => 'English only', 'btn1_url' => '/en-only.html', 'image' => '/en-only.jpg'],
+        ];
+        $this->assertSame(array_map([HomeBannerItemElement::class, 'fromLegacy'], $chinese), HomeBannerItemElement::editorSeeds($chinese, [], 'zh-CN', true));
+
+        $seeds = HomeBannerItemElement::editorSeeds($english, $chinese, 'en', false);
+        $this->assertSame(['First', '/en-one.jpg'], [$seeds[0]['title'], $seeds[0]['image']], 'the editor lists the English records');
+        $adopted = $this->bannerSections(array_map(static fn (array $seed, int $i): array => ['id' => 's' . $i, 'type' => 'home-banner-item', 'data' => $seed], $seeds, array_keys($seeds)));
+        $saved = $this->save($this->edit($adopted, 0, ['title' => 'First (edited)']));
+
+        $this->assertSame(['中文一', '了解更多', '/about.html'], $this->fields($saved, 0, ['title', 'btn1_text', 'btn1_url']));
+        $this->assertSame(['en' => ['title' => 'First (edited)']], $this->slide($saved, 0)[HomeBannerItemElement::I18N_KEY]);
+        $this->assertSame('/en-one.jpg', $this->slide($saved, 0)['image'], 'image storage unchanged: the copied record\'s image, one value for every language');
+        $this->assertSame(['English only', '/en-only.html'], $this->fields($saved, 1, ['title', 'btn1_url']), 'no Chinese record: the English record is the shared value');
+        $this->assertArrayNotHasKey(HomeBannerItemElement::I18N_KEY, $this->slide($saved, 1));
+        $front = HomeBannerItemElement::applyLocalizedContent(HomeBannerItemElement::normalizeChildren($this->children($saved)), $english, 'en');
+        $this->assertSame(['First (edited)', 'Learn more'], [$front[0]['title'], $front[0]['btn1_text']]);
+    }
+
+    /** A slide added in the English editor keeps its English text when Chinese later edits the slide. */
+    public function testSlideAddedInEnglishEditorKeepsItsEnglishText(): void
+    {
+        $this->assertNull(HomeBannerItemElement::newItemEditMark('zh-CN', true));
+        $mark = HomeBannerItemElement::newItemEditMark('en', false);
+        $added = $this->bannerSections([['id' => 'n', 'type' => 'home-banner-item', 'data' => [
+            'title' => 'New slide', 'btn1_url' => '/en-new.html', 'image' => '/new.jpg', HomeBannerItemElement::EDIT_KEY => $mark,
+        ]]]);
+        $live = HomeBannerItemElement::applyLocalizedContent(HomeBannerItemElement::normalizeChildren($this->children($added)),
+            [['id' => 9, 'translation_group_id' => 9, 'lang' => 'en', 'title' => 'Record at the same position']], 'en');
+        $this->assertSame('New slide', $live[0]['title'], 'before saving, the canvas shows what was typed');
+
+        $saved = $this->save($added);
+        $this->assertSame(['New slide', '/en-new.html'], $this->fields($saved, 0, ['title', 'btn1_url']));
+        $this->assertSame(['en' => ['title' => 'New slide', 'btn1_url' => '/en-new.html']], $this->slide($saved, 0)[HomeBannerItemElement::I18N_KEY]);
+        $this->assertArrayNotHasKey(HomeBannerItemElement::EDIT_KEY, $this->slide($saved, 0));
+        $chinese = $this->save($this->edit(HomeBannerItemElement::forEditor($saved, [], 'zh-CN', true), 0, ['title' => '新幻灯', 'btn1_url' => '/zh-new.html']));
+        $front = HomeBannerItemElement::applyLocalizedContent(HomeBannerItemElement::normalizeChildren($this->children($chinese)), [], 'en');
+        $this->assertSame(['New slide', '/en-new.html', '/new.jpg'], [$front[0]['title'], $front[0]['btn1_url'], $front[0]['image']]);
+    }
+
+    /** @param list<array<string,mixed>> $children @return array<int,mixed> */
+    private function bannerSections(array $children): array
+    {
+        return [['id' => 's', 'columns' => [['id' => 'c', 'elements' => [[
+            'id' => 'e', 'type' => 'home-block', 'data' => ['block_type' => 'banner', 'items_mode' => 'custom', 'children' => $children],
+        ]]]]]];
+    }
+
+    /** @param array<int,mixed> $sections @return array<int,mixed> */
+    private function children(array $sections): array
+    {
+        return $sections[0]['columns'][0]['elements'][0]['data']['children'];
+    }
+
+    /** @param array<int,mixed> $sections @return array<string,mixed> */
+    private function slide(array $sections, int $index): array
+    {
+        return $this->children($sections)[$index]['data'];
+    }
+
+    /** @param array<int,mixed> $sections @param list<string> $keys @return list<mixed> */
+    private function fields(array $sections, int $index, array $keys): array
+    {
+        return array_map(fn (string $key): mixed => $this->slide($sections, $index)[$key] ?? null, $keys);
+    }
+
+    /** The sidebar: the editor changes the values of the slide it shows. @param array<int,mixed> $sections @param array<string,string> $values @return array<int,mixed> */
+    private function edit(array $sections, int $index, array $values): array
+    {
+        foreach ($values as $key => $value) {
+            $sections[0]['columns'][0]['elements'][0]['data']['children'][$index]['data'][$key] = $value;
+        }
+        return $sections;
+    }
+
+    /** What HomeBloxDocument::prepareDocument does around the save pipeline. @param array<int,mixed> $sections @return array<int,mixed> */
+    private function save(array $sections): array
+    {
+        return HomeBannerItemElement::fromEditor(HomeBannerItemElement::markEditorChanges($sections));
+    }
+
     public function testLocalizedContentFallsBackToDocumentOrderForLegacyChildren(): void
     {
         $customItems = [

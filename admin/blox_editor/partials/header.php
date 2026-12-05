@@ -668,7 +668,8 @@ declare(strict_types=1);
                     $frontPreviewUrl = $areaFrontPreviewUrl;
                 }
             } elseif ($isHomeBlox) {
-                $frontPreviewUrl = ($homeEditorLangQuery !== '' ? langUrl('/', $homeEditorLanguage) : '/') . '?preview';
+                // 动态网址模式下语言首页本身带查询串（/index.php?yk_route=home&lang=en），不能再拼「?preview」。
+                $frontPreviewUrl = BloxAreaEditorTarget::withPreviewFlag($homeEditorLangQuery !== '' ? langUrl('/', $homeEditorLanguage) : '/');
             } else {
                 $frontPreviewUrl = '/admin/draft_preview.php?type=channels&id=' . (int) $id;
             }

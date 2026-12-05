@@ -344,6 +344,9 @@ final class HomeBannerItemElement extends AbstractElement
             $edit = $customItem[self::EDIT_KEY] ?? null;
             $shown = is_array($edit) && ($edit['lang'] ?? '') === $language && is_array($edit['shown'] ?? null) ? $edit['shown'] : [];
             unset($customItem[self::I18N_KEY], $customItem[self::EDIT_KEY]);
+            if (is_array($edit) && ($edit['lang'] ?? '') === $language && !empty($edit['created'])) {
+                continue; // 该语言的编辑器里刚添加、尚未保存：画布显示刚填的内容
+            }
             $groupId = (int) ($customItem['translation_group_id'] ?? 0);
             $localizedItem = $groupId > 0
                 ? ($localizedByGroup[$groupId] ?? null)
@@ -427,6 +430,10 @@ final class HomeBannerItemElement extends AbstractElement
      * 首页编辑器：轮播文字与画布一致（见 HomeBloxRenderContext）。
      * 继承模式始终显示该语言的轮播图记录；自定义模式只有非默认语言才替换。
      * 非默认语言加编辑标记，保存时改动写入该语言覆盖；默认语言的改动就是共享内容本身。
+     *
+     * 非默认语言的标记要包含每一个按语言的字段，显示值与共享值相同的也算：
+     * 这张轮播没有该语言的记录、还在显示默认语言的文字，或两种语言的按钮地址本来一样时，
+     * 只记「显示值不同」的字段会让这些字段的改动直接写进共享内容，覆盖默认语言，而该语言自己反而没存下。
      * @param array<int,mixed> $sections @param array<int,array<string,mixed>> $localizedBanners @return array<int,mixed>
      */
     public static function forEditor(array $sections, array $localizedBanners, string $language, bool $isDefaultLanguage = false): array
@@ -449,7 +456,7 @@ final class HomeBannerItemElement extends AbstractElement
                 $shown = [];
                 $source = [];
                 foreach (self::LOCALIZED_FIELDS as $field) {
-                    if (($localized[$position][$field] ?? null) === ($items[$position][$field] ?? null)) {
+                    if ($isDefaultLanguage && ($localized[$position][$field] ?? null) === ($items[$position][$field] ?? null)) {
                         continue;
                     }
                     $source[$field] = array_key_exists($field, $data) ? $data[$field] : null;
@@ -465,6 +472,63 @@ final class HomeBannerItemElement extends AbstractElement
             }
             return $children;
         });
+    }
+
+    /**
+     * 编辑器「轮播内容」列出的轮播图记录：同步轮播图管理时用来预览，点开某一张编辑时复制成本页独立轮播。
+     *
+     * 非默认语言的编辑器里，复制出来的是该语言的记录；不带标记的话，这些文字会成为共享内容，
+     * 默认语言的首页整组轮播变成另一种语言，而该语言自己仍显示轮播图记录、刚改的内容看不到。
+     * 所以每条都带编辑标记：共享内容还原为默认语言同一翻译组的记录，改过的字段写入该语言。
+     * 默认语言没有对应记录的，共享内容就用这条记录本身（默认语言先显示它，直到自己改过）。
+     *
+     * @param array<int,mixed> $banners 编辑语言的轮播图记录
+     * @param array<int,mixed> $defaultBanners 默认语言的轮播图记录
+     * @return list<array<string,mixed>>
+     * @psalm-suppress PossiblyUnusedMethod Called by the Psalm-excluded admin/blox_editor.php entry.
+     */
+    public static function editorSeeds(array $banners, array $defaultBanners, string $language, bool $isDefaultLanguage): array
+    {
+        $defaultByGroup = [];
+        if (!$isDefaultLanguage) {
+            foreach ($defaultBanners as $banner) {
+                if (is_array($banner)) {
+                    $item = self::fromLegacy($banner);
+                    $defaultByGroup[(int) $item['translation_group_id']] ??= $item;
+                }
+            }
+        }
+        $seeds = [];
+        foreach ($banners as $banner) {
+            if (!is_array($banner)) {
+                continue;
+            }
+            $seed = self::fromLegacy($banner);
+            if (!$isDefaultLanguage) {
+                $origin = $defaultByGroup[(int) $seed['translation_group_id']] ?? $seed;
+                $shown = [];
+                $source = [];
+                foreach (self::LOCALIZED_FIELDS as $field) {
+                    $shown[$field] = $seed[$field];
+                    $source[$field] = $origin[$field];
+                }
+                $seed[self::EDIT_KEY] = ['lang' => $language, 'shown' => $shown, 'source' => $source];
+            }
+            $seeds[] = $seed;
+        }
+        return $seeds;
+    }
+
+    /**
+     * 非默认语言的编辑器里新添加的轮播带这个标记（见 yikay-banner-panel.js addBannerItem）：
+     * 保存时填好的文字和链接同时记为该语言自己的内容，之后默认语言再改这张轮播不会把它盖掉。
+     *
+     * @return array{lang:string,created:true}|null 默认语言不需要标记
+     * @psalm-suppress PossiblyUnusedMethod Called by the Psalm-excluded admin/blox_editor.php entry.
+     */
+    public static function newItemEditMark(string $language, bool $isDefaultLanguage): ?array
+    {
+        return $isDefaultLanguage ? null : ['lang' => $language, 'created' => true];
     }
 
     /** 保存管线之前：比对原始输入与显示值，记下真正改过的字段。 @param array<int,mixed> $sections @return array<int,mixed> */
@@ -501,7 +565,16 @@ final class HomeBannerItemElement extends AbstractElement
                 $edit = $data[self::EDIT_KEY];
                 unset($data[self::EDIT_KEY]);
                 $language = is_array($edit) && is_string($edit['lang'] ?? null) ? $edit['lang'] : '';
-                if (preg_match('/^[a-z]{2}(?:-[A-Z]{2})?$/D', $language) && is_array($edit['source'] ?? null)) {
+                if (preg_match('/^[a-z]{2}(?:-[A-Z]{2})?$/D', $language) && !empty($edit['created'])) {
+                    // 该语言的编辑器里新添加的轮播：共享内容保留刚填的值（默认语言先显示它），
+                    // 同时记为该语言自己的内容，默认语言以后改这张轮播时不受影响。
+                    $blank = self::normalize([]);
+                    foreach (self::LOCALIZED_FIELDS as $field) {
+                        if (is_string($data[$field] ?? null) && self::normalize([$field => $data[$field]])[$field] !== $blank[$field]) {
+                            $data[self::I18N_KEY][$language][$field] = $data[$field];
+                        }
+                    }
+                } elseif (preg_match('/^[a-z]{2}(?:-[A-Z]{2})?$/D', $language) && is_array($edit['source'] ?? null)) {
                     $changed = (array) ($edit['changed'] ?? []);
                     foreach ($edit['source'] as $field => $original) {
                         if (!in_array($field, self::LOCALIZED_FIELDS, true)) {

@@ -7,6 +7,7 @@ require_once ROOT_PATH . '/includes/functions.php';
 require_once ROOT_PATH . '/admin/includes/auth.php';
 require_once ROOT_PATH . '/includes/SiteTemplateService.php';
 require_once ROOT_PATH . '/includes/SiteTemplateMarket.php';
+require_once ROOT_PATH . '/includes/SiteTemplateMarketDiagnostics.php';
 require_once ROOT_PATH . '/includes/License.php';
 checkLogin();
 requirePermission('*');
@@ -25,21 +26,27 @@ $catalog = $usingCache ? ($cached['data'] ?? null) : SiteTemplateMarket::request
 if (!$usingCache) $_SESSION['site_template_market_catalog'] = ['expires' => time() + SiteTemplateMarket::CACHE_SECONDS, 'data' => $catalog];
 if ($isPost) {
     $temporary = null;
+    // 失败时记到服务器错误日志（系统信息 → 错误日志），按阶段区分：catalog / download / verify / preview。
+    // 页面只显示翻译文案和参考编号，异常原文、本机路径一律不回显。
+    $stage = 'catalog';
+    $selected = null;
     try {
         if (post('action') !== 'prepare_market') throw new RuntimeException('st_invalid');
         // 预览只存包和导入计划，不改网站；已有内容的站在导入那一步勾选「已备份、确认替换」，服务端凭它放行
         $replaceExisting = !$fresh;
         if (!is_array($catalog)) throw new RuntimeException('st_market_unavailable');
-        $selected = null;
         foreach ($catalog['templates'] as $item) {
             if ($item['slug'] === post('slug') && $item['version'] === post('version')) { $selected = $item; break; }
         }
         if ($selected === null) throw new RuntimeException('st_market_unavailable');
         if ($selected['blocked_reason'] !== '') throw new RuntimeException((string) $selected['blocked_reason']);
+        $stage = 'download';
         $temporary = tempnam(sys_get_temp_dir(), 'yk-site-market-');
         if ($temporary === false) throw new RuntimeException('st_storage');
         SiteTemplateMarket::download($selected, $temporary, license_pubkey());
+        $stage = 'verify';
         SiteTemplateMarket::verifyArchive($temporary, $selected);
+        $stage = 'preview';
         $marketName = $localized($selected, 'name') ?: (string) $selected['name'];
         $_SESSION['site_template_preview'] = $service->prepare($temporary, getAdminId(), $replaceExisting, [
             'official' => true, 'name' => $marketName, 'screenshot' => (string) $selected['screenshot'], 'version' => (string) $selected['version'],
@@ -49,9 +56,13 @@ if ($isPost) {
         @unlink($temporary);
         redirect('/admin/site_templates.php');
     } catch (Throwable $error) {
-        $code = $error->getMessage();
-        $errorMessage = __(preg_match('/^st_[a-z_]+$/D', $code) ? $code : 'st_market_download');
-        adminLog('theme', 'market_prepare_failed', 'Site template preparation failed: ' . (preg_match('/^st_[a-z_]+$/D', $code) ? $code : 'unknown'));
+        $failure = SiteTemplateMarketDiagnostics::failure($stage, $selected ?? ['slug' => post('slug'), 'version' => post('version')], $error);
+        $errorMessage = __($failure['message_key']) . ' (#' . $failure['reference'] . ')';
+        try {
+            adminLog('theme', 'market_prepare_failed', 'Site template preparation failed: stage=' . $stage . ' code=' . $failure['code'] . ' ref=' . $failure['reference']);
+        } catch (Throwable) {
+            // The database may be the cause; the error log entry above already has the details.
+        }
     } finally {
         if (is_string($temporary) && is_file($temporary)) @unlink($temporary);
     }

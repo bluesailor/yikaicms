@@ -53,6 +53,11 @@
 location ^~ /sub/ {
     # 默认首页自己声明：面板把 index.html 排在前面时，/sub/ 与 /sub/admin/ 仍进 PHP
     index index.php index.html;
+    # 纯文本以 UTF-8 输出（对应根目录 .htaccess 的 AddCharset utf-8 .txt；nginx 不读 .htaccess），
+    # 否则中文 llms.txt / robots.txt 在浏览器里显示乱码。写在本 location 里只管本站，
+    # 与 server 级已有的 charset 不冲突；PHP 自带 charset 的响应原样保留
+    charset utf-8;
+    charset_types text/plain;
 
     # ── 保护规则：必须写在 \.php$ 之前（nginx 正则 location 按出现顺序，先匹配先生效）──
     location ~ ^/sub/(?:.*/)?\.                                           { deny all; }

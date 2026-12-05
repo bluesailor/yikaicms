@@ -223,6 +223,9 @@
                 if (!this.hasCustomBannerItems()) this.adoptBannerData(host);
                 var defaults = JSON.parse(JSON.stringify((this.elSchema("home-banner-item").defaults || {})));
                 defaults.title = defaults.title || this.homeDynamicText.newItemTitle;
+                // 非默认语言的编辑器里添加的轮播：保存时文字和链接同时记为该语言自己的内容
+                // （见 HomeBannerItemElement::newItemEditMark），默认语言之后再改不会盖掉。
+                if (this.homeBannerNewItemEdit) defaults._home_banner_edit = JSON.parse(JSON.stringify(this.homeBannerNewItemEdit));
                 host.data.children.push({ id: this.uid("e"), type: "home-banner-item", data: defaults });
                 this.selectChild(this.selectedSi, this.selectedCi, this.selectedEi, host.data.children.length - 1, false);
             });

@@ -82,6 +82,15 @@ try {
     $t->url = 'https://127.0.0.1:' . $https . '/mcp/';
     $t->setting('ai_access_enabled', '0');
     $t->check($t->post('tools/list')['status'] === 403, 'disabling external access takes effect over TLS');
+
+    // nginx ignores the root .htaccess (AddCharset utf-8 .txt): the shipped snippet must label static text as UTF-8 itself.
+    $t->scenario = 'S4 nginx plain-text charset';
+    $text = "# \u{4E2D}\u{6587}\n";
+    file_put_contents($t->site . '/llms.txt', $text);
+    $body = @file_get_contents('http://127.0.0.1:' . $http . '/llms.txt', false, stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 10]]));
+    $type = '';
+    foreach ($http_response_header ?? [] as $line) if (stripos($line, 'Content-Type:') === 0) $type = trim(substr($line, 13));
+    $t->check($body === $text && strcasecmp($type, 'text/plain; charset=utf-8') === 0, 'static UTF-8 llms.txt is served as text/plain; charset=utf-8 (got "' . $type . '")');
 } catch (Throwable $error) {
     $t->scenario = 'environment';
     $t->check(false, $error->getMessage());

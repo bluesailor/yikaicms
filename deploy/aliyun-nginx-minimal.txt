@@ -12,6 +12,10 @@
 #
 # 该面板仅支持 location/allow/deny/try_files/rewrite/return/if/set，
 # 且后七条须写在 location 内，本文件已遵守。
+#
+# 纯文本编码：其他 nginx 样例用 `charset utf-8;` 让 llms.txt / robots.txt 带上 charset，
+# 该面板不支持 charset 指令，这里无法补。文件本身仍是 UTF-8，robots.txt 规范（RFC 9309）
+# 也规定按 UTF-8 解析；只是浏览器直接打开时可能把中文猜成 GBK 显示乱码。
 # ============================================================
 
 # ---- 1) 拦截敏感目录与文件 ----

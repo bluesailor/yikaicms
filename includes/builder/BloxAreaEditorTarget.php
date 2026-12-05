@@ -27,7 +27,26 @@ final class BloxAreaEditorTarget
                 $url = channelUrl($row);
             }
         }
-        return ['context' => $context, 'url' => $url . (str_contains($url, '?') ? '&preview' : '?preview')];
+        return ['context' => $context, 'url' => self::withPreviewFlag($url)];
+    }
+
+    /**
+     * Add the bare `preview` flag to a front-end URL. Dynamic URL mode gives the language
+     * homepage as `/index.php?yk_route=home&lang=en`, so the flag must join the existing query.
+     */
+    public static function withPreviewFlag(string $url): string
+    {
+        $fragment = '';
+        $hash = strpos($url, '#');
+        if ($hash !== false) {
+            $fragment = substr($url, $hash);
+            $url = substr($url, 0, $hash);
+        }
+        if (preg_match('/(?:^|[?&])preview(?:=|&|$)/', (string) parse_url($url, PHP_URL_QUERY)) === 1) {
+            return $url . $fragment;
+        }
+        $separator = !str_contains($url, '?') ? '?' : (str_ends_with($url, '?') || str_ends_with($url, '&') ? '' : '&');
+        return $url . $separator . 'preview' . $fragment;
     }
 
     /** @param array<string,mixed> $template */

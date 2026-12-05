@@ -5,6 +5,7 @@ require_once __DIR__ . '/TemplateCategories.php';
 require_once __DIR__ . '/i18n/LanguageRegistry.php';
 
 require_once __DIR__ . '/SiteTemplateArchive.php';
+require_once __DIR__ . '/SiteTemplateMarketDownloadException.php';
 
 /** Official whole-site packages. This catalog never applies or trusts a package for the administrator. */
 final class SiteTemplateMarket
@@ -164,7 +165,7 @@ final class SiteTemplateMarket
 
     /**
      * The caller owns the temporary path. Failed transfers or verification remove it.
-     * @param null|callable(string,callable(?int):bool,callable(string):int,int):array{status:int,error:string} $transport
+     * @param null|callable(string,callable(?int):bool,callable(string):int,int):array{status:int,error:string,errno?:int,content_type?:string,remote_ip?:string} $transport
      */
     public static function download(array $item, string $target, string $publicKey, ?callable $transport = null): void
     {
@@ -176,24 +177,50 @@ final class SiteTemplateMarket
         $output = @fopen($target, 'wb');
         if (!is_resource($output)) throw new RuntimeException('st_storage');
         $bytes = 0;
-        $failed = false;
-        $accept = static fn(?int $length): bool => $length === null || ($length > 0 && $length <= $maximum);
+        $failed = '';
+        $declared = null;
+        $accept = static function (?int $length) use ($maximum, &$declared): bool {
+            $declared = $length;
+            return $length === null || ($length > 0 && $length <= $maximum);
+        };
         $write = static function (string $chunk) use ($output, $maximum, &$bytes, &$failed): int {
-            if ($bytes + strlen($chunk) > $maximum) { $failed = true; return 0; }
+            if ($bytes + strlen($chunk) > $maximum) { $failed = 'size_overflow'; return 0; }
             $count = @fwrite($output, $chunk);
-            if (!is_int($count) || $count !== strlen($chunk)) { $failed = true; return 0; }
+            if (!is_int($count) || $count !== strlen($chunk)) { $failed = 'local_write'; return 0; }
             $bytes += $count;
             return $count;
         };
         try {
             $result = $transport !== null ? $transport((string) $normalized['download_url'], $accept, $write, 60)
                 : self::transfer((string) $normalized['download_url'], $accept, $write, 60);
-            if (!@fflush($output) || $failed || $result['status'] !== 200 || $result['error'] !== '' || $bytes !== $maximum) {
-                throw new RuntimeException('st_market_download');
-            }
+            $status = (int) ($result['status'] ?? 0);
+            $transportError = (string) ($result['error'] ?? '');
+            $flushed = @fflush($output);
+            $reason = match (true) {
+                $failed !== '' => $failed,
+                !$flushed => 'local_write',
+                $declared !== null && ($declared <= 0 || $declared > $maximum) => 'size_header',
+                $transportError !== '' => 'transport',
+                $status !== 200 => 'http_status',
+                $bytes !== $maximum => 'short_body',
+                default => '',
+            };
+            // Server-log details only: no URL query, local path or raw transport text (curl text can name local CA files).
+            $details = [
+                'reason' => $reason, 'http_status' => $status,
+                'transport' => $transportError === '' ? '' : self::transportKind($transportError, (int) ($result['errno'] ?? 0)),
+                'errno' => (int) ($result['errno'] ?? 0),
+                'expected_bytes' => $maximum, 'received_bytes' => $bytes, 'content_length' => $declared,
+                'content_type' => self::safeToken((string) ($result['content_type'] ?? ''), 60),
+                'remote_ip' => filter_var((string) ($result['remote_ip'] ?? ''), FILTER_VALIDATE_IP) !== false ? (string) $result['remote_ip'] : '',
+                'via' => $transport !== null ? 'custom' : (function_exists('curl_init') ? 'curl' : 'stream'),
+            ];
+            if ($reason !== '') throw new SiteTemplateMarketDownloadException('st_market_download', $details);
             @fclose($output);
             $output = null;
-            if (!hash_equals(substr((string) $normalized['hash'], 7), (string) hash_file('sha256', $target))) throw new RuntimeException('st_market_hash');
+            if (!hash_equals(substr((string) $normalized['hash'], 7), (string) hash_file('sha256', $target))) {
+                throw new SiteTemplateMarketDownloadException('st_market_hash', ['reason' => 'hash'] + $details);
+            }
         } catch (Throwable $error) {
             if (is_resource($output)) @fclose($output);
             @unlink($target);
@@ -218,9 +245,38 @@ final class SiteTemplateMarket
             || !is_array($meta) || ($meta['version'] ?? '') !== ($item['version'] ?? '')) throw new RuntimeException('st_market_identity');
     }
 
+    /**
+     * Coarse, log-safe kind of a failed transfer. cURL error numbers are stable across versions;
+     * the stream fallback reports its own short words (connection / size / transfer).
+     */
+    public static function transportKind(string $error, int $errno = 0): string
+    {
+        if ($errno > 0) {
+            return match ($errno) {
+                5, 6 => 'dns',
+                7 => 'connect',
+                28 => 'timeout',
+                35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91 => 'tls',
+                23 => 'aborted',
+                18 => 'partial',
+                52, 55, 56 => 'network',
+                16, 92 => 'http2',
+                47 => 'redirect',
+                default => 'curl_' . $errno,
+            };
+        }
+        return in_array($error, ['connection', 'size', 'transfer'], true) ? $error : 'other';
+    }
+
+    /** Header-ish values for the log: printable token characters only, bounded. */
+    private static function safeToken(string $value, int $max): string
+    {
+        return substr((string) preg_replace('/[^A-Za-z0-9.\/+;=_ -]/', '', $value), 0, $max);
+    }
+
     /** Same HTTPS, no-redirect, bounded streaming policy as the theme marketplace.
      * @param callable(?int):bool $acceptLength @param callable(string):int $writeChunk
-     * @return array{status:int,error:string}
+     * @return array{status:int,error:string,errno?:int,content_type?:string,remote_ip?:string}
      */
     private static function transfer(string $url, callable $acceptLength, callable $writeChunk, int $timeout): array
     {
@@ -239,8 +295,10 @@ final class SiteTemplateMarket
             ]);
             $completed = curl_exec($ch);
             $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            $error = $completed === false ? curl_error($ch) : '';
-            return ['status' => $status, 'error' => $error];
+            $error = $completed === false ? (curl_error($ch) ?: 'curl') : '';
+            return ['status' => $status, 'error' => $error, 'errno' => $completed === false ? curl_errno($ch) : 0,
+                'content_type' => (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE),
+                'remote_ip' => (string) curl_getinfo($ch, CURLINFO_PRIMARY_IP)];
         }
         $context = stream_context_create([
             'http' => ['timeout' => $timeout, 'follow_location' => 0, 'max_redirects' => 0, 'ignore_errors' => true],
