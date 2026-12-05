@@ -103,16 +103,17 @@ if ($_ls_canTranslate && $_ls_item && $_ls_source && db()->tableExists('translat
     if ($_ls_currentLang !== $_ls_defaultLang) $_ls_targets[$_ls_currentLang] = $_ls_item;
     $_ls_links = (new TranslationState(db()))->links($_ls_table, array_map(static fn (array $row): int => (int) $row['id'], array_values($_ls_targets)));
     foreach ($_ls_targets as $lc => $row) {
-        $page = $_ls_pageOf($row);
+        // 本文件在各编辑页的作用域里执行：变量一律带 _ls_ 前缀。这里曾叫 $page，把单页编辑页自己的 $page 换成了译文的正文行
+        $_ls_page = $_ls_pageOf($row);
         $link = $_ls_links[(int) $row['id']] ?? null;
-        $_ls_targetFp = TranslationState::rowFingerprint($row, $_ls_titleKey, $_ls_summaryKey, $page);
-        $_ls_states[$lc] = TranslationState::status($link, $_ls_sourcePrint, TranslationState::rowPrint($row, $_ls_titleKey, $_ls_summaryKey, $page));
+        $_ls_targetFp = TranslationState::rowFingerprint($row, $_ls_titleKey, $_ls_summaryKey, $_ls_page);
+        $_ls_states[$lc] = TranslationState::status($link, $_ls_sourcePrint, TranslationState::rowPrint($row, $_ls_titleKey, $_ls_summaryKey, $_ls_page));
         // 审阅动作带回页面打开时的版本，服务端对不上就拒绝（评审 F04）
         if ($lc === $_ls_currentLang) $_ls_reviewBase = ['source_fp' => $_ls_sourceFp, 'target_fp' => $_ls_targetFp, 'proposal_rev' => TranslationState::proposalRevision($link)];
         $proposed = $lc === $_ls_currentLang && $link !== null ? json_decode((string) ($link['proposal_json'] ?? ''), true) : null;
         if (is_array($proposed)) {
             // 只列与现有译文不同、且这一行确有对应列的字段
-            $body = $page ?? $row;
+            $body = $_ls_page ?? $row;
             $current = TranslationWrite::source($row, $_ls_titleKey, $_ls_summaryKey, $body, translationBodyField($body));
             $_ls_proposal = ['at' => (int) $link['proposal_at'], 'fields' => []];
             foreach (TranslationState::TRACKED as $field) {
