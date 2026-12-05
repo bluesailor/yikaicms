@@ -226,14 +226,16 @@ class ChannelModel extends Model
                 $catSql .= ' ORDER BY sort_order ASC, id ASC';
                 $allCats = db()->fetchAll($catSql, $catParams);
 
-                // 按 parent_id 分组，递归构建嵌套 children 树
-                $byParent = [];
+                // 按 parent_id 分组，递归构建嵌套 children 树。
+                // 变量不能叫 $byParent：那是上面按父级分好的栏目，后面的栏目还要用它取自己的子栏目
+                // （2.0.5–2.3.6 这里重名，产品中心之后的栏目全都丢了子栏目，编号相同时还会挂上产品分类）
+                $categoriesByParent = [];
                 foreach ($allCats as $c) {
-                    $byParent[(int)$c['parent_id']][] = $c;
+                    $categoriesByParent[(int)$c['parent_id']][] = $c;
                 }
-                $build = function (int $pid) use (&$build, $byParent): array {
+                $build = function (int $pid) use (&$build, $categoriesByParent): array {
                     $out = [];
-                    foreach ($byParent[$pid] ?? [] as $cat) {
+                    foreach ($categoriesByParent[$pid] ?? [] as $cat) {
                         $out[] = [
                             'id' => 0,
                             'name' => $cat['name'],
