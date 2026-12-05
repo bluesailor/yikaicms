@@ -30,8 +30,8 @@ test('translation work center covers four content types and matches what visitor
     for (const kind of ['products', 'contents', 'pages', 'categories']) {
       await page.goto(`/admin/translation_status.php?kind=${kind}&q=WC`);
       await expect(page.locator(`nav a[data-kind="${kind}"]`)).toHaveAttribute('aria-current', 'page');
-      // 批量建任务只对产品开放
-      await expect(page.locator('#tssMissing')).toHaveCount(kind === 'products' ? 1 : 0);
+      // 批量建任务：产品、文章、单页（2.4.0 起）；产品分类没有
+      await expect(page.locator('#tssMissing')).toHaveCount(kind === 'categories' ? 0 : 1);
 
       for (const variant of ['live', 'draft']) {
         const item = seeded[kind][variant];
@@ -76,14 +76,16 @@ test('translation work center covers four content types and matches what visitor
   }
 });
 
-// 所有者 2026-11-20：只有文章或单页权限的编辑也要有看得见的入口；批量翻译任务的链接只给 edit_product
-test('restricted editors reach the work center and only product editors see batch tasks @ci', async ({ page, browser, baseURL }, info) => {
+// 所有者 2026-11-20：只有文章或单页权限的编辑也要有看得见的入口；批量翻译任务当时只有产品，链接只给 edit_product。
+// 2.4.0 批量翻译扩到文章与单页后按种类判权，与单条 AI 翻译同一规则：产品要 edit_product、文章要 edit_article、
+// 单页要 edit_page 且是超级管理员——所以文章编辑现在能建文章批次，只有单页权限的编辑仍然不能
+test('restricted editors reach the work center and see batch tasks only for the kinds they may translate @ci', async ({ page, browser, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(120000);
   await saveLanguages(page, ['zh-CN', 'en']);
   const accounts = JSON.parse(execFileSync(process.env.PHP_BINARY || 'php', [path.join(__dirname, 'translation-center-fixture.php'), 'editors'], { cwd: root, encoding: 'utf8' }));
   const expected = {
-    article: { kinds: ['contents'], batch: false },
+    article: { kinds: ['contents'], batch: true },
     page: { kinds: ['pages'], batch: false },
     product: { kinds: ['products', 'categories'], batch: true },
   };
@@ -114,7 +116,7 @@ test('restricted editors reach the work center and only product editors see batc
         await expect(editor.locator('nav a[data-kind]')).toHaveCount(want.kinds.length);
         for (const kind of want.kinds) await expect(editor.locator(`nav a[data-kind="${kind}"]`)).toBeVisible();
         await expect(editor.locator(`nav a[data-kind="${want.kinds[0]}"]`)).toHaveAttribute('aria-current', 'page');
-        // 批量翻译任务：链接与建批按钮只给产品编辑
+        // 批量翻译任务：链接与建批按钮只给能批量翻译这一种内容的编辑
         await expect(editor.getByTestId('tss-batch-tasks')).toHaveCount(want.batch ? 1 : 0);
         await expect(editor.locator('#tssMissing')).toHaveCount(want.batch ? 1 : 0);
         // 地址里硬写别人的种类：落回自己能编辑的第一种，不泄露别的种类
@@ -131,7 +133,7 @@ test('restricted editors reach the work center and only product editors see batc
           const body = await (await editor.request.get(`/admin/product_import.php?handler=${handler}`)).text();
           expect([name, handler, /"code":0/.test(body), body.includes('"jobs"')]).toEqual([name, handler, false, false]);
         }
-        // 任务页本身仍要 edit_product：没有权限的得到「无权限」页（不是任务页）
+        // 任务页：一种内容都不能批量翻译的编辑得到「无权限」页（不是任务页）
         await editor.goto('/admin/translation_tasks.php');
         const taskHeading = editor.locator('h1').filter({ hasText: /批量翻译任务|Batch translation tasks/ });
         if (want.batch) await expect(taskHeading.last()).toBeVisible();
