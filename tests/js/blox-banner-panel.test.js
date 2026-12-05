@@ -121,6 +121,27 @@ test('invalid indices and directions cannot mutate slides', () => {
     panel.methods.deleteBannerItem.call(context, 2);
 });
 
+test('a slide added in a non-default language editor carries that language edit mark; the default language adds a plain slide', () => {
+    const add = (mark) => {
+        const host = { type: 'home-block', data: { block_type: 'banner', items_mode: 'custom', children: [] } };
+        const context = Object.assign({}, panel.methods, {
+            selTopEl: host, selEl: host, homeBannerSeeds: [], homeBannerNewItemEdit: mark,
+            homeDynamicText: { newItemTitle: 'New slide' },
+            isHomeBlockHost: (node) => node === host, isHomeBannerHost: (node) => node === host,
+            elSchema: () => ({ defaults: { title: '', btn1_url: '' } }), uid: () => 'e1',
+            runCommand(_name, fn) { fn.call(this); }, selectChild() {},
+        });
+        context.addBannerItem();
+        return host.data.children[0].data;
+    };
+    const mark = { lang: 'en', created: true };
+    const english = add(mark);
+    assert.deepEqual(english._home_banner_edit, mark);
+    assert.notEqual(english._home_banner_edit, mark, 'each slide gets its own copy of the mark');
+    assert.equal(english.title, 'New slide');
+    assert.equal('_home_banner_edit' in add(null), false);
+});
+
 test('inherited runtime is displayed accurately and only materialized on editing a setting', () => {
     const context = Object.assign({}, panel.methods, {
         isHomeBannerHost: node => node && node.type === 'home-block',

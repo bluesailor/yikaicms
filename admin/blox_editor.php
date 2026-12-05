@@ -120,6 +120,7 @@ $areaEditorContextTitle = '';
 $areaEditorPublishConfirm = '';
 $documentIdentity = '';
 $homeBannerSeeds = [];
+$homeBannerNewItemEdit = null;
 $homeBannerRuntime = [];
 $pageHasPublished = false;
 $pageHasUnpublishedChanges = false;
@@ -168,11 +169,16 @@ $contactForm = [
 $contactFormVisual = false;
 $contactFormCanEdit = false;
 if ($isHomeBlox) {
-    foreach (getBanners('home', HomeBloxBlockSchema::MAX_ITEMS) as $banner) {
-        if (is_array($banner)) {
-            $homeBannerSeeds[] = HomeBannerItemElement::fromLegacy($banner);
-        }
-    }
+    // 非默认语言的编辑器：复制轮播图记录、添加轮播都带编辑标记，保存时不动默认语言的文字（见 HomeBannerItemElement::editorSeeds）
+    $homeBannerDefaultLang = (string) config('site_lang', 'zh-CN');
+    $homeBannerIsDefaultLang = siteLang() === $homeBannerDefaultLang;
+    $homeBannerSeeds = HomeBannerItemElement::editorSeeds(
+        getBanners('home', HomeBloxBlockSchema::MAX_ITEMS),
+        $homeBannerIsDefaultLang ? [] : bannerModel()->getByPosition('home', HomeBloxBlockSchema::MAX_ITEMS, $homeBannerDefaultLang),
+        siteLang(),
+        $homeBannerIsDefaultLang
+    );
+    $homeBannerNewItemEdit = HomeBannerItemElement::newItemEditMark(siteLang(), $homeBannerIsDefaultLang);
     $homeBannerGroup = getBannerGroup('home');
     if (is_array($homeBannerGroup)) {
         $homeBannerRuntime = HomeBloxBlockSchema::bannerGroupRuntimeConfig($homeBannerGroup);
