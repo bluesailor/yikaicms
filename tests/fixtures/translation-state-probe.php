@@ -167,18 +167,71 @@ switch ((string) ($argv[1] ?? '')) {
         $out['page_live'] = TranslationWrite::isLive(['status' => 0], ['status' => 1]);
         break;
 
-    case 'no_review_ui':
-        // 没有审阅界面的入口（产品分类列表）：已启用、没人碰过的译文照写但保持启用；人改过的拒绝
-        $a = $product('液压泵');
-        $b = $product('齿轮泵');
-        $t = $translate([$a, $b]);
-        db()->execute('UPDATE yikai_products SET status = 1 WHERE id IN (?, ?)', [$t[$a], $t[$b]]);
-        db()->execute("UPDATE yikai_products SET content = '<p>HUMAN</p>' WHERE id = ?", [$t[$b]]);
-        $translated = ['title' => 'Retranslated', 'summary' => 'S2', 'content' => '<p>New</p>'];
-        $out['untouched'] = $writer->apply(['review_ui' => false] + $read($a, $t[$a]), $translated, []);
-        $out['untouched_row'] = $row($t[$a]);
-        $out['edited'] = $writer->apply(['review_ui' => false] + $read($b, $t[$b]), $translated, []);
-        $out['edited_row'] = $row($t[$b]);
+    case 'category_review':
+        // 产品分类逐字段审阅（路线图 §4.5 第 2 项）：分类列表的编辑弹窗现在有审阅界面，与产品同一规则。
+        // 已启用（前台可见）或人改过的分类重译时存为待审，原译文不动；逐字段采用，只采用描述时名称不变、仍是启用
+        $category = static fn (string $name, string $lang = 'zh-CN', int $group = 0): int => (int) productCategoryModel()->create([
+            'name' => $name, 'slug' => 'pc-' . bin2hex(random_bytes(3)), 'description' => $name . '的说明', 'lang' => $lang,
+            'translation_group_id' => $group, 'status' => 1, 'created_at' => $now]);
+        $catRead = static fn (int $src, int $target): array => [
+            'table' => 'product_categories', 'model' => productCategoryModel(), 'lang' => 'en', 'group_id' => $src,
+            'src' => productCategoryModel()->find($src), 'src_page' => null, 'target' => $target > 0 ? productCategoryModel()->find($target) : null, 'target_page' => null,
+            'title_key' => 'name', 'summary_key' => 'description', 'body_field' => 'content',
+        ];
+        $catCtx = static fn (int $target): array => ['table' => 'product_categories', 'model' => productCategoryModel(), 'target_id' => $target,
+            'title_key' => 'name', 'summary_key' => 'description', 'has_page' => false];
+        $catRow = static fn (int $id): array => db()->fetchOne('SELECT name, description, seo_title, status FROM yikai_product_categories WHERE id = ?', [$id]) ?? [];
+        $catRev = static fn (int $id): string => TranslationState::proposalRevision($states->link('product_categories', $id));
+        /** 第一次机器翻译：新建英文分类（草稿） */
+        $firstTranslation = static function (int $src) use ($writer, $catRead): int {
+            $translated = ['title' => 'Machine name', 'summary' => 'Machine description', 'content' => ''];
+            $newRow = TranslationWrite::newRow('product_categories', productCategoryModel()->find($src), $translated, 'en', $src, 'name', 'description', 'content');
+            return $writer->apply($catRead($src, 0), $translated, $newRow)['id'];
+        };
+        $retranslated = ['title' => 'Hydraulic pumps', 'summary' => 'Pumps for presses and lifts', 'content' => '', 'seo_title' => 'Hydraulic pumps | Catalog'];
+        $diff = static fn (int $id): array => TranslationState::proposalDiff(json_decode((string) ($states->link('product_categories', $id)['proposal_json'] ?? ''), true) ?: [],
+            TranslationWrite::source(productCategoryModel()->find($id), 'name', 'description', productCategoryModel()->find($id), 'content'));
+
+        // 已启用的英文分类：重译转待审，前台照旧
+        $live = $category('液压泵');
+        $liveEn = $firstTranslation($live);
+        db()->execute('UPDATE yikai_product_categories SET status = 1 WHERE id = ?', [$liveEn]);
+        $out['live_before'] = $catRow($liveEn);
+        $out['live_apply'] = $writer->apply($catRead($live, $liveEn), $retranslated, []);
+        $out['live_propose'] = $writer->propose($catRead($live, $liveEn), $retranslated);
+        $out['live_after_propose'] = $catRow($liveEn);
+        $out['live_diff'] = $diff($liveEn);
+        $out['live_accept'] = $writer->accept($catCtx($liveEn), ['summary'], 7, $catRev($liveEn));
+        $out['live_after_accept'] = $catRow($liveEn);
+        $link = $states->link('product_categories', $liveEn);
+        $out['live_link'] = ['state' => $link['state'] ?? null, 'reviewed_by' => (int) ($link['reviewed_by'] ?? 0), 'proposal' => $link['proposal_json'] ?? null];
+
+        // 人改过名称的草稿：重译同样转待审；页面打开后又生成一份、或译文又被改过，采用被拒；放弃只放弃看到的那一份
+        $edited = $category('齿轮泵');
+        $editedEn = $firstTranslation($edited);
+        db()->execute("UPDATE yikai_product_categories SET name = 'Gear pumps (by hand)' WHERE id = ?", [$editedEn]);
+        $out['edited_apply'] = $writer->apply($catRead($edited, $editedEn), $retranslated, []);
+        $writer->propose($catRead($edited, $editedEn), $retranslated);
+        $seen = $catRev($editedEn);
+        $out['edited_diff'] = array_keys($diff($editedEn));
+        $writer->propose($catRead($edited, $editedEn), ['title' => 'Gear pumps v3'] + $retranslated);
+        $out['edited_accept_stale'] = $writer->accept($catCtx($editedEn), ['title'], 7, $seen);
+        $out['edited_discard_stale'] = $writer->discard('product_categories', $editedEn, $seen);
+        db()->execute("UPDATE yikai_product_categories SET description = 'Changed after the proposal' WHERE id = ?", [$editedEn]);
+        $out['edited_accept_changed'] = $writer->accept($catCtx($editedEn), ['title'], 7, $catRev($editedEn));
+        $out['edited_discard'] = $writer->discard('product_categories', $editedEn, $catRev($editedEn));
+        $out['edited_after'] = $catRow($editedEn);
+        $out['edited_proposal_left'] = $states->link('product_categories', $editedEn)['proposal_json'] ?? null;
+
+        // 没人碰过的草稿：照旧直接写
+        $draft = $category('柱塞泵');
+        $draftEn = $firstTranslation($draft);
+        $out['draft_apply'] = $writer->apply($catRead($draft, $draftEn), $retranslated, []);
+        $out['draft_after'] = $catRow($draftEn);
+
+        // JSON 文本按解析后的值比：「{}」与「[]」不算改动
+        $out['json_same'] = TranslationState::proposalDiff(['specs' => '{}', 'title' => 'A'], ['specs' => '[]', 'title' => 'A']);
+        $out['skip'] = array_keys(TranslationState::proposalDiff(['seo_title' => 'X', 'title' => 'B'], ['seo_title' => '', 'title' => 'A'], ['seo_title']));
         break;
 
     case 'parent_missing':

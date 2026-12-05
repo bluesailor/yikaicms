@@ -110,13 +110,39 @@ final class TranslationStateTest extends TestCase
         self::assertSame([true, false, true, true], [$r["live"], $r["draft_live"], $r["scheduled_live"], $r["page_live"]]);
     }
 
-    public function testEntryWithoutReviewUiKeepsLiveTargetsLiveAndRefusesEditedOnes(): void
+    public function testRegeneratedCategoryNamesAndDescriptionsAreReviewedFieldByField(): void
     {
-        $r = $this->probe("no_review_ui");
-        self::assertSame("", $r["untouched"]["conflict"], "没有审阅界面时不存看不到的待审结果");
-        self::assertSame(["Retranslated", 1], [$r["untouched_row"]["title"], (int) $r["untouched_row"]["status"]], "照写文字但保持启用");
-        self::assertSame("target_protected", $r["edited"]["conflict"], "人改过的仍不覆盖");
-        self::assertSame("<p>HUMAN</p>", $r["edited_row"]["content"]);
+        $r = $this->probe('category_review');
+        // 已启用的分类：重译不覆盖，前台一直是原译文
+        self::assertSame('target_protected', $r['live_apply']['conflict'], '已启用的分类译文不整份覆盖');
+        self::assertSame('', $r['live_propose']['conflict']);
+        self::assertSame($r['live_before'], $r['live_after_propose'], '存为待审后名称、说明、启用状态都不变');
+        self::assertSame(1, (int) $r['live_after_propose']['status']);
+        self::assertSame(['title', 'summary', 'seo_title'], array_keys($r['live_diff']), '并排列出名称、说明（及 SEO）的现有值与新值');
+        self::assertSame(['Machine name', 'Hydraulic pumps'], $r['live_diff']['title']);
+        self::assertSame(['Machine description', 'Pumps for presses and lifts'], $r['live_diff']['summary']);
+        // 只采用说明
+        self::assertSame('', $r['live_accept']);
+        self::assertSame(['name' => 'Machine name', 'description' => 'Pumps for presses and lifts', 'seo_title' => '', 'status' => 1],
+            array_map(static fn (mixed $v): mixed => is_numeric($v) ? (int) $v : $v, $r['live_after_accept']), '只写勾选的说明；名称、SEO 不变，仍是启用');
+        self::assertSame(['state' => 'reviewed', 'reviewed_by' => 7, 'proposal' => null], $r['live_link'], '采用后记为已审，待审结果清掉');
+
+        // 人改过的分类
+        self::assertSame('target_protected', $r['edited_apply']['conflict'], '人改过的分类译文不整份覆盖');
+        self::assertSame(['title', 'summary', 'seo_title'], $r['edited_diff']);
+        self::assertSame('proposal_changed', $r['edited_accept_stale'], '页面打开后又生成了一份：不采用没看过的那份');
+        self::assertSame('proposal_changed', $r['edited_discard_stale']);
+        self::assertSame('target_changed', $r['edited_accept_changed'], '生成待审之后译文又被改过：不采用');
+        self::assertSame('', $r['edited_discard']);
+        self::assertSame(['Gear pumps (by hand)', 'Changed after the proposal'], [$r['edited_after']['name'], $r['edited_after']['description']]);
+        self::assertNull($r['edited_proposal_left']);
+
+        // 没人碰过的草稿照旧直接写
+        self::assertSame('', $r['draft_apply']['conflict']);
+        self::assertSame(['Hydraulic pumps', 'Pumps for presses and lifts', 0], [$r['draft_after']['name'], $r['draft_after']['description'], (int) $r['draft_after']['status']]);
+
+        self::assertSame([], $r['json_same'], '参数表「{}」与「[]」不算改动');
+        self::assertSame(['title'], $r['skip'], '跳过的字段不列');
     }
 
     public function testTranslationIsRefusedUntilItsParentExistsInTheTargetLanguage(): void

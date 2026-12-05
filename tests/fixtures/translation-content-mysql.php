@@ -6,6 +6,8 @@
  * R2 目标语言缺上级栏目：不发请求、不沿用原语言栏目；补上栏目后重试，两个执行器一起接着做；
  * R3 执行器在模型请求途中被杀：已发布、已审的文章与单页译文一个字不变；租约到期后两个执行器接手，
  *    已收到的回复不重发，新建的单页只有一行栏目、一行正文。
+ * R4 单页栏目下两行正文：判过期、保护、写库都按编辑页打开的置顶那一行，另一行原样。
+ * R5 等上级栏目期间与重试之后，已存下的模型回复不丢、不重发。
  */
 
 declare(strict_types=1);
@@ -293,6 +295,91 @@ try {
     $again = $svc->create(1, [$p4, $a3], ['en'], 'zh-CN', time(), 'missing', 'page');
     $check($again['total'] === 1 && $again['not_source'] === 1 && $statuses($again['batch_id']) === ['en:exists'], 'R3: queuing the same page again finds the translation and creates nothing; an article id is not accepted as a page');
     $output['r3_requests'] = ['new_page_received' => count($bodies), 'new_page_distinct' => count($times)];
+
+    // R4：单页栏目下两行正文。编辑页打开置顶的那一行（编号更小），另有一行更新、未置顶的草稿，文字相同。
+    // 批量更新要读、判过期、保护、写进编辑页那一行（0e09f25a 修的回归；之前写进了另一行）。四种情况一起交给两个执行器
+    file_put_contents($mockLog, '');
+    $bodyRow = static fn (int $channelId, string $lang, string $content, int $top, int $status): int => (int) contentModel()->create([
+        'title' => 'T', 'summary' => 'S', 'content' => $content, 'slug' => 'pg-' . bin2hex(random_bytes(4)), 'channel_id' => $channelId, 'type' => 'page',
+        'lang' => $lang, 'is_top' => $top, 'status' => $status, 'created_at' => $now, 'updated_at' => $now]);
+    // 单页编辑页（admin/page_edit.php）打开正文的取法，照抄在这里，不借被测代码
+    $editorBody = static fn (int $channelId): ?array => $db->fetchOne("SELECT * FROM {$prefix}contents WHERE channel_id = ? ORDER BY is_top DESC, id DESC LIMIT 1", [$channelId]);
+    $r4 = [];
+    foreach (['machine' => false, 'source_rows' => true, 'published' => false, 'edited' => false] as $kind => $twoSourceRows) {
+        $src = $channel("两行正文{$kind}{$tag}", 'zh-CN', 0, 'page');
+        $srcPinned = $bodyRow($src, 'zh-CN', "<p>原文页面正文{$kind}</p>", 1, 1);
+        if ($twoSourceRows) $bodyRow($src, 'zh-CN', "<p>原文页面正文{$kind}</p>", 0, 0);
+        $en = $channel("Two bodies {$kind} {$tag}", 'en', $src, 'page');
+        $db->execute("UPDATE {$prefix}channels SET status = 0 WHERE id = ?", [$en]);
+        $enPinned = $bodyRow($en, 'en', "<p>English page body {$kind}</p>", 1, $kind === 'published' ? 1 : 0);
+        $enSecondary = $bodyRow($en, 'en', "<p>English page body {$kind}</p>", 0, 0);
+        $check($enPinned < $enSecondary && (int) $editorBody($en)['id'] === $enPinned, "R4 {$kind}: the editor's pinned body is the older of the two rows");
+        $states->recordMachine('channels', $en, $src, 'en',
+            TranslationState::rowFingerprint(channelModel()->find($src), 'name', 'description', contentModel()->find($srcPinned)),
+            TranslationState::rowFingerprint(channelModel()->find($en), 'name', 'description', contentModel()->find($enPinned)), time());
+        if ($kind === 'edited') $db->execute("UPDATE {$prefix}contents SET content = '<p>Edited by hand</p>' WHERE id = ?", [$enPinned]);
+        $check($svc->create(1, [$src], ['en'], 'zh-CN', time(), 'update', 'page')['total'] === 0, "R4 {$kind}: not outdated before the source body changes");
+        // 只改编辑页打开的那一行原文（source_rows：另一行原文没动，仍然要判为过期）
+        $db->execute("UPDATE {$prefix}contents SET content = ? WHERE id = ?", ["<p>新版正文{$kind}</p>", $srcPinned]);
+        $r4[$kind] = ['src' => $src, 'en' => $en, 'pinned' => $enPinned, 'secondary' => $enSecondary,
+            'pinned_hash' => $rowsHash('contents', [$enPinned]), 'secondary_hash' => $rowsHash('contents', [$enSecondary]),
+            'pinned_content' => (string) contentModel()->find($enPinned)['content']];
+        $r4[$kind]['batch'] = $svc->create(1, [$src], ['en'], 'zh-CN', time(), 'update', 'page');
+        $check($r4[$kind]['batch']['total'] === 1, "R4 {$kind}: a change to the editor's source body alone is outdated");
+    }
+    $results = $race("{$stem}.r4pinned", 2, $endpoint);
+    $check($allOk($results), 'R4: both workers finished without errors');
+    foreach ($r4 as $kind => $case) {
+        $protected = $kind === 'published' || $kind === 'edited';
+        $status = $statuses($case['batch']['batch_id']);
+        $check($status === [$protected ? 'en:proposed' : 'en:applied'], "R4 {$kind}: item " . ($protected ? 'became a proposal' : 'applied') . ' (' . json_encode($status) . ')');
+        $editor = $editorBody($case['en']);
+        $check((int) ($editor['id'] ?? 0) === $case['pinned'], "R4 {$kind}: reopening the page editor still selects the pinned body");
+        $check($rowsHash('contents', [$case['secondary']]) === $case['secondary_hash'], "R4 {$kind}: the newer unpinned body matches its pre-run snapshot");
+        $check((int) $db->fetchColumn("SELECT COUNT(*) FROM {$prefix}contents WHERE channel_id = ?", [$case['en']]) === 2, "R4 {$kind}: no third body row was created");
+        $proposal = json_decode((string) $db->fetchColumn("SELECT proposal_json FROM {$prefix}translation_links WHERE table_name = 'channels' AND target_id = ?", [$case['en']]), true);
+        if ($protected) {
+            $check($rowsHash('contents', [$case['pinned']]) === $case['pinned_hash'], "R4 {$kind}: the protected pinned body is unchanged");
+            $check(is_array($proposal) && str_contains((string) ($proposal['content'] ?? ''), 'Translated '), "R4 {$kind}: the new body waits as a proposal");
+        } else {
+            $check((string) $editor['content'] !== $case['pinned_content'] && str_contains((string) $editor['content'], 'Translated '), "R4 {$kind}: the new translation went into the pinned body the editor opens");
+            $check($proposal === null, "R4 {$kind}: no proposal left behind");
+        }
+    }
+    $output['r4_requests'] = count($mockBodies());
+
+    // R5：两次以上请求的文章。第 2 个请求服务商报错，第 1 个回复已存下；退避期间英文栏目被删 → 等上级栏目。
+    // 存下的回复要撑过等待与重试：补回栏目、重试后第 1 个请求不再发（0e09f25a 修的回归；之前进 blocked 和重试时都清空了）
+    file_put_contents($mockLog, '');
+    $manuals = $channel("手册{$tag}");
+    $manualsEn = $channel("Manuals {$tag}", 'en', $manuals);
+    $a5 = $article("回转支承维护手册{$tag}", $manuals, 'zh-CN', 0, $long('定期补充润滑脂'));
+    $b5 = $svc->create(1, [$a5], ['en'], 'zh-CN', time(), 'missing', 'article');
+    $saved5 = static fn (): int => count(AiRequestContext::decodeReplies((string) ($itemRows($b5['batch_id'])[0]['partial_json'] ?? '')));
+    file_put_contents("{$mockLog}.control", json_encode(['2' => '500']));
+    $race("{$stem}.r5a", 1, $endpoint);
+    @unlink("{$mockLog}.control");
+    $item = $itemRows($b5['batch_id'])[0];
+    $check($item['status'] === 'pending' && $saved5() === 1 && count($mockBodies()) === 2, 'R5: request 2 failed, reply 1 is saved and the item waits to retry (item ' . $item['status'] . ', ' . $saved5() . ' saved, ' . count($mockBodies()) . ' received)');
+    $db->execute("DELETE FROM {$prefix}channels WHERE id = ?", [$manualsEn]);
+    $db->execute("UPDATE {$prefix}translation_batch_items SET lease_until = 0 WHERE batch_id = ?", [$b5['batch_id']]);   // 退避到点
+    $results = $race("{$stem}.r5b", 2, $endpoint);
+    $requests5 = (int) $db->fetchColumn("SELECT requests FROM {$prefix}translation_batches WHERE id = ?", [$b5['batch_id']]);
+    $check($allOk($results) && $statuses($b5['batch_id']) === ['en:blocked'], 'R5: with the English channel gone the item waits for its parent (' . json_encode($statuses($b5['batch_id'])) . ')');
+    $check($saved5() === 1 && count($mockBodies()) === 2 && $requests5 === 2, 'R5: entering blocked keeps the saved reply and sends nothing (' . $saved5() . " saved, {$requests5} counted)");
+    $manualsEn2 = $channel("Manuals {$tag}", 'en', $manuals);
+    $check($svc->retry($b5['batch_id'], time()) === 1 && $saved5() === 1, 'R5: retry re-queues the item and keeps the saved reply');
+    $results = $race("{$stem}.r5c", 2, $endpoint);
+    $bodies = $mockBodies();
+    $times = array_count_values($bodies);
+    $requests5 = (int) $db->fetchColumn("SELECT requests FROM {$prefix}translation_batches WHERE id = ?", [$b5['batch_id']]);
+    $check($allOk($results) && $statuses($b5['batch_id']) === ['en:applied'], 'R5: after the channel is back the retry applies the item');
+    $check(count($bodies) >= 3 && $times[$bodies[0]] === 1 && $times[$bodies[1]] === 2 && count($bodies) === count($times) + 1,
+        'R5: request 1 was sent exactly once, only request 2 was sent again (' . count($bodies) . ' received, ' . count($times) . ' distinct)');
+    $check($requests5 === count($bodies), "R5: the batch counted every request the provider received ({$requests5})");
+    $en5 = $db->fetchAll("SELECT channel_id FROM {$prefix}contents WHERE translation_group_id = ? AND lang = 'en' AND deleted_at IS NULL", [$a5]);
+    $check(count($en5) === 1 && (int) $en5[0]['channel_id'] === $manualsEn2, 'R5: exactly one English article, under the restored English channel');
+    $output['r5_requests'] = ['received' => count($bodies), 'distinct' => count($times)];
 } finally {
     proc_terminate($mock);
     proc_close($mock);

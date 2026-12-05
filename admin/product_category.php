@@ -23,8 +23,6 @@ $langSwitcher = [
     'model'         => productCategoryModel(),
     'title_field'   => 'name',
     'summary_field' => 'description',
-    // 列表页没有逐字段审阅界面：已启用的分类重译时保持启用；人改过的拒绝并提示（见 TranslationWrite::apply）
-    'review_ui'     => false,
 ];
 require_once ROOT_PATH . '/admin/includes/translate_action.php';
 
@@ -168,6 +166,27 @@ foreach ($categories as &$category) {
 }
 unset($category);
 
+// 待审的新译文（路线图 §4.5 第 2 项）：已启用、人改过或审过的分类重译时不覆盖，存为待审，
+// 在编辑弹窗里并排看名称、描述（及 SEO）的现有值与新值，逐字段采用。采用前前台一直显示原来的译文
+$pcatReviewLabels = [];
+if ($_viewLang !== $_defaultLang && canUseAdminTranslation() && db()->tableExists('translation_links')) {
+    require_once ROOT_PATH . '/includes/TranslationWrite.php';
+    $pcatLinks = (new TranslationState(db()))->links('product_categories', array_map(static fn (array $row): int => (int) $row['id'], $categories));
+    foreach ($categories as &$category) {
+        $pcatLink = $pcatLinks[(int) $category['id']] ?? null;
+        $pcatProposed = json_decode((string) ($pcatLink['proposal_json'] ?? ''), true);
+        if ($pcatLink === null || !is_array($pcatProposed)) continue;
+        $category['_review'] = [
+            'rev' => TranslationState::proposalRevision($pcatLink),
+            'at' => date('Y-m-d H:i', (int) $pcatLink['proposal_at']),
+            'fields' => TranslationState::proposalDiff($pcatProposed, TranslationWrite::source($category, 'name', 'description', $category, 'content')),
+        ];
+    }
+    unset($category, $pcatLink, $pcatProposed);
+    $pcatReviewLabels = ['title' => __('pcat_name'), 'summary' => __('admin_description'), 'seo_title' => __('lse_field_seo_title'),
+        'seo_keywords' => __('lse_field_seo_keywords'), 'seo_description' => __('lse_field_seo_description')];
+}
+
 // 加载翻译状态徽标索引
 require_once ROOT_PATH . '/admin/includes/trans_pills.php';
 $transStatus = loadTransStatus('product_categories');
@@ -258,6 +277,10 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
                         <?php if (!empty($item['slug'])): ?>
                         <code class="text-xs bg-gray-100 px-2 py-1 rounded ml-2"><?php echo e($item['slug']); ?></code>
                         <?php endif; ?>
+                        <?php if (!empty($item['_review'])): ?>
+                        <button type="button" data-testid="product-category-review" onclick="this.closest('tr').querySelector('[data-testid=product-category-edit]').click()"
+                                class="ml-2 px-2 py-0.5 rounded text-xs bg-blue-100 text-blue-700" title="<?php echo e(__('lse_state_proposal_hint')); ?>"><?php echo e(__('lse_state_proposal')); ?></button>
+                        <?php endif; ?>
                     </td>
                     <td class="px-4 py-3 text-center">
                         <?php if ($count > 0): ?>
@@ -288,7 +311,7 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
                         ?>
                     </td>
                     <td class="px-4 py-3 text-center">
-                        <button data-testid="product-category-edit" onclick='openEditModal(<?php echo json_encode($item, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)'
+                        <button data-testid="product-category-edit" data-id="<?php echo (int) $item['id']; ?>" onclick='openEditModal(<?php echo json_encode($item, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>)'
                                 class="text-primary hover:underline text-sm mr-2 inline-flex items-center gap-1">
                             <i class="ti ti-pencil text-sm"></i>
                             <?php echo __('admin_edit'); ?></button>
@@ -323,6 +346,16 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
         <div class="px-6 py-4 border-b flex justify-between items-center sticky top-0 bg-white">
             <h3 class="font-bold text-gray-800" id="modalTitle"><?php echo e(__('pcat_add')); ?></h3>
             <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">&times;</button>
+        </div>
+        <?php /* 待审的新译文：逐字段勾选采用（与各编辑页的语言版本条同一套审阅动作，见 translation_review_action.php） */ ?>
+        <div id="pcatReview" data-testid="product-category-review-panel" class="hidden mx-6 mt-4 bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-sm">
+            <p class="font-medium text-blue-900 mb-1"><?php echo e(__('lse_proposal_title')); ?></p>
+            <p class="text-blue-800 mb-2" id="pcatReviewHint"></p>
+            <div id="pcatReviewFields"></div>
+            <div class="flex gap-2 pt-2">
+                <button type="button" id="pcatReviewAccept" class="bg-primary text-white px-4 py-1.5 rounded text-sm" onclick="categoryReview('translation_accept', this)"><?php echo e(__('lse_proposal_accept')); ?></button>
+                <button type="button" id="pcatReviewDiscard" class="border px-4 py-1.5 rounded text-sm" onclick="categoryReview('translation_discard', this)"><?php echo e(__('lse_proposal_discard')); ?></button>
+            </div>
         </div>
         <form id="editForm" class="p-6 space-y-4">
             <input type="hidden" name="action" value="save">
@@ -418,6 +451,12 @@ async function translateCategory(select) {
         const response = await fetch(location.pathname, { method: 'POST', body });
         const result = await safeJson(response);
         if (result.code !== 0) throw new Error(result.msg || 'Translation failed');
+        // 已启用或人改过的分类：新译文存为待审，跳到那种语言并打开它的审阅
+        if (result.data && result.data.proposal) {
+            showMessage(result.msg);
+            setTimeout(() => { location.href = '?lang=' + encodeURIComponent(language) + '&review=' + encodeURIComponent(result.data.id); }, 2500);
+            return;
+        }
         location.href = '?lang=' + encodeURIComponent(language);
     } catch (exception) {
         showMessage(exception.message, 'error');
@@ -440,7 +479,88 @@ function openEditModal(item = null) {
     document.getElementById('editDescription').value = item?.description || '';
     document.getElementById('editModal').classList.remove('hidden');
     if (window.YkExtFields) window.YkExtFields.mount(document.getElementById('efFields'), 'product_category', item?.id || 0);
+    renderCategoryReview(item);
 }
+
+const pcatReviewLabels = <?php echo json_encode((object) $pcatReviewLabels, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>;
+let pcatReviewing = null;
+function renderCategoryReview(item) {
+    const panel = document.getElementById('pcatReview');
+    const review = item && item._review;
+    pcatReviewing = review ? { id: item.id, rev: review.rev } : null;
+    panel.classList.toggle('hidden', !review);
+    if (!review) return;
+    document.getElementById('pcatReviewHint').textContent = <?= jsString(__('lse_proposal_hint')) ?>.replace(':time', review.at);
+    const list = document.getElementById('pcatReviewFields');
+    const fields = Object.entries(review.fields || {});
+    list.replaceChildren();
+    if (!fields.length) {
+        const same = document.createElement('p');
+        same.className = 'text-blue-800 mb-2';
+        same.textContent = <?= jsString(__('lse_proposal_same')) ?>;
+        list.append(same);
+    }
+    fields.forEach(([field, [now, next]]) => {
+        const set = document.createElement('fieldset');
+        set.className = 'border-t border-blue-200 py-3';
+        set.dataset.field = field;
+        const label = document.createElement('label');
+        label.className = 'flex items-center gap-2 font-medium mb-2';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = field;
+        box.checked = true;
+        label.append(box, document.createTextNode(pcatReviewLabels[field] || field));
+        const grid = document.createElement('div');
+        grid.className = 'grid gap-2 md:grid-cols-2';
+        [[<?= jsString(__('lse_proposal_current')) ?>, now, 'current'], [<?= jsString(__('lse_proposal_new')) ?>, next, 'proposed']].forEach(([caption, value, role]) => {
+            const cell = document.createElement('div');
+            const title = document.createElement('span');
+            title.className = 'text-xs text-gray-500';
+            title.textContent = caption;
+            const text = document.createElement('textarea');
+            text.readOnly = true;
+            text.rows = 3;
+            text.className = 'w-full border rounded p-2 text-xs bg-white';
+            text.dataset.role = role;
+            text.value = value;
+            cell.append(title, text);
+            grid.append(cell);
+        });
+        set.append(label, grid);
+        list.append(set);
+    });
+    document.getElementById('pcatReviewAccept').classList.toggle('hidden', !fields.length);
+}
+
+// 采用所选字段 / 放弃：带回弹窗打开时看到的待审版本，之后有人又生成了一份就被拒绝（409），请刷新重看
+async function categoryReview(action, btn) {
+    if (!pcatReviewing || btn.disabled) return;
+    const fields = [...document.querySelectorAll('#pcatReviewFields input[type=checkbox]:checked')].map(box => box.value);
+    if (action === 'translation_accept' && !fields.length) {
+        showMessage(<?= jsString(__('lse_accept_nothing_selected')) ?>, 'error');
+        return;
+    }
+    btn.disabled = true;
+    const body = new FormData();
+    body.append('action', action);
+    body.append('target_id', pcatReviewing.id);
+    body.append('proposal_rev', pcatReviewing.rev);
+    fields.forEach(field => body.append('fields[]', field));
+    try {
+        const data = await safeJson(await fetch(location.pathname, { method: 'POST', body }));
+        showMessage(data.msg || '', data.code === 0 ? 'success' : 'error');
+        if (data.code === 0) setTimeout(() => location.reload(), 600);
+        else btn.disabled = false;
+    } catch (exception) {
+        btn.disabled = false;
+        showMessage(<?= jsString(__('admin_request_failed')) ?>, 'error');
+    }
+}
+
+// 重译后跳过来的（?review=编号）：直接打开那个分类的审阅
+const pcatReviewId = new URLSearchParams(location.search).get('review');
+if (pcatReviewId) document.querySelector('[data-testid="product-category-edit"][data-id="' + CSS.escape(pcatReviewId) + '"]')?.click();
 
 function closeModal() {
     document.getElementById('editModal').classList.add('hidden');

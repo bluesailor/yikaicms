@@ -10,6 +10,7 @@ const path = require('path');
 // 批量翻译扩到文章与单页（2.4.0 路线图 4.5 第 1 项）。在一次性站点上从后台界面走一遍：
 // 中文 → 英文 / 日文、关掉浏览器后接着跑、暂停 / 继续 / 重试、缺上级栏目后的恢复、
 // 执行器中途被杀后不重复不覆盖、各种类的权限，以及同一站点上的产品批次。
+// 另有两条评审回归：单页两行正文时写编辑页打开的那一行；产品分类重译后逐字段审阅（路线图 4.5 第 2 项）。
 // 模型请求打到本地模拟上游（tests/fixtures/ai-mock-router.php 的 /translate/ 路由）。
 //
 // 这个文件会给站点加栏目、文章、单页和账号，所以不带 @ci 标记（@ci 的用例共用一个站点），单独跑：
@@ -101,6 +102,8 @@ const startWorker = () => {
   child.done = new Promise((resolve) => child.once('exit', resolve));
   return child;
 };
+/** 单页编辑页正文编辑器（HugeRTE iframe）里显示的正文 */
+const editorBody = (page) => page.frameLocator('#editor-container_ta_ifr').locator('body');
 const waitDone = (batch, timeout = 90000) => expect.poll(() => state(batch).batch.status, { timeout, intervals: [500] }).toBe('done');
 
 test.beforeAll(async () => {
@@ -493,4 +496,127 @@ test('each account sees and starts only the kinds it may edit; product batches s
     await pageOnly.context.close();
   }
   expect(state(pageBatch).batch.status, '被拒绝的取消请求没有生效').not.toBe('cancelled');
+});
+
+test('a page with two body rows: the update reads and writes the body the page editor opens', async ({ page, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
+  test.setTimeout(180000);
+  if (!seed) seed = fixture(['seed']);
+  await saveLanguages(page, ['zh-CN', 'en', 'ja']);
+  await useMockAi(page);
+  // 两个单页的英文版各有两行正文：编辑页打开置顶、编号更小的那一行，另一行更新、未置顶、文字相同。原文只改了编辑页那一行正文
+  const pages = fixture(['two-bodies']);
+  const ids = [pages.machine.en, pages.published.en];
+  const before = fixture(['bodies', ...ids]);
+  const row = (rows, id) => rows.find((body) => body.id === id);
+  for (const kind of ['machine', 'published']) expect(row(before, pages[kind].pinned).id).toBeLessThan(row(before, pages[kind].secondary).id);
+
+  // 翻译工作中心「单页」页签：两页都算过期，勾上点「更新过期译文」，关掉浏览器，定时任务做完
+  await page.goto('/admin/translation_status.php?kind=pages&q=E2E两行正文');
+  for (const kind of ['machine', 'published']) await page.locator(`tr[data-source="${pages[kind].src}"] input[type=checkbox]`).check();
+  await page.locator('#tssUpdate').click();
+  await page.waitForURL(/translation_tasks\.php\?id=\d+/);
+  const batch = Number(new URL(page.url()).searchParams.get('id'));
+  expect(state(batch).items.map((item) => item.source_id).sort()).toEqual([pages.machine.src, pages.published.src].sort());
+  await closeBrowser(page);
+  await cronRun(baseURL);
+  await waitDone(batch);
+  expect(state(batch).items.map((item) => `${item.source_id}:${item.status}`).sort()).toEqual([`${pages.machine.src}:applied`, `${pages.published.src}:proposed`].sort());
+
+  const after = fixture(['bodies', ...ids]);
+  expect(after, '没有多出正文行').toHaveLength(4);
+  // 两页的另一行正文都与运行前一样
+  for (const kind of ['machine', 'published']) expect(row(after, pages[kind].secondary)).toEqual(row(before, pages[kind].secondary));
+  // 机器草稿：新译文写进了置顶那一行；重新打开编辑页，看到的就是它
+  const machineBody = row(after, pages.machine.pinned);
+  expect(machineBody.content).not.toBe(row(before, pages.machine.pinned).content);
+  expect(machineBody.content).toMatch(/Translated \d+/);
+  await page.goto(`/admin/page_edit.php?id=${pages.machine.en}`);
+  await expect(editorBody(page)).toContainText(/Translated \d+/);
+  await expect(editorBody(page)).not.toContainText('E2E pinned English body');
+  await info.attach('two-bodies-machine-editor', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+
+  // 已发布：置顶那一行没动，编辑页的审阅区拿它和新译文比；采用正文后写进的也是这一行，另一行照旧不动
+  expect(row(after, pages.published.pinned)).toEqual(row(before, pages.published.pinned));
+  await page.goto(`/admin/page_edit.php?id=${pages.published.en}`);
+  await expect(editorBody(page)).toContainText('E2E pinned English body (published)');
+  const proposal = page.locator('#lseProposal');
+  await expect(proposal).toBeVisible();
+  const contentField = proposal.locator('fieldset').filter({ has: page.locator('input[value="content"]') });
+  await expect(contentField.locator('textarea').first()).toHaveValue('<p>E2E pinned English body (published)</p>');
+  await expect(contentField.locator('textarea').nth(1)).toHaveValue(/Translated \d+/);
+  await info.attach('two-bodies-published-review', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  for (const box of await proposal.locator('input[type=checkbox]').all()) {
+    if (await box.getAttribute('value') !== 'content') await box.uncheck();
+  }
+  const accepting = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('page_edit.php'));
+  await page.locator('#lseAccept').click();
+  expect((await (await accepting).json()).code).toBe(0);
+  const accepted = fixture(['bodies', ...ids]);
+  expect(row(accepted, pages.published.pinned).content).toMatch(/Translated \d+/);
+  expect(row(accepted, pages.published.pinned).status, '采用不改发布状态').toBe(1);
+  expect(row(accepted, pages.published.secondary)).toEqual(row(before, pages.published.secondary));
+  await page.goto(`/admin/page_edit.php?id=${pages.published.en}`);
+  await expect(editorBody(page)).toContainText(/Translated \d+/);
+});
+
+test('product categories: a regenerated live translation waits for field-by-field review', async ({ page, browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
+  test.setTimeout(120000);
+  if (!seed) seed = fixture(['seed']);
+  await saveLanguages(page, ['zh-CN', 'en', 'ja']);
+  await useMockAi(page);
+  const category = fixture(['category']);
+  const before = fixture(['category-row', category.en]);
+  expect([before.name, before.status, before.state]).toEqual(['E2E Hydraulic pumps (live)', 1, 'machine']);
+  // 前台匿名访问英文分类页
+  const visitor = await browser.newContext({ baseURL });
+  const frontText = async () => {
+    const response = await visitor.request.get(category.url);
+    expect(response.status()).toBe(200);
+    return response.text();
+  };
+  try {
+    expect(await frontText()).toContain('E2E Hydraulic pumps (live)');
+
+    // 中文分类行的「AI 助手」选英文：英文分类已启用，新译文存为待审，跳到英文列表并打开审阅
+    await page.goto('/admin/product_category.php?lang=zh-CN');
+    await page.locator(`select[data-source="${category.src}"]`).selectOption('en');
+    await page.waitForURL((url) => url.pathname.endsWith('/admin/product_category.php') && url.searchParams.get('lang') === 'en'
+      && url.searchParams.get('review') === String(category.en), { timeout: 30000 });
+    const panel = page.getByTestId('product-category-review-panel');
+    await expect(panel).toBeVisible();
+    expect(fixture(['category-row', category.en]), '存为待审：名称、说明、启用状态都没动').toEqual({ ...before, proposal: true });
+    expect(await frontText(), '审阅之前前台仍是原来的英文分类').toContain('E2E Hydraulic pumps (live)');
+
+    // 名称与说明并排列出现有值与新值
+    const field = (name) => panel.locator(`fieldset[data-field="${name}"]`);
+    await expect(field('title').locator('textarea[data-role="current"]')).toHaveValue('E2E Hydraulic pumps (live)');
+    await expect(field('title').locator('textarea[data-role="proposed"]')).toHaveValue(/^Translated \d+$/);
+    await expect(field('summary').locator('textarea[data-role="current"]')).toHaveValue('E2E live English description');
+    const proposedDescription = await field('summary').locator('textarea[data-role="proposed"]').inputValue();
+    expect(proposedDescription).toMatch(/^Translated \d+$/);
+    await info.attach('category-review-panel', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+
+    // 只采用说明：名称不勾
+    for (const box of await panel.locator('input[type=checkbox]').all()) {
+      if (await box.getAttribute('value') !== 'summary') await box.uncheck();
+    }
+    const accepting = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('product_category.php'));
+    await page.locator('#pcatReviewAccept').click();
+    expect((await (await accepting).json()).code).toBe(0);
+    const after = fixture(['category-row', category.en]);
+    expect(after).toEqual({ name: 'E2E Hydraulic pumps (live)', description: proposedDescription, seo_title: before.seo_title, status: 1, state: 'reviewed', proposal: false });
+    expect(await frontText(), '名称没采用，前台照旧').toContain('E2E Hydraulic pumps (live)');
+
+    // 采用后待审标记消失，弹窗里也不再有审阅区
+    await page.goto('/admin/product_category.php?lang=en');
+    const row = page.locator('#pcatRows tr').filter({ hasText: 'E2E Hydraulic pumps (live)' });
+    await expect(row.getByTestId('product-category-review')).toHaveCount(0);
+    await row.getByTestId('product-category-edit').click();
+    await expect(page.locator('#editDescription')).toHaveValue(proposedDescription);
+    await expect(panel).toBeHidden();
+  } finally {
+    await visitor.close();
+  }
 });

@@ -199,6 +199,29 @@ final class TranslationState
         return hash('sha256', implode("\n", [$json, (string) ($link['proposal_source_fp'] ?? ''), (string) ($link['proposal_target_fp'] ?? ''), (string) ($link['proposal_at'] ?? '0')]));
     }
 
+    /**
+     * 审阅页要列的字段：待审译文里与现有译文不同、且这一行确有对应值的字段，按 TRACKED 的顺序。
+     * JSON 文本（参数表）按解析后的值比，「{}」与「[]」这类写法差异不算改动。
+     * @param array<string,mixed> $proposed 待审译文（proposal_json 解出来的）
+     * @param array<string,mixed> $current 现有译文，TranslationWrite::source() 的形状
+     * @param list<string> $skip 不列的字段（如没有权限看的案例 SEO）
+     * @return array<string,array{0:string,1:string}> 字段 => [现有, 新译文]
+     */
+    public static function proposalDiff(array $proposed, array $current, array $skip = []): array
+    {
+        $text = static fn (mixed $value): string => is_scalar($value) || $value === null ? (string) $value : (string) json_encode($value, JSON_UNESCAPED_UNICODE);
+        $norm = static function (mixed $value) use ($text): string {
+            $decoded = is_string($value) ? json_decode($value, true) : $value;
+            return is_array($decoded) ? (string) json_encode($decoded, JSON_UNESCAPED_UNICODE) : $text($value);
+        };
+        $fields = [];
+        foreach (self::TRACKED as $field) {
+            if (in_array($field, $skip, true) || !array_key_exists($field, $proposed) || !array_key_exists($field, $current)) continue;
+            if ($norm($proposed[$field]) !== $norm($current[$field])) $fields[$field] = [$text($current[$field]), $text($proposed[$field])];
+        }
+        return $fields;
+    }
+
     public function discardProposal(string $table, int $targetId, int $now): void
     {
         $this->db->execute('UPDATE ' . DB_PREFIX . "translation_links SET proposal_json = NULL, proposal_source_fp = '', proposal_target_fp = '', proposal_at = 0, updated_at = ?"

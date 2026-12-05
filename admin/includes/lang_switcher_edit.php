@@ -87,15 +87,6 @@ if ($_ls_canTranslate && $_ls_item && $_ls_source && db()->tableExists('translat
     // 单页的正文行：编辑页打开的那一行，与写库、审阅、批量翻译同一行
     $_ls_pageOf = static fn (array $row): ?array => $_ls_table === 'channels' && ($row['type'] ?? '') === 'page'
         ? TranslationState::pageBody(db(), (int) $row['id']) : null;
-    $_ls_text = static fn (mixed $value): string => is_scalar($value) || $value === null ? (string) $value : (string) json_encode($value, JSON_UNESCAPED_UNICODE);
-    // 比较用：JSON 文本（参数表）按解析后的值比，「{}」与「[]」这类写法差异不算改动
-    $_ls_same = static function (mixed $a, mixed $b) use ($_ls_text): bool {
-        $norm = static function (mixed $value) use ($_ls_text): string {
-            $decoded = is_string($value) ? json_decode($value, true) : $value;
-            return is_array($decoded) ? (string) json_encode($decoded, JSON_UNESCAPED_UNICODE) : $_ls_text($value);
-        };
-        return $norm($a) === $norm($b);
-    };
     // 比对库里存的指纹用 rowPrint（兼容 2.2.1 以前的旧格式，评审 F08）；带回服务端的审阅基线用 rowFingerprint
     $_ls_sourcePrint = TranslationState::rowPrint($_ls_source, $_ls_titleKey, $_ls_summaryKey, $_ls_pageOf($_ls_source));
     $_ls_sourceFp = TranslationState::rowFingerprint($_ls_source, $_ls_titleKey, $_ls_summaryKey, $_ls_pageOf($_ls_source));
@@ -116,12 +107,7 @@ if ($_ls_canTranslate && $_ls_item && $_ls_source && db()->tableExists('translat
             // 只列与现有译文不同、且这一行确有对应列的字段
             $body = $_ls_page ?? $row;
             $current = TranslationWrite::source($row, $_ls_titleKey, $_ls_summaryKey, $body, translationBodyField($body));
-            $_ls_proposal = ['at' => (int) $link['proposal_at'], 'fields' => []];
-            foreach (TranslationState::TRACKED as $field) {
-                if ($_ls_hideCaseSeo && in_array($field, caseSeoFields(), true)) continue;
-                if (!array_key_exists($field, $proposed) || !array_key_exists($field, $current)) continue;
-                if (!$_ls_same($proposed[$field], $current[$field])) $_ls_proposal['fields'][$field] = [$_ls_text($current[$field]), $_ls_text($proposed[$field])];
-            }
+            $_ls_proposal = ['at' => (int) $link['proposal_at'], 'fields' => TranslationState::proposalDiff($proposed, $current, $_ls_hideCaseSeo ? caseSeoFields() : [])];
         }
     }
 }

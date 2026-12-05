@@ -8,6 +8,10 @@
  *   translations         文章 / 单页的译文行（按翻译组与语言）
  *   reviewed             已发布已审译文的行指纹与前台地址
  *   touch                改已审译文的原文（文章改标题，单页只改正文行）
+ *   two-bodies           两个单页，英文版栏目下各有两行正文（编辑页打开置顶、编号更小的那一行）；之后只改原文那一行正文
+ *   bodies <栏目…>       这些栏目下的全部正文行（按编号）
+ *   category             一个中文产品分类与它已启用的英文机器译文（前台可见）
+ *   category-row <编号>  分类行与它的译文链接状态
  *   create <种类> <模式> <语言> <编号…>   直接建批（不触发后台执行，留给可以被杀掉的执行器）
  *   expire <批次>        把这一批各项的等待 / 租约时间清零（相当于过了退避时间或租约到期）
  *   worker               一个后台执行器进程：与定时任务同一段代码（drain 45 秒）
@@ -159,6 +163,56 @@ switch ($action) {
         $db->execute("UPDATE {$p}contents SET title = 'E2E年度报告（修订）' WHERE id = ?", [(int) $seed['reviewedSrc']]);
         $db->execute("UPDATE {$p}contents SET content = '<p>E2E质保政策（修订）</p>' WHERE channel_id = ?", [(int) $seed['policy']]);
         $out = ['ok' => true];
+        break;
+
+    case 'two-bodies':
+        // 2.4.0 评审回归：批量更新曾取最新的那一行正文（id DESC），而编辑页打开的是置顶的那一行（is_top DESC, id DESC）。
+        // machine：没人碰过的机器草稿，更新直接写；published：编辑页那一行已发布，新译文存为待审
+        $states = new TranslationState($db);
+        $body = static fn (int $channelId, string $lang, string $content, int $top, int $status): int => (int) contentModel()->create([
+            'title' => 'T', 'summary' => 'S', 'content' => $content, 'slug' => 'e2e-pg-' . bin2hex(random_bytes(4)), 'channel_id' => $channelId, 'type' => 'page',
+            'lang' => $lang, 'is_top' => $top, 'status' => $status, 'created_at' => $now, 'updated_at' => $now]);
+        foreach (['machine' => 'E2E两行正文草稿', 'published' => 'E2E两行正文已发布'] as $kind => $name) {
+            $src = $channel($name, 'zh-CN', 0, 'page');
+            $srcPinned = $body($src, 'zh-CN', '<p>' . $name . '原文正文</p>', 1, 1);
+            $en = $channel('E2E two bodies ' . $kind, 'en', $src, 'page', 0, 0);
+            $pinned = $body($en, 'en', '<p>E2E pinned English body (' . $kind . ')</p>', 1, $kind === 'published' ? 1 : 0);
+            $secondary = $body($en, 'en', '<p>E2E pinned English body (' . $kind . ')</p>', 0, 0);
+            $states->recordMachine('channels', $en, $src, 'en',
+                TranslationState::rowFingerprint(channelModel()->find($src), 'name', 'description', contentModel()->find($srcPinned)),
+                TranslationState::rowFingerprint(channelModel()->find($en), 'name', 'description', contentModel()->find($pinned)), $now);
+            $db->execute("UPDATE {$p}contents SET content = ? WHERE id = ?", ['<p>' . $name . '原文正文（修订）</p>', $srcPinned]);
+            $out[$kind] = compact('src', 'en', 'pinned', 'secondary');
+        }
+        break;
+
+    case 'bodies':
+        $ids = implode(',', array_map('intval', array_slice($argv, 2)) ?: [0]);
+        $out = array_map(static fn (array $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? (int) $v : $v, $r),
+            $db->fetchAll("SELECT id, channel_id, is_top, status, title, content, updated_at FROM {$p}contents WHERE channel_id IN ({$ids}) ORDER BY id"));
+        break;
+
+    case 'category':
+        $src = (int) productCategoryModel()->create(['name' => 'E2E液压泵', 'slug' => 'e2e-pc-' . bin2hex(random_bytes(4)), 'description' => 'E2E液压泵的分类说明',
+            'lang' => 'zh-CN', 'status' => 1, 'created_at' => $now]);
+        $db->execute("UPDATE {$p}product_categories SET translation_group_id = id WHERE id = ?", [$src]);
+        $en = (int) productCategoryModel()->create(['name' => 'E2E Hydraulic pumps (live)', 'slug' => 'e2e-pc-' . bin2hex(random_bytes(4)), 'description' => 'E2E live English description',
+            'lang' => 'en', 'translation_group_id' => $src, 'status' => 1, 'created_at' => $now]);
+        (new TranslationState($db))->recordMachine('product_categories', $en, $src, 'en',
+            TranslationState::rowFingerprint(productCategoryModel()->find($src), 'name', 'description'),
+            TranslationState::rowFingerprint(productCategoryModel()->find($en), 'name', 'description'), $now);
+        // 英文分类的前台地址：本进程的显示语言是站点默认语言，按地址模式补上英文
+        $url = productCategoryUrl(productCategoryModel()->find($en));
+        $url = isDynamicUrlMode() ? $url . (str_contains($url, '?') ? '&' : '?') . '_lang=en' : '/en' . $url;
+        $out = ['src' => $src, 'en' => $en, 'url' => $url];
+        break;
+
+    case 'category-row':
+        $id = (int) ($argv[2] ?? 0);
+        $row = (array) $db->fetchOne("SELECT name, description, seo_title, status FROM {$p}product_categories WHERE id = ?", [$id]);
+        $link = (new TranslationState($db))->link('product_categories', $id);
+        $out = ['name' => (string) ($row['name'] ?? ''), 'description' => (string) ($row['description'] ?? ''), 'status' => (int) ($row['status'] ?? -1),
+            'state' => (string) ($link['state'] ?? ''), 'proposal' => (string) ($link['proposal_json'] ?? '') !== ''];
         break;
 
     case 'create':
