@@ -487,6 +487,37 @@ require_once ROOT_PATH . '/admin/includes/header.php';
                 </div>
             </div>
 
+            <?php
+            // 起订量与价格区间（2.4.0）：工作草稿里有 offer 用草稿的值，否则用已发布的值；留空 = 前台不显示
+            $__offer = $activeDraft && is_array($activeDraft['offer'] ?? null) ? array_replace(ProductOffer::blank(), $activeDraft['offer'])
+                : ($liveForm['offer'] ?? ProductOffer::blank());
+            ?>
+            <div class="bg-white rounded-lg shadow p-6" data-testid="product-offer-panel">
+                <h2 class="font-bold text-gray-800 mb-1"><?php echo e(__('prod_offer_settings')); ?></h2>
+                <p class="text-sm text-gray-500 mb-4"><?php echo e(__('prod_offer_tip')); ?></p>
+                <input type="hidden" name="<?php echo ProductOffer::PRESENT_MOQ; ?>" value="1">
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="col-span-2">
+                        <label for="offerMoq" class="block text-gray-700 mb-1"><?php echo e(__('prod_moq')); ?></label>
+                        <input type="text" inputmode="decimal" id="offerMoq" name="offer_moq" value="<?php echo e($__offer['moq']); ?>" maxlength="13"
+                               class="w-full border rounded px-4 py-2" placeholder="<?php echo e(__('prod_moq_ph')); ?>">
+                    </div>
+                    <div>
+                        <label for="offerMoqUnit" class="block text-gray-700 mb-1"><?php echo e(__('prod_moq_unit')); ?></label>
+                        <input type="text" id="offerMoqUnit" name="offer_moq_unit" value="<?php echo e($__offer['moq_unit']); ?>" maxlength="<?php echo ProductOffer::MAX_UNIT; ?>"
+                               class="w-full border rounded px-4 py-2" placeholder="<?php echo e(__('prod_moq_unit_ph')); ?>">
+                    </div>
+                </div>
+                <?php if (config('show_price', '0') === '1'): ?>
+                <input type="hidden" name="<?php echo ProductOffer::PRESENT_PRICE; ?>" value="1">
+                <div class="mt-4">
+                    <label for="offerPriceRange" class="block text-gray-700 mb-1"><?php echo e(__('prod_price_range')); ?></label>
+                    <input type="text" id="offerPriceRange" name="offer_price_range" value="<?php echo e($__offer['price_range']); ?>" maxlength="<?php echo ProductOffer::MAX_PRICE_RANGE; ?>"
+                           class="w-full border rounded px-4 py-2" placeholder="<?php echo e(__('prod_price_range_ph')); ?>">
+                </div>
+                <?php endif; ?>
+            </div>
+
             <?php if (config('show_price', '0') === '1'): ?>
             <div class="bg-white rounded-lg shadow p-6">
                 <h2 class="font-bold text-gray-800 mb-4"><?php echo e(__('prod_price_settings')); ?></h2>

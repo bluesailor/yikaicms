@@ -2,6 +2,8 @@
 /** Product detail templates keep bindings separate from preview records. */
 declare(strict_types=1);
 
+require_once __DIR__ . '/../ProductOffer.php';
+
 final class ProductTemplateDocument
 {
     private static ?array $product = null;
@@ -114,6 +116,9 @@ final class ProductTemplateDocument
             'images' => $images,
             'specs' => $specs,
             'spec_rows' => $specRows,
+            // 2.4.0：起订量与价格区间（ProductOffer 的三项，只收字符串；没有时三项为空）
+            'offer' => array_map(static fn (mixed $value): string => is_scalar($value) ? trim((string) $value) : '',
+                array_replace(ProductOffer::blank(), array_intersect_key(is_array($input['offer'] ?? null) ? $input['offer'] : [], ProductOffer::blank()))),
             'category' => is_array($input['productCategory'] ?? null) ? $input['productCategory'] : null,
             'prev' => is_array($input['prevProduct'] ?? null) ? $input['prevProduct'] : null,
             'next' => is_array($input['nextProduct'] ?? null) ? $input['nextProduct'] : null,

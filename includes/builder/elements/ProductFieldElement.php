@@ -14,6 +14,7 @@ final class ProductFieldElement extends AbstractElement
         'specs' => 'blox_product_specs',
         'prev-next' => 'blox_product_prev_next',
         'related' => 'blox_product_related',
+        'highlights' => 'blox_product_highlights',
     ];
 
     public function __construct(private string $field) {}
@@ -149,6 +150,15 @@ final class ProductFieldElement extends AbstractElement
                     : '<table class="w-full"><tbody class="divide-y">' . implode('', $rows) . '</tbody></table>';
                 break;
 
+            case 'highlights':
+                // 2.4.0：首屏要点（价格区间、起订量、关键参数），与原生详情页同一份输出；什么都没有时整块不出
+                require_once ROOT_PATH . '/includes/product_highlights.php';
+                $html = renderProductHighlights(is_array($context['spec_rows'] ?? null) ? $context['spec_rows'] : [],
+                    is_array($context['offer'] ?? null) ? $context['offer'] : []);
+                if ($html === '') return '';
+                $data['html'] = $html;
+                break;
+
             case 'prev-next':
                 $links = [];
                 $prev = is_array($context['prev'] ?? null) ? $context['prev'] : null;
@@ -198,7 +208,7 @@ final class ProductFieldElement extends AbstractElement
         // 派生业务字段的标记是引擎自己拼的（每个值都过 e()），不是用户富文本：
         // 不能走 TextElement 的 sanitizeHtml——净化会把 data-yk-gallery-* 这类交互属性
         // 连同灯箱锚点一起剥掉，相册就点不开了。内容字段仍走 delegate 保持既有净化。
-        if (in_array($this->field, ['gallery', 'specs', 'prev-next', 'related'], true)) {
+        if (in_array($this->field, ['gallery', 'specs', 'prev-next', 'related', 'highlights'], true)) {
             return $this->textShell($data, (string) ($data['html'] ?? ''));
         }
         return $this->delegate()->render($data);

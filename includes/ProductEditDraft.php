@@ -2,13 +2,16 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ProductSpecs.php';
+require_once __DIR__ . '/ProductOffer.php';
 
 /**
  * Private working copy and history for the product edit form.
  *
- * Snapshot: {fields, route, time, ext, specv, smap, base}. specv = structured spec values of this row (shared values of the
+ * Snapshot: {fields, route, time, ext, specv, smap, offer, base}. specv = structured spec values of this row (shared values of the
  * translation group + this language's text values), smap = spec_legacy_map meta (2.3.4). Snapshots written before 2.3.4 have
  * neither key: absent means "not part of this version" and the published values are kept.
+ * offer = minimum order quantity / unit / price-range text (ProductOffer, 2.4.0); snapshots written before 2.4.0 have no offer
+ * key and keep the published values the same way.
  */
 final class ProductEditDraft
 {
@@ -36,6 +39,7 @@ final class ProductEditDraft
             'ext' => $ext,
             'specv' => ProductSpecValues::ready() ? ProductSpecValues::forProduct(ProductSpecValues::productKey($row), (string) $row['lang']) : [],
             'smap' => ProductSpecValues::legacyMap($values[ProductSpecValues::LEGACY_MAP_META] ?? ''),
+            'offer' => ProductOffer::published($id, $values),
         ];
     }
 
@@ -55,6 +59,11 @@ final class ProductEditDraft
             ksort($smap);
             $parts[] = $specv;
             $parts[] = $smap;
+        }
+        // 2.4.0: same rule for the minimum order / price range: only a product that has one gets a new fingerprint.
+        $offer = $snapshot['offer'] ?? [];
+        if (is_array($offer) && !ProductOffer::isEmpty($offer)) {
+            $parts[] = ['offer' => array_replace(ProductOffer::blank(), array_intersect_key(array_map('strval', $offer), ProductOffer::blank()))];
         }
         return hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR));
     }
@@ -78,6 +87,10 @@ final class ProductEditDraft
         if (array_key_exists('smap', $snapshot)) {
             $map = ProductSpecValues::legacyMap($snapshot['smap']);
             $context['product_meta'][ProductSpecValues::LEGACY_MAP_META] = $map === [] ? '' : json_encode($map, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }
+        // 2.4.0: a version with offer values previews them (an empty value hides the published one); an older version has none.
+        if (is_array($snapshot['offer'] ?? null)) {
+            foreach (ProductOffer::KEYS as $field => $key) $context['product_meta'][$key] = (string) ($snapshot['offer'][$field] ?? '');
         }
         return $context;
     }
@@ -116,6 +129,7 @@ final class ProductEditDraft
             'ext' => $ext,
             'specv' => ProductSpecValues::canonicalList($specv),
             'smap' => $smap,
+            'offer' => ProductOffer::fromPost($base['offer'] ?? ($live['offer'] ?? ProductOffer::blank()), $_POST),
         ];
     }
 
@@ -165,7 +179,7 @@ final class ProductEditDraft
                 throw new InvalidArgumentException('prod_edit_draft_conflict');   // group changed between the read and the lock
             }
             $lang = (string) ($row['lang'] ?? $data['lang'] ?? '');
-            $live = $row ? self::live($row) : ['fields' => [], 'route' => '', 'time' => '', 'ext' => [], 'specv' => [], 'smap' => []];
+            $live = $row ? self::live($row) : ['fields' => [], 'route' => '', 'time' => '', 'ext' => [], 'specv' => [], 'smap' => [], 'offer' => ProductOffer::blank()];
             $draftRow = $row ? $model->productEditDraft($id) : null;
             $draft = $draftRow ? self::snapshot($draftRow) : null;
             $liveVersion = self::fingerprint($live);
@@ -181,7 +195,7 @@ final class ProductEditDraft
                 $next = self::historyVersion($id, $revisionId);
                 if (!$row || !$next) throw new InvalidArgumentException('admin_bad_params');
                 // A version saved before 2.3.4 carries no structured values: restoring it keeps the published ones.
-                $next += ['specv' => $live['specv'], 'smap' => $live['smap']];
+                $next += ['specv' => $live['specv'], 'smap' => $live['smap'], 'offer' => $live['offer']];
             } else {
                 $next = self::form($data, $posted, $editingDraft && $draft ? $draft : $live, $live, $lang);
             }
@@ -220,6 +234,7 @@ final class ProductEditDraft
                     ProductSpecValues::replace($row ? ProductSpecValues::productKey($row) : $id, $lang, $values);
                     if ($next['smap'] !== $live['smap']) ProductSpecValues::saveLegacyMap($id, $next['smap']);
                 }
+                ProductOffer::save($id, $next['offer'] ?? $live['offer'], $live['offer']);
                 if ($editingDraft) $model->clearProductEditDraft($id);
             }
             $db->commit();

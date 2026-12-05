@@ -114,6 +114,8 @@ final class BuilderRegistry
             // 产品派生业务字段：相册 / 参数 / 上下篇 / 相关（空值整块隐藏）
             new ProductFieldElement('gallery'),
             new ProductFieldElement('specs'),
+            // 2.4.0：首屏关键参数、起订量、价格区间（新元素，已发布的模板不含它，输出不变）
+            new ProductFieldElement('highlights'),
             new ProductFieldElement('prev-next'),
             new ProductFieldElement('related'),
             // 真实询价/联系动作（复用 form_submit + 令牌 + 蜜罐，不是链回产品的假按钮）

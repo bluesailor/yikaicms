@@ -38,6 +38,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach (['product_card_inquiry', 'product_inquiry_bar'] as $_ctaKey) {
         settingModel()->set($_ctaKey, post($_ctaKey, '1') === '0' ? '0' : '1');
     }
+    // 2.4.0 首屏关键参数个数：0 = 不显示，其余 4–8；没有设置行时按 6（product_highlights.php）
+    if (isset($_POST['product_key_specs'])) {
+        $_keySpecs = (string) $_POST['product_key_specs'];
+        settingModel()->set('product_key_specs', in_array($_keySpecs, ['0', '4', '5', '6', '7', '8'], true) ? $_keySpecs : '6');
+    }
     settingModel()->set('product_spec_presets', trim((string) ($_POST['product_spec_presets'] ?? '')));
 
     // 货币：默认语言写 base 行，其它语言写 <key>_<lang>
@@ -171,6 +176,20 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
                            <?php echo (string) config('product_inquiry_bar', '1') === '1' ? 'checked' : ''; ?>>
                     <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
                 </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-4">
+                <div>
+                    <label class="font-medium text-gray-800" for="product_key_specs"><?php echo e(__('psetting_key_specs')); ?></label>
+                    <p class="text-sm text-gray-500 mt-1"><?php echo e(__('psetting_key_specs_tip')); ?></p>
+                </div>
+                <?php $_keySpecsNow = (string) config('product_key_specs', '6'); ?>
+                <select name="product_key_specs" id="product_key_specs" class="border rounded px-3 py-2">
+                    <option value="0"<?php echo $_keySpecsNow === '0' ? ' selected' : ''; ?>><?php echo e(__('psetting_key_specs_off')); ?></option>
+                    <?php foreach (['4', '5', '6', '7', '8'] as $_n): ?>
+                    <option value="<?php echo $_n; ?>"<?php echo $_keySpecsNow === $_n ? ' selected' : ''; ?>><?php echo e(__('psetting_key_specs_count', ['count' => $_n])); ?></option>
+                    <?php endforeach; ?>
+                </select>
             </div>
 
             <hr>

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/DetailController.php';
 require_once dirname(__DIR__, 2) . '/includes/ProductSpecs.php';
+require_once dirname(__DIR__, 2) . '/includes/ProductOffer.php';
 
 final class ProductDetailController extends DetailController
 {
@@ -63,6 +64,8 @@ final class ProductDetailController extends DetailController
             // 2.3.4：结构化参数行在前（spec_rows），旧规格行在后（specs）。对应到参数的旧规格行只在那个参数真的显示时才隐藏
             'specs'           => $this->legacySpecs((string) ($product['specs'] ?? ''), $specRows, ProductSpecValues::legacyMapFor($product)),
             'spec_rows'       => $specRows,
+            // 2.4.0：可选的起订量与价格区间（产品元数据，私有预览读正在预览的版本）
+            'offer'           => ProductOffer::forDisplay($product),
         ];
     }
 

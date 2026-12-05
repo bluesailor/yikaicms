@@ -16,10 +16,25 @@ use PHPUnit\Framework\TestCase;
 
 final class LogoElementOverrideTest extends TestCase
 {
-    /** 通过全局测试值切换站点 Logo，configRawLang 桩只定义一次。 */
+    /** @var array<string,mixed>|null */
+    private ?array $overridesBefore = null;
+
+    protected function tearDown(): void
+    {
+        if ($this->overridesBefore !== null) $GLOBALS['yikai_config_runtime_overrides'] = $this->overridesBefore;
+        else unset($GLOBALS['yikai_config_runtime_overrides']);
+        parent::tearDown();
+    }
+
+    /**
+     * 通过全局测试值切换站点 Logo，configRawLang 桩只定义一次。别的用例文件可能先定义了读 config() 的 configRawLang 桩，
+     * 所以同样的值也写进 config() 的运行时覆盖，哪个桩先定义都读得到。
+     */
     private function renderLogo(array $data, string $logo = '/images/logo.png'): string
     {
         $GLOBALS['yikai_logo_test_url'] = $logo;
+        $this->overridesBefore ??= is_array($GLOBALS['yikai_config_runtime_overrides'] ?? null) ? $GLOBALS['yikai_config_runtime_overrides'] : [];
+        $GLOBALS['yikai_config_runtime_overrides'] = array_replace($this->overridesBefore, ['site_logo' => $logo, 'site_name' => 'Acme']);
         if (!function_exists('configRawLang')) {
             eval('function configRawLang(string $key, string $default = ""): string {
                 return ["site_logo" => (string) ($GLOBALS["yikai_logo_test_url"] ?? ""), "site_name" => "Acme"][$key] ?? $default;

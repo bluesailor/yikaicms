@@ -375,6 +375,7 @@
                 "batch_delete",
                 "delete",
                 "ip_info",
+                "retry_notify",
                 "unblock_ip",
                 "update_status"
             ]
@@ -806,6 +807,9 @@
                 "reset",
                 "set_item"
             ]
+        },
+        "admin/translation_glossary.php": {
+            "action_candidates": []
         },
         "admin/translation_status.php": {
             "action_candidates": [

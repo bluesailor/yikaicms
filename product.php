@@ -34,6 +34,7 @@ if (!$isNativeProductPreview) redirectToRegisteredUrl('product', $productId);   
 require_once __DIR__ . '/controllers/detail/ProductDetailController.php';
 require_once __DIR__ . '/includes/InquiryAttribution.php';
 require_once __DIR__ . '/includes/product_inquiry_cta.php';
+require_once __DIR__ . '/includes/product_highlights.php';
 $_vars = (new ProductDetailController())->prepare($productId, !$isNativeProductPreview);
 if ($_vars === null) {
     header('HTTP/1.1 404 Not Found');
@@ -227,6 +228,8 @@ if (trim($productTemplateHtml) !== '') {
                     <?php
                     // 商城等插件的购买入口（价格区之后、简介之前）；无订阅者零输出
                     do_action('product_detail_purchase', $product);
+                    // 2.4.0：首屏要点（价格区间、起订量、关键参数）；都没有时零输出
+                    echo renderProductHighlights($spec_rows ?? [], is_array($offer ?? null) ? $offer : ProductOffer::forDisplay($product));
                     ?>
 
                     <?php if ($product['summary']): ?>

@@ -32,7 +32,9 @@ namespace {
         function configRawLang(string $key, string $default = ''): string { return (string) config($key, $default); }
     }
     if (!function_exists('siteBaseUrl')) {
-        function siteBaseUrl(): string { return 'http://127.0.0.1'; }
+        // 与真实的 siteBaseUrl() 一样跟着 HTTP_HOST 走（命令行下没有就是 127.0.0.1）：这个桩在加载用例文件时就定义，
+        // 其他用例（如 MediaUsageAuditTest 设 HTTP_HOST 判断同站地址）也会用到它
+        function siteBaseUrl(): string { return 'http://' . (string) ($_SERVER['HTTP_HOST'] ?? '127.0.0.1'); }
     }
 }
 
