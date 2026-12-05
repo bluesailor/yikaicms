@@ -100,6 +100,14 @@ if ($pcCard === 'media') {
 } else {
     $pcLinkClasses .= ' flex-col';
 }
+
+// 2.4.0：卡片询价按钮（product_inquiry_cta.php）。按钮与卡片链接是兄弟元素，卡片外框移到外层；没有按钮时输出与以前相同。
+require_once ROOT_PATH . '/includes/product_inquiry_cta.php';
+$pcInquiryUrl = productCardInquiryUrl($item, (bool) $isProductType);
+if ($pcInquiryUrl !== '') {
+    echo productCardInquiryStyles() . '<div class="yk-card-with-inquiry bg-white rounded-lg overflow-hidden shadow hover:shadow-lg transition">';
+    $pcLinkClasses = 'yk-card-link group relative flex' . ($pcCard === 'media' ? ' flex-col sm:flex-row' : ' flex-col');
+}
 ?>
 <a href="<?php echo e($pcUrl); ?>" class="<?php echo $pcLinkClasses; ?>">
     <?php if ($pcCard === 'media'): ?>
@@ -113,3 +121,4 @@ if ($pcCard === 'media') {
     <?php $pcTextBlock(false); ?>
     <?php endif; ?>
 </a>
+<?php if ($pcInquiryUrl !== '') { echo renderProductCardInquiry($item, $pcInquiryUrl) . '</div>'; } ?>

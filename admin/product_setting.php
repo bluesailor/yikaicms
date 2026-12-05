@@ -34,6 +34,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     settingModel()->set('product_layout', post('product_layout', 'sidebar'));
     settingModel()->set('show_price', post('show_price', '0'));
+    // 2.4.0 询价入口：没有设置行时按开启（product_inquiry_cta.php），所以这里只认明确的 0 / 1
+    foreach (['product_card_inquiry', 'product_inquiry_bar'] as $_ctaKey) {
+        settingModel()->set($_ctaKey, post($_ctaKey, '1') === '0' ? '0' : '1');
+    }
     settingModel()->set('product_spec_presets', trim((string) ($_POST['product_spec_presets'] ?? '')));
 
     // 货币：默认语言写 base 行，其它语言写 <key>_<lang>
@@ -134,6 +138,37 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
                     <input type="checkbox" name="show_price" value="1"
                            class="sr-only peer"
                            <?php echo config('show_price', '0') === '1' ? 'checked' : ''; ?>>
+                    <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                </label>
+            </div>
+
+            <hr>
+
+            <?php /* 2.4.0 询价入口：产品卡片询价按钮、产品详情常驻询价条 */ ?>
+            <div class="flex items-center justify-between">
+                <div>
+                    <label class="font-medium text-gray-800" for="product_card_inquiry"><?php echo e(__('psetting_card_inquiry')); ?></label>
+                    <p class="text-sm text-gray-500 mt-1"><?php echo e(__('psetting_card_inquiry_tip')); ?></p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="hidden" name="product_card_inquiry" value="0">
+                    <input type="checkbox" name="product_card_inquiry" id="product_card_inquiry" value="1"
+                           class="sr-only peer"
+                           <?php echo (string) config('product_card_inquiry', '1') === '1' ? 'checked' : ''; ?>>
+                    <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                </label>
+            </div>
+
+            <div class="flex items-center justify-between">
+                <div>
+                    <label class="font-medium text-gray-800" for="product_inquiry_bar"><?php echo e(__('psetting_inquiry_bar')); ?></label>
+                    <p class="text-sm text-gray-500 mt-1"><?php echo e(__('psetting_inquiry_bar_tip')); ?></p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="hidden" name="product_inquiry_bar" value="0">
+                    <input type="checkbox" name="product_inquiry_bar" id="product_inquiry_bar" value="1"
+                           class="sr-only peer"
+                           <?php echo (string) config('product_inquiry_bar', '1') === '1' ? 'checked' : ''; ?>>
                     <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
                 </label>
             </div>

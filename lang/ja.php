@@ -2402,6 +2402,12 @@ return [
     'product_email' => 'メール',
     'product_online_inquiry' => 'オンライン問合せ',
     'product_inquiry' => '商品お問合せ',
+    'product_card_inquiry' => '問い合わせ',
+    'product_card_inquiry_aria' => ':title について問い合わせ',
+    'product_inquiry_bar' => '製品のお問い合わせ',
+    'product_inquire_now' => '今すぐ問い合わせ',
+    'product_bar_call_aria' => ':phone に電話',
+    'product_bar_email_aria' => ':email にメール',
     'product_field_name_ph' => 'お名前 *',
     'product_field_phone_ph' => '電話番号 *',
     'product_field_email_ph' => 'メールアドレス',
@@ -4097,6 +4103,10 @@ return [
     'psetting_layout_top' => 'トップバー',
     'psetting_show_price' => '製品価格を表示',
     'psetting_show_price_tip' => '有効にすると公開サイトに価格が表示されます',
+    'psetting_card_inquiry' => '製品カードに問い合わせボタンを表示',
+    'psetting_card_inquiry_tip' => '製品一覧と製品カタログのカード下に「問い合わせ」を表示します。カードの言語の製品ページを開き、問い合わせフォームへ移動します。製品問い合わせフォームがないサイトでは表示されません。',
+    'psetting_inquiry_bar' => '製品ページに固定の問い合わせバーを表示',
+    'psetting_inquiry_bar_tip' => '製品ページの下部に製品名・型番・「今すぐ問い合わせ」を表示します。電話とメールは連絡先設定に入力されている場合のみ表示されます。問い合わせフォームが画面に表示されている間は隠れます。',
     'psetting_spec_ph' => 'size|サイズ|100×60mm
 material|素材
 weight|重量

@@ -5,9 +5,17 @@
  * Expected variables:
  * @var array $item - Product data with title, cover, is_new, is_hot, is_recommend, model, price
  * @var bool $isProductType - Whether the current channel is a product type
+ *
+ * 2.4.0：产品卡片可带「询价」按钮（product_inquiry_cta.php）。按钮与卡片链接是兄弟元素，外面包一层卡片外框；
+ * 没有按钮时（非产品、开关关闭、站点没有询价表单）输出与以前逐字节相同。
  */
+require_once ROOT_PATH . '/includes/product_inquiry_cta.php';
+$cardInquiryUrl = productCardInquiryUrl($item, (bool) $isProductType);
+if ($cardInquiryUrl !== '') {
+    echo productCardInquiryStyles() . '<div class="yk-card-with-inquiry bg-white rounded-lg overflow-hidden shadow hover:shadow-lg transition">';
+}
 ?>
-<a href="<?php echo $isProductType ? productUrl($item) : contentUrl($item); ?>" class="group bg-white rounded-lg overflow-hidden shadow hover:shadow-lg transition relative">
+<a href="<?php echo $isProductType ? productUrl($item) : contentUrl($item); ?>" class="<?php echo $cardInquiryUrl !== '' ? 'yk-card-link group relative block' : 'group bg-white rounded-lg overflow-hidden shadow hover:shadow-lg transition relative'; ?>">
     <div class="aspect-[4/3] overflow-hidden relative">
         <?php if ($item['cover']): ?>
         <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw'); ?> alt="<?php echo e($item['title']); ?>"
@@ -43,3 +51,4 @@
         <?php endif; ?>
     </div>
 </a>
+<?php if ($cardInquiryUrl !== '') { echo renderProductCardInquiry($item, $cardInquiryUrl) . '</div>'; } ?>

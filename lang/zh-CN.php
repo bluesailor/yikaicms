@@ -2192,6 +2192,12 @@ return [
     "product_email" => "邮箱",
     "product_online_inquiry" => "在线咨询",
     "product_inquiry" => "产品询盘",
+    'product_card_inquiry' => '询价',
+    'product_card_inquiry_aria' => '询价：:title',
+    'product_inquiry_bar' => '产品询价',
+    'product_inquire_now' => '立即询价',
+    'product_bar_call_aria' => '致电 :phone',
+    'product_bar_email_aria' => '发邮件至 :email',
     "product_field_name_ph" => "您的姓名 *",
     "product_field_phone_ph" => "联系电话 *",
     "product_field_email_ph" => "邮箱地址",
@@ -4008,6 +4014,10 @@ return [
     'psetting_layout_top' => '顶栏模式',
     'psetting_show_price' => '显示产品价格',
     'psetting_show_price_tip' => '开启后前台将展示产品价格信息',
+    'psetting_card_inquiry' => '产品卡片显示询价按钮',
+    'psetting_card_inquiry_tip' => '在产品列表与产品目录卡片下方显示「询价」，进入该卡片语言的产品页并定位到询价表单。站点没有产品询价表单时不显示。',
+    'psetting_inquiry_bar' => '产品页显示常驻询价条',
+    'psetting_inquiry_bar_tip' => '固定在产品页底部，显示产品名、型号和「立即询价」；联系设置里填了电话、邮箱时一并显示。询价表单出现在屏幕上时自动收起。',
     'psetting_spec_ph' => 'size|尺寸|100×60mm
 material|材质
 weight|重量

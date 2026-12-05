@@ -33,6 +33,7 @@ if ($productId <= 0) {
 if (!$isNativeProductPreview) redirectToRegisteredUrl('product', $productId);   // 旧地址 301 到登记网址
 require_once __DIR__ . '/controllers/detail/ProductDetailController.php';
 require_once __DIR__ . '/includes/InquiryAttribution.php';
+require_once __DIR__ . '/includes/product_inquiry_cta.php';
 $_vars = (new ProductDetailController())->prepare($productId, !$isNativeProductPreview);
 if ($_vars === null) {
     header('HTTP/1.1 404 Not Found');
@@ -287,8 +288,8 @@ if (trim($productTemplateHtml) !== '') {
 
                     <?php $productInquiryFields = renderProductInquiryFields((string) $product['title']); ?>
                     <?php if ($productInquiryFields !== ''): ?>
-                    <?php /* 产品询盘表单：原生页与 Blox 共用后台 product-inquiry 字段模板。 */ ?>
-                    <div class="border-t pt-5 mt-4">
+                    <?php /* 产品询盘表单：原生页与 Blox 共用后台 product-inquiry 字段模板。锚点给卡片询价按钮与常驻询价条用（product_inquiry_cta.php）。 */ ?>
+                    <div class="border-t pt-5 mt-4" id="<?= PRODUCT_INQUIRY_ANCHOR ?>" tabindex="-1">
                         <h3 class="text-sm font-bold text-dark mb-3 flex items-center gap-2">
                             <svg class="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path></svg>
                             <?php echo __('product_inquiry'); ?>
@@ -571,5 +572,11 @@ if (inquiryForm) inquiryForm.addEventListener('submit', function(e) {
 </script>
 
 <?php } ?>
+<?php
+// 2.4.0 常驻询价条：原生页与 Blox 模板都在这里输出；本页确实有询价表单（原生表单，或 Blox 询价元素带出的锚点）才出现
+echo renderProductInquiryBar($product, trim($productTemplateHtml) !== ''
+    ? str_contains($productTemplateHtml, 'id="' . PRODUCT_INQUIRY_ANCHOR . '"')
+    : (isset($productInquiryFields) && $productInquiryFields !== ''));
+?>
 <?php require_once theme_path('layouts/footer.php'); ?>
 <?php if (!$isNativeProductPreview) HtmlCache::end(); ?>

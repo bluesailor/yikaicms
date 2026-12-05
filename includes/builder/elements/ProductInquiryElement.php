@@ -72,7 +72,10 @@ final class ProductInquiryElement extends AbstractElement
             ? ' data-yk-preview="1"'
             : ' method="post" action="' . e($endpoint) . '"';
 
-        $html = '<div class="yk-product-inquiry' . $radius . '" data-yk-product-inquiry="' . $productId . '">'
+        // 页内第一个询价元素带锚点：产品卡片的询价按钮与常驻询价条都跳到这里（product_inquiry_cta.php）
+        require_once ROOT_PATH . '/includes/product_inquiry_cta.php';
+        $anchor = self::$seq === 1 ? ' id="' . PRODUCT_INQUIRY_ANCHOR . '" tabindex="-1"' : '';
+        $html = '<div class="yk-product-inquiry' . $radius . '"' . $anchor . ' data-yk-product-inquiry="' . $productId . '">'
             . '<h3 class="mb-3 flex items-center gap-2 text-sm font-bold text-dark">'
             . '<i class="ti ti-message-chatbot text-primary" aria-hidden="true"></i>' . e(__('product_inquiry')) . '</h3>'
             . ($isPreview ? '<p class="mb-2 text-xs text-amber-600">' . e(__('blox_product_inquiry_preview')) . '</p>' : '')

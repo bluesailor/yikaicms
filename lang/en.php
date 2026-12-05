@@ -2124,6 +2124,12 @@ return [
     "product_email" => "Email",
     "product_online_inquiry" => "Online Inquiry",
     "product_inquiry" => "Product Inquiry",
+    'product_card_inquiry' => 'Inquire',
+    'product_card_inquiry_aria' => 'Inquire about :title',
+    'product_inquiry_bar' => 'Product inquiry',
+    'product_inquire_now' => 'Inquire now',
+    'product_bar_call_aria' => 'Call :phone',
+    'product_bar_email_aria' => 'Email :email',
     "product_field_name_ph" => "Your Name *",
     "product_field_phone_ph" => "Phone *",
     "product_field_email_ph" => "Email",
@@ -3939,6 +3945,10 @@ return [
     'psetting_layout_top' => 'Top bar',
     'psetting_show_price' => 'Show product prices',
     'psetting_show_price_tip' => 'When enabled, prices appear on the public site',
+    'psetting_card_inquiry' => 'Show an inquiry button on product cards',
+    'psetting_card_inquiry_tip' => 'Adds an Inquire button below product list and catalog cards. It opens the product page in the card\'s language at the inquiry form. Hidden when the site has no product inquiry form.',
+    'psetting_inquiry_bar' => 'Show a persistent inquiry bar on product pages',
+    'psetting_inquiry_bar_tip' => 'Stays at the bottom of product pages with the product name, model and Inquire now. Phone and email appear only when they are filled in under contact settings. It hides while the inquiry form is on screen.',
     'psetting_spec_ph' => 'size|Size|100×60mm
 material|Material
 weight|Weight
