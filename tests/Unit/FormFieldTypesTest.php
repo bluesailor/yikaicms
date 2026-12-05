@@ -51,7 +51,7 @@ final class FormFieldTypesTest extends TestCase
         self::assertSame(4, substr_count($result['product_fields'], ' required'));
         self::assertSame(['pdf', 'png'], $result['legacy'][1]['accept']);
         self::assertSame([true, true], $result['legacy_valid']);
-        self::assertSame([true, false, false], $result['sets']);
+        self::assertSame([true, false, false, false, false], $result['sets']);
         self::assertStringContainsString('step="any"', $result['any_step']);
         self::assertSame([true, false, false], $result['exact_config']);
     }

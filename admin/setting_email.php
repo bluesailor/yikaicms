@@ -106,20 +106,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') === 'retry_failed') 
     try {
         $id = postInt('id');
         if ($id > 0) {
-            $row = db()->fetchOne(
-                'SELECT * FROM ' . DB_PREFIX . 'mail_log WHERE id = ? AND status = ? LIMIT 1',
-                [$id, 'failed']
-            );
-            if ($row === null) {
+            // 2.4.0：与询盘详情的「重新发送」同一入口（先认领再发，同一封信不会并发重发两次）
+            $outcome = MailDelivery::retryOne($id);
+            if ($outcome === null) {
                 error(__('email_log_retry_gone'));
             }
-            $result = sendMailRaw((string) $row['to_email'], (string) $row['subject'], (string) $row['body']);
-            db()->update('mail_log', [
-                'status' => $result === true ? 'sent' : 'failed',
-                'error' => mb_substr($result === true ? '' : (string) $result, 0, 190),
-                'attempts' => (int) $row['attempts'] + 1,
-                'updated_at' => time(),
-            ], 'id = ?', [$id]);
+            $result = $outcome['result'];
             adminLog('setting', 'update', 'Retried mail #' . $id);
             $result === true
                 ? success([], __('email_log_retry_sent'))
@@ -532,6 +524,7 @@ async function sendTestEmail() {
                     $statusMeta = match ($logStatus) {
                         'sent' => ['bg-green-100 text-green-700', __('email_log_status_sent')],
                         'failed' => ['bg-red-100 text-red-700', __('email_log_status_failed')],
+                        'sending' => ['bg-yellow-100 text-yellow-700', __('email_log_status_sending')],
                         default => ['bg-gray-100 text-gray-600', $logStatus],
                     };
                     $attempts = (int) ($logRow['attempts'] ?? 1);

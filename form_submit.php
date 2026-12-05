@@ -9,6 +9,7 @@ require_once __DIR__ . '/includes/init.php';
 require_once __DIR__ . '/includes/FormSpamGuard.php';
 require_once __DIR__ . '/includes/FormUploadService.php';
 require_once __DIR__ . '/includes/FormSubmissionLifecycle.php';
+require_once __DIR__ . '/includes/InquiryAttribution.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -221,12 +222,11 @@ try {
     if ($slug === 'product-inquiry') {
         $candidateId = (int) post('product_id', '0');
         $productSignature = (string) post('product_sig', '');
-        if (!FormSubmissionToken::contextVerify($slug, $candidateId, $productSignature, $secret)) {
-            $cleanupUploads();
-            rejectFormSpam('form_guard_field', 422, 0, ['field' => 'product_id']);
-        }
-        $product = productModel()->find($candidateId);
-        if (!$product) {
+        // 2.4.0：签名里带页面语言（InquiryAttribution::sign）；不带语言的旧签名照旧收下
+        $product = $candidateId > 0 ? productModel()->find($candidateId) : null;
+        $inquiryLanguage = $product ? InquiryAttribution::resolveLanguage($candidateId, $productSignature,
+            (string) post(InquiryAttribution::PAGE_LANG_FIELD, ''), $secret, $product) : null;
+        if (!$product || $inquiryLanguage === null) {
             $cleanupUploads();
             rejectFormSpam('form_guard_field', 422, 0, ['field' => 'product_id']);
         }
@@ -243,6 +243,9 @@ try {
                 rejectFormSpam('form_guard_payload', 422);
             }
         }
+        // 2.4.0：页面语言记在询盘自己的 extra 里（不进重复提交指纹）；通知结果在提交后补上
+        $formData[InquiryAttribution::KEY] = $inquiryLanguage;
+        $extra = json_encode($formData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
     $source = $slug === 'product-inquiry' ? 'product' : 'contact';
 
@@ -308,9 +311,10 @@ FormSubmissionLifecycle::afterCommit(
     $formId,
     $data,
     static function (int $id, array $saved): void { do_action('form_submitted', $id, $saved); },
-    static function (array $saved): void {
+    static function (array $saved) use ($formId): void {
         require_once __DIR__ . '/includes/mail_notify.php';
-        notifyNewInquiry($saved);
+        // 2.4.0：通知结果（mail_log 行）挂到这条询盘上，询盘详情里看得到、能重试
+        InquiryAttribution::linkNotification($formId, notifyNewInquiry($saved));
     }
 );
 

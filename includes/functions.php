@@ -3863,6 +3863,8 @@ function formFieldSetValid(array $fields): bool
     $reserved = array_fill_keys([
         'hp_url', 'form_slug', 'form_ts', 'form_sig', 'form_nonce', 'captcha_code', 'product_id',
         'product_title', 'product_sig', '_lang', '_token', 'action',
+        // 2.4.0 询盘来源：页面语言（随产品签名提交）与询盘记录里的系统键（InquiryAttribution）
+        'page_lang', '_yk_inquiry',
     ], true);
     $seen = [];
     foreach ($fields as $field) {

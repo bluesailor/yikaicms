@@ -32,10 +32,22 @@ function renderMailTemplate(string $template, array $vars): string
  */
 function sendTemplateMail(string $to, string $tplPrefix, array $vars): bool
 {
+    return sendTemplateMailResult($to, $tplPrefix, $vars)['status'] === 'sent';
+}
+
+/**
+ * 发送模板邮件并说明结果（2.4.0：询盘据此记下通知邮件的去向）。
+ * status：sent / failed（log_id 指向 mail_log 那一行，0 = 日志没写成）；
+ *         no_template（模板为空）、cancelled（插件过滤器取消或改由插件自己发送）——这两种没有日志行。
+ *
+ * @return array{status:string,log_id:int}
+ */
+function sendTemplateMailResult(string $to, string $tplPrefix, array $vars): array
+{
     $subjectTpl = config("mail_tpl_{$tplPrefix}_subject");
     $bodyTpl    = config("mail_tpl_{$tplPrefix}_body");
 
-    if (empty($subjectTpl) || empty($bodyTpl)) return false;
+    if (empty($subjectTpl) || empty($bodyTpl)) return ['status' => 'no_template', 'log_id' => 0];
 
     $subject = renderMailTemplate($subjectTpl, $vars);
     $body    = renderMailTemplate($bodyTpl, $vars);
@@ -53,27 +65,34 @@ function sendTemplateMail(string $to, string $tplPrefix, array $vars): bool
         'vars'    => $vars,
     ]);
 
-    if (empty($mail) || empty($mail['to'])) return false;
+    if (empty($mail) || empty($mail['to'])) return ['status' => 'cancelled', 'log_id' => 0];
 
+    if (class_exists('MailDelivery')) MailDelivery::forgetLastRecordedId();
     try {
         $result = sendMail($mail['to'], $mail['subject'], $mail['body']);
-        return $result === true;
     } catch (\Throwable $e) {
-        return false;
+        $result = false;
     }
+    return [
+        'status' => $result === true ? 'sent' : 'failed',
+        'log_id' => class_exists('MailDelivery') ? MailDelivery::lastRecordedId() : 0,
+    ];
 }
 
 /**
- * 新询盘邮件通知（发给管理员）
+ * 新询盘邮件通知（发给管理员）。返回结果供询盘记录挂上（InquiryAttribution::linkNotification）：
+ * off（后台没开询盘通知）、no_recipient（没填通知邮箱），其余见 sendTemplateMailResult()。
+ *
+ * @return array{status:string,log_id:int}
  */
-function notifyNewInquiry(array $data): void
+function notifyNewInquiry(array $data): array
 {
-    if (config('mail_notify_form') !== '1') return;
+    if (config('mail_notify_form') !== '1') return ['status' => 'off', 'log_id' => 0];
 
     $adminEmail = config('mail_admin');
-    if (empty($adminEmail)) return;
+    if (empty($adminEmail)) return ['status' => 'no_recipient', 'log_id' => 0];
 
-    sendTemplateMail($adminEmail, 'inquiry', [
+    return sendTemplateMailResult($adminEmail, 'inquiry', [
         'product_title' => $data['product_title'] ?? '',
         'name'          => $data['name'] ?? '-',
         'phone'         => $data['phone'] ?? '-',

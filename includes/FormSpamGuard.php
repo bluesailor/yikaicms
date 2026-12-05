@@ -24,7 +24,7 @@ final class FormSpamGuard
                 if ($bytes > 48000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $item)) return false;
             }
         }
-        foreach (['hp_url', 'form_slug', 'form_ts', 'form_sig', 'form_nonce', 'captcha_code', 'product_id', 'product_title', 'product_sig'] as $key) {
+        foreach (['hp_url', 'form_slug', 'form_ts', 'form_sig', 'form_nonce', 'captcha_code', 'product_id', 'product_title', 'product_sig', 'page_lang'] as $key) {
             if (isset($input[$key]) && !is_string($input[$key])) return false;
         }
         return strlen((string) ($input['form_slug'] ?? '')) <= 100

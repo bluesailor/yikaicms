@@ -16,15 +16,19 @@ final class FormSubmissionToken
         return substr(hash_hmac('sha256', (string) $timestamp, $secret), 0, 16);
     }
 
-    public static function contextSign(string $slug, int $entityId, string $secret): string
+    /**
+     * 页面签发的上下文（如询盘的产品 ID）。2.4.0 起产品询盘把页面语言一起签进去（$language），
+     * 服务端据此记下访客实际所在的页面语言；不带语言的旧签名（缓存里的旧页面）照旧有效。
+     */
+    public static function contextSign(string $slug, int $entityId, string $secret, string $language = ''): string
     {
         if ($slug === '' || $entityId <= 0 || $secret === '') return '';
-        return hash_hmac('sha256', 'form-context|' . $slug . '|' . $entityId, $secret);
+        return hash_hmac('sha256', 'form-context|' . $slug . '|' . $entityId . ($language !== '' ? '|lang:' . $language : ''), $secret);
     }
 
-    public static function contextVerify(string $slug, int $entityId, string $signature, string $secret): bool
+    public static function contextVerify(string $slug, int $entityId, string $signature, string $secret, string $language = ''): bool
     {
-        return $signature !== '' && hash_equals(self::contextSign($slug, $entityId, $secret), $signature);
+        return $signature !== '' && hash_equals(self::contextSign($slug, $entityId, $secret, $language), $signature);
     }
 
     /** @psalm-suppress PossiblyUnusedMethod Public form endpoint loads this method through includes/functions.php. */

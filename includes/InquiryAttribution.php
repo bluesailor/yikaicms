@@ -1,0 +1,139 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/i18n/LanguageRegistry.php';
+require_once __DIR__ . '/MailDelivery.php';
+
+/**
+ * 询盘来源与通知结果（2.4.0 路线图 4.5 第 5 项）。
+ *
+ * 存在哪：询盘自己那一行的 forms.extra（JSON）里一个保留键 KEY，值是对象：
+ *   {"lang":"ja","lang_source":"page","mail":{"status":"sent|failed|off|…","log_id":12}}
+ * 为什么不放 metas：整站模板导入会清空 metas 整表、再写入包里的行（SiteTemplateData::replace），
+ * 询盘挂在 metas 上的东西会随导入消失；forms 是站点私有表，导入、导出都不碰。也不加列：forms 没有新字段，
+ * 老站、老询盘、整站模板都不受影响。extra 里的对象值不会显示成访客填写的字段（formSubmissionExtraFields
+ * 只列标量），KEY 与 page_lang 是保留字段名，表单模板不能用（formFieldSetValid）。
+ *
+ * 页面语言：产品页在签发产品 ID 时把访客所在页面的语言（displayLang）一起签进 product_sig，
+ * 服务端验签后记下，lang_source = page。缓存里的旧页面只有不带语言的签名：仍然收下，语言取产品行自己的语言
+ * （产品路由保证页面语言与产品行语言一致，繁体视图除外），lang_source = product。没有 KEY 的历史询盘显示「未知」。
+ *
+ * 通知结果：只存 mail_log 行的 ID，状态每次现读——定时任务、后台邮件日志、询盘详情里的重试都改同一行，
+ * 询盘上看到的就是最新结果，重试不会新建询盘也不会新建日志行。
+ */
+final class InquiryAttribution
+{
+    public const KEY = '_yk_inquiry';
+    public const PAGE_LANG_FIELD = 'page_lang';
+    public const SLUG = 'product-inquiry';
+
+    /** 页面上签发的产品上下文：产品 ID + 当前页面语言 */
+    public static function sign(int $productId, string $pageLanguage, string $secret): string
+    {
+        return FormSubmissionToken::contextSign(self::SLUG, $productId, $secret, $pageLanguage);
+    }
+
+    /**
+     * 验签并定下这条询盘的语言。返回 null = 签名不对（调用方拒绝请求）。
+     *
+     * @param array<string,mixed> $product 已按签名里的 ID 从数据库取出的产品行
+     * @return array{lang:string,lang_source:string}|null
+     */
+    public static function resolveLanguage(int $productId, string $signature, string $pageLanguage, string $secret, array $product): ?array
+    {
+        if ($pageLanguage !== '' && LanguageRegistry::has($pageLanguage)
+            && FormSubmissionToken::contextVerify(self::SLUG, $productId, $signature, $secret, $pageLanguage)) {
+            return ['lang' => $pageLanguage, 'lang_source' => 'page'];
+        }
+        if (FormSubmissionToken::contextVerify(self::SLUG, $productId, $signature, $secret)) {
+            $lang = (string) ($product['lang'] ?? '');
+            return ['lang' => LanguageRegistry::has($lang) ? $lang : '', 'lang_source' => 'product'];
+        }
+        return null;
+    }
+
+    /**
+     * 提交后把通知结果挂到这条询盘上（只改 extra 里的 KEY，其余字段、跟进状态与备注不动）。
+     *
+     * @param array{status:string,log_id:int} $outcome notifyNewInquiry() 的返回值
+     */
+    public static function linkNotification(int $formId, array $outcome): void
+    {
+        if ($formId <= 0) return;
+        $row = db()->fetchOne('SELECT extra FROM ' . DB_PREFIX . 'forms WHERE id = ?', [$formId]);
+        if ($row === null) return;
+        $extra = json_decode((string) ($row['extra'] ?? ''), true);
+        $extra = is_array($extra) ? $extra : [];
+        $meta = is_array($extra[self::KEY] ?? null) ? $extra[self::KEY] : [];
+        $meta['mail'] = ['status' => (string) $outcome['status'], 'log_id' => max(0, (int) $outcome['log_id'])];
+        $extra[self::KEY] = $meta;
+        db()->update('forms', ['extra' => json_encode($extra, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)], 'id = ?', [$formId]);
+    }
+
+    /** @return array<string,mixed> extra 里的 KEY；历史询盘没有 */
+    public static function meta(array $form): array
+    {
+        $extra = json_decode((string) ($form['extra'] ?? ''), true);
+        return is_array($extra) && is_array($extra[self::KEY] ?? null) ? $extra[self::KEY] : [];
+    }
+
+    /** 这条询盘挂着的日志行 ID（0 = 没有） */
+    public static function logId(array $form): int
+    {
+        $mail = self::meta($form)['mail'] ?? null;
+        return is_array($mail) ? max(0, (int) ($mail['log_id'] ?? 0)) : 0;
+    }
+
+    /**
+     * 后台显示用：语言与通知状态。$showError 只给能看邮件日志的人（超级管理员），SMTP 报错可能带服务器地址。
+     *
+     * @return array{lang:string,lang_source:string,notify:array{state:string,attempts:int,updated_at:int,error:string,can_retry:bool}}
+     */
+    public static function describe(array $form, bool $showError): array
+    {
+        $meta = self::meta($form);
+        $lang = is_string($meta['lang'] ?? null) && LanguageRegistry::has($meta['lang']) ? $meta['lang'] : '';
+        $notify = ['state' => 'unknown', 'attempts' => 0, 'updated_at' => 0, 'error' => '', 'can_retry' => false];
+        $mail = is_array($meta['mail'] ?? null) ? $meta['mail'] : null;
+        if ($mail !== null) {
+            $logId = max(0, (int) ($mail['log_id'] ?? 0));
+            $status = (string) ($mail['status'] ?? '');
+            if ($logId > 0) {
+                $log = db()->tableExists('mail_log')
+                    ? db()->fetchOne('SELECT status, error, attempts, updated_at FROM ' . DB_PREFIX . 'mail_log WHERE id = ?', [$logId])
+                    : null;
+                if ($log === null) {
+                    $notify['state'] = 'pruned';
+                } else {
+                    $state = (string) $log['status'];
+                    $notify = [
+                        'state' => in_array($state, ['sent', 'failed', 'sending'], true) ? $state : 'unknown',
+                        'attempts' => (int) $log['attempts'],
+                        'updated_at' => (int) $log['updated_at'],
+                        'error' => $showError && $state === 'failed' ? (string) $log['error'] : '',
+                        'can_retry' => $state === 'failed',
+                    ];
+                }
+            } elseif (in_array($status, ['off', 'no_recipient', 'no_template', 'cancelled'], true)) {
+                $notify['state'] = $status;
+            } elseif (in_array($status, ['sent', 'failed'], true)) {
+                $notify['state'] = 'unlogged';   // 发了，但日志表不在或写日志失败
+            }
+        }
+        return ['lang' => $lang, 'lang_source' => $lang !== '' ? (string) ($meta['lang_source'] ?? '') : '', 'notify' => $notify];
+    }
+
+    /**
+     * 重发这条询盘自己的通知邮件（复用 MailDelivery::retryOne：同一日志行、attempts+1、并发只发一次）。
+     * 只按询盘 ID 找它挂着的日志行，不接受外部传入的日志 ID。
+     *
+     * @return array{result:bool|string,attempts:int}|null null = 没有可重试的失败通知
+     */
+    public static function retry(int $formId): ?array
+    {
+        $form = $formId > 0 ? db()->fetchOne('SELECT id, extra FROM ' . DB_PREFIX . 'forms WHERE id = ?', [$formId]) : null;
+        if ($form === null) return null;
+        $logId = self::logId($form);
+        return $logId > 0 ? MailDelivery::retryOne($logId) : null;
+    }
+}

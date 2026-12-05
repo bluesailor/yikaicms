@@ -9,7 +9,9 @@
  *     「最近的信件结果」计算；
  *   - 隐私边界：正文全文只落库供重发使用，界面与摘要只出示脱敏预览
  *     （strip_tags + 实体解码 + 压空白 + 截断），日志表不外泄；
- *   - 日志失败绝不影响发信本身（record 内部吞异常，表未建/无 DB 时静默跳过）。
+ *   - 日志失败绝不影响发信本身（record 内部吞异常，表未建/无 DB 时静默跳过）；
+ *   - 2.4.0：record 记下新行 ID（lastRecordedId），询盘据此挂上自己的通知邮件；重试（定时、后台单封、
+ *     询盘详情）都经 attempt()：先把 failed 改成 sending 认领，抢不到就不发，同一封信不会被并发重发两次。
  *
  * PHP 8.0+
  */
@@ -26,6 +28,9 @@ final class MailDelivery
 
     /** 日志保留行数（超出随机概率修剪）。 */
     public const KEEP_ROWS = 1000;
+
+    /** 本次请求最近一次 record() 写入的行 ID（0 = 没写成：表不存在、写库失败）。 */
+    private static int $lastRecordedId = 0;
 
     /** 建表（幂等，双驱动）。表同时由迁移 20260921_mail_log 在升级路径创建。 */
     public static function ensureTable(): void
@@ -63,18 +68,19 @@ final class MailDelivery
     }
 
     /**
-     * 记录一次发送尝试。日志层的任何异常都不许影响发信。
+     * 记录一次发送尝试。日志层的任何异常都不许影响发信。新行 ID 用 lastRecordedId() 取（sendMail() 不往外传）。
      *
      * @param string|bool $result sendMail 的返回值：true=成功，string=失败原因
      */
     public static function record(string $to, string $subject, string $body, bool|string $result): void
     {
+        self::$lastRecordedId = 0;
         try {
             if (!function_exists('db') || !db()->tableExists('mail_log')) {
                 return;
             }
             $now = time();
-            db()->insert('mail_log', [
+            $id = (int) db()->insert('mail_log', [
                 'to_email' => mb_substr(trim($to), 0, 190),
                 'subject' => mb_substr(trim($subject), 0, 190),
                 'body' => $body,
@@ -85,6 +91,7 @@ final class MailDelivery
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+            self::$lastRecordedId = $id;
             if (mt_rand(1, 20) === 1) {
                 self::prune();
             }
@@ -93,10 +100,69 @@ final class MailDelivery
         }
     }
 
+    /** 调用 sendMail() 之前清零、之后读取：拿到这封信的日志行 ID。 */
+    public static function forgetLastRecordedId(): void
+    {
+        self::$lastRecordedId = 0;
+    }
+
+    public static function lastRecordedId(): int
+    {
+        return self::$lastRecordedId;
+    }
+
+    /**
+     * 手动重试一封失败的信（后台邮件日志、询盘详情）。不看退避窗口与次数上限（人工决定再试），
+     * 只认 failed 行；返回 null = 这封信不在失败状态（已成功、正在别处重试、已被修剪）。
+     *
+     * @return array{result:bool|string,attempts:int}|null
+     */
+    public static function retryOne(int $id): ?array
+    {
+        if ($id <= 0 || !function_exists('db') || !db()->tableExists('mail_log')) {
+            return null;
+        }
+        $row = db()->fetchOne('SELECT * FROM ' . DB_PREFIX . 'mail_log WHERE id = ? AND status = ?', [$id, 'failed']);
+        return $row === null ? null : self::attempt($row);
+    }
+
+    /**
+     * 重发一行：先按（id、原状态、原次数）把它改成 sending 认领，改不到说明别的请求已经在发或发完了，不再发。
+     * 发送结果写回同一行，attempts+1。
+     *
+     * @param array<string,mixed> $row
+     * @return array{result:bool|string,attempts:int}|null
+     */
+    private static function attempt(array $row): ?array
+    {
+        $id = (int) $row['id'];
+        $attempts = (int) $row['attempts'];
+        $claimed = db()->execute(
+            'UPDATE ' . DB_PREFIX . 'mail_log SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND attempts = ?',
+            ['sending', time(), $id, (string) $row['status'], $attempts]
+        );
+        if ($claimed !== 1) {
+            return null;
+        }
+        try {
+            $result = sendMailRaw((string) $row['to_email'], (string) $row['subject'], (string) $row['body']);
+        } catch (Throwable $e) {
+            $result = get_class($e);
+        }
+        db()->update('mail_log', [
+            'status' => $result === true ? 'sent' : 'failed',
+            'error' => mb_substr($result === true ? '' : (string) $result, 0, 190),
+            'attempts' => $attempts + 1,
+            'updated_at' => time(),
+        ], 'id = ?', [$id]);
+        return ['result' => $result, 'attempts' => $attempts + 1];
+    }
+
     /**
      * 重试到期的失败邮件（cron 任务体，也可后台手动触发）。
      * 一行 = 一封信：重试复用原行（attempts+1），正文取自落库全文；
      * 直接调 sendMailRaw() 而非 sendMail()，避免同一封信重复记行。
+     * 卡在 sending 超过退避窗口的行（发送途中进程退出）也重新拾起。
      * @return array{retried:int,sent:int,still_failed:int}
      */
     public static function retryFailed(int $limit = 5): array
@@ -107,24 +173,17 @@ final class MailDelivery
         }
         $rows = db()->fetchAll(
             'SELECT * FROM ' . DB_PREFIX . 'mail_log'
-            . ' WHERE status = \'failed\' AND attempts < ' . self::MAX_ATTEMPTS
+            . ' WHERE status IN (\'failed\', \'sending\') AND attempts < ' . self::MAX_ATTEMPTS
             . ' AND updated_at < ' . (time() - self::BACKOFF_SECONDS)
             . ' ORDER BY updated_at ASC LIMIT ' . max(1, min(50, $limit))
         );
         foreach ($rows as $row) {
+            $outcome = self::attempt($row);
+            if ($outcome === null) {
+                continue;   // 别的请求已认领
+            }
             $summary['retried']++;
-            $result = sendMailRaw(
-                (string) $row['to_email'],
-                (string) $row['subject'],
-                (string) $row['body']
-            );
-            db()->update('mail_log', [
-                'status' => $result === true ? 'sent' : 'failed',
-                'error' => mb_substr($result === true ? '' : (string) $result, 0, 190),
-                'attempts' => (int) $row['attempts'] + 1,
-                'updated_at' => time(),
-            ], 'id = ?', [(int) $row['id']]);
-            if ($result === true) {
+            if ($outcome['result'] === true) {
                 $summary['sent']++;
             } else {
                 $summary['still_failed']++;

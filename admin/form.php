@@ -15,6 +15,8 @@ require_once ROOT_PATH . '/admin/includes/auth.php';
 checkLogin();
 requirePermission('form');
 
+require_once ROOT_PATH . '/includes/InquiryAttribution.php';
+
 $statusLabels = [
     0 => __('inq_status_new'),
     1 => __('inq_status_contacted'),
@@ -72,6 +74,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         success();
     }
 
+    // 2.4.0：重发这条询盘自己的通知邮件（同一封信、同一日志行；只认询盘 ID，不接受日志 ID）
+    if ($action === 'retry_notify') {
+        $id = postInt('id');
+        $outcome = InquiryAttribution::retry($id);
+        if ($outcome === null) error(__('inq_notify_retry_gone'), 409);
+        adminLog('form', 'retry_notify', 'Retried inquiry notification for form ID: ' . $id);
+        if ($outcome['result'] === true) success(['attempts' => $outcome['attempts']], __('inq_notify_retry_sent'));
+        error(__('inq_notify_retry_failed') . (hasPermission('*') ? ' ' . (string) $outcome['result'] : ''));
+    }
+
     if ($action === 'delete') {
         $id = postInt('id');
         formModel()->deleteById($id);
@@ -120,18 +132,49 @@ $blockedIps = formModerationModel()->blockedIps();
 // 自定义字段（预约日期、时段等）存在 extra 里：按表单模板配上标签，详情弹窗逐项显示
 require_once ROOT_PATH . '/admin/includes/form_fields.php';
 $formFieldLabelCache = [];
-$attachExtraFields = static function (array $item) use (&$formFieldLabelCache): array {
+// 2.4.0：页面语言与通知邮件结果（InquiryAttribution）。SMTP 报错只给能看邮件日志的超级管理员
+$canSeeMailErrors = hasPermission('*');
+$attachExtraFields = static function (array $item) use (&$formFieldLabelCache, $canSeeMailErrors): array {
     $type = (string) ($item['type'] ?? '');
     if (!array_key_exists($type, $formFieldLabelCache)) {
         $template = $type !== '' ? formTemplateModel()->findBySlug($type) : null;
         $formFieldLabelCache[$type] = formTemplateFieldLabels((string) ($template['fields'] ?? ''));
     }
     $item['extra_fields'] = formSubmissionExtraFields((string) ($item['extra'] ?? ''), $formFieldLabelCache[$type], (int) ($item['id'] ?? 0));
+    $item['attribution'] = inquiryAttributionView(InquiryAttribution::describe($item, $canSeeMailErrors));
     return $item;
 };
 $forms = array_map($attachExtraFields, $forms);
 if ($viewItem) {
     $viewItem = $attachExtraFields($viewItem);
+}
+
+/**
+ * 详情与列表用的显示文字：语言名（未知）、通知状态与次数。
+ *
+ * @param array{lang:string,lang_source:string,notify:array{state:string,attempts:int,updated_at:int,error:string,can_retry:bool}} $info
+ * @return array<string,mixed>
+ */
+function inquiryAttributionView(array $info): array
+{
+    $notify = $info['notify'];
+    $labels = [
+        'sent' => 'inq_notify_sent', 'failed' => 'inq_notify_failed', 'sending' => 'inq_notify_sending',
+        'off' => 'inq_notify_off', 'no_recipient' => 'inq_notify_no_recipient', 'no_template' => 'inq_notify_no_template',
+        'cancelled' => 'inq_notify_cancelled', 'unlogged' => 'inq_notify_unlogged', 'pruned' => 'inq_notify_pruned',
+    ];
+    return [
+        'lang' => $info['lang'],
+        'lang_label' => $info['lang'] !== '' ? LanguageRegistry::name($info['lang']) . ' (' . $info['lang'] . ')' : __('inq_lang_unknown'),
+        'lang_note' => $info['lang_source'] === 'product' ? __('inq_lang_from_product') : '',
+        'notify_state' => $notify['state'],
+        'notify_label' => __($labels[$notify['state']] ?? 'inq_lang_unknown'),
+        'notify_detail' => $notify['attempts'] > 0
+            ? __('inq_notify_attempts', ['count' => (string) $notify['attempts'], 'time' => date('Y-m-d H:i', $notify['updated_at'])])
+            : '',
+        'notify_error' => $notify['error'],
+        'can_retry' => $notify['can_retry'],
+    ];
 }
 
 $pageTitle = __('admin_form');
@@ -222,6 +265,9 @@ require ROOT_PATH . '/admin/includes/workflow_nav.php';
                             <span class="text-xs px-2 py-1 rounded <?php echo $itemSource === 'product' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600'; ?>">
                                 <?php echo $itemSource === 'product' ? __('inq_source_product') : __('inq_source_contact'); ?>
                             </span>
+                            <?php if ($item['attribution']['lang'] !== ''): ?>
+                            <span class="ml-1 text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-600" data-testid="inquiry-lang-badge" title="<?= e((string) $item['attribution']['lang_label']) ?>"><?= e((string) $item['attribution']['lang']) ?></span>
+                            <?php endif; ?>
                         </td>
                         <td class="px-4 py-3 text-sm max-w-[150px] truncate">
                             <?php if (!empty($item['product_id']) && (int)$item['product_id'] > 0): ?>
@@ -369,12 +415,39 @@ function showDetail(item) {
             <p><span class="text-gray-500">${<?= jsString(e(__('inq_th_company'))) ?>}：</span>${escapeHtml(item.company)}</p>
             <p><span class="text-gray-500">${<?= jsString(e(__('inq_th_content'))) ?>}：</span>${escapeHtml(item.content)}</p>
             ${(item.extra_fields || []).map(field => `<p data-testid="form-extra-field"><span class="text-gray-500">${escapeHtml(field.label)}：</span>${field.file_url ? `<a class="text-primary hover:underline" href="${field.file_url}" download>${escapeHtml(field.value)}</a>` : escapeHtml(field.value)}</p>`).join('')}
+            ${attributionLines(item)}
             <p><span class="text-gray-500">${<?= jsString(e(__('inq_field_ip'))) ?>}：</span>${escapeHtml(item.ip)}</p>
             <p><span class="text-gray-500">${<?= jsString(e(__('inq_field_note'))) ?>}：</span>${escapeHtml(item.follow_note)}</p>
         </div>
     `;
     document.querySelector('#statusForm select').value = item.status;
     document.getElementById('detailModal').classList.remove('hidden');
+}
+
+// 2.4.0：页面语言与通知邮件结果（服务端已算好文字，见 inquiryAttributionView）
+function attributionLines(item) {
+    const info = item.attribution || {};
+    const note = info.lang_note ? ` <span class="text-xs text-gray-400">${escapeHtml(info.lang_note)}</span>` : '';
+    const detail = info.notify_detail ? ` <span class="text-xs text-gray-400">${escapeHtml(info.notify_detail)}</span>` : '';
+    const error = info.notify_error ? `<span class="block text-xs text-red-600 break-all">${escapeHtml(info.notify_error)}</span>` : '';
+    const retry = info.can_retry ? ` <button type="button" class="text-primary text-sm hover:underline" data-testid="inquiry-notify-retry" onclick="retryInquiryNotify(${parseInt(item.id)}, this)">${<?= jsString(e(__('inq_notify_retry'))) ?>}</button>` : '';
+    return `<p data-testid="inquiry-page-lang" data-lang="${String(info.lang || '').replace(/[^A-Za-z-]/g, '')}"><span class="text-gray-500">${<?= jsString(e(__('inq_field_page_lang'))) ?>}：</span>${escapeHtml(info.lang_label)}${note}</p>`
+        + `<p data-testid="inquiry-notify" data-state="${String(info.notify_state || 'unknown').replace(/[^a-z_]/g, '')}"><span class="text-gray-500">${<?= jsString(e(__('inq_field_notify'))) ?>}：</span>${escapeHtml(info.notify_label)}${detail}${retry}${error}</p>`;
+}
+
+async function retryInquiryNotify(id, button) {
+    button.disabled = true;
+    // 成功或失败都重新打开同一条询盘：次数、时间、状态以服务端为准
+    const viewUrl = new URL(location.href);
+    viewUrl.searchParams.set('view', String(id));
+    try {
+        const result = await formIpRequest({ action: 'retry_notify', id });
+        showMessage(result.msg);
+        setTimeout(() => location.assign(viewUrl), 800);
+    } catch (error) {
+        showMessage(error.message, 'error');
+        setTimeout(() => location.assign(viewUrl), 1500);
+    }
 }
 
 function closeModal() {

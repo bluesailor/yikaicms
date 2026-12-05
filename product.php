@@ -32,6 +32,7 @@ if ($productId <= 0) {
 // 图片组与规格解析。与 detail.php / article.php 同款、逻辑由 ProductDetailControllerTest 守护。
 if (!$isNativeProductPreview) redirectToRegisteredUrl('product', $productId);   // 旧地址 301 到登记网址
 require_once __DIR__ . '/controllers/detail/ProductDetailController.php';
+require_once __DIR__ . '/includes/InquiryAttribution.php';
 $_vars = (new ProductDetailController())->prepare($productId, !$isNativeProductPreview);
 if ($_vars === null) {
     header('HTTP/1.1 404 Not Found');
@@ -299,7 +300,9 @@ if (trim($productTemplateHtml) !== '') {
                             $inquirySecret = defined('ENCRYPT_KEY') ? (string) ENCRYPT_KEY : '';
                             ?>
                             <input type="hidden" name="product_id" value="<?php echo (int)$product['id']; ?>">
-                            <input type="hidden" name="product_sig" value="<?= e(FormSubmissionToken::contextSign('product-inquiry', (int) $product['id'], $inquirySecret)) ?>">
+                            <?php /* 2.4.0：页面语言随产品 ID 一起签发，后台询盘据此显示访客所在的页面语言 */ ?>
+                            <input type="hidden" name="<?= InquiryAttribution::PAGE_LANG_FIELD ?>" value="<?= e(displayLang()) ?>">
+                            <input type="hidden" name="product_sig" value="<?= e(InquiryAttribution::sign((int) $product['id'], displayLang(), $inquirySecret)) ?>">
                             <input type="hidden" name="product_title" value="<?php echo e($product['title']); ?>">
                             <?php if ($isNativeProductPreview): ?><fieldset disabled class="space-y-3"><?php endif; ?>
                             <?= $productInquiryFields ?>

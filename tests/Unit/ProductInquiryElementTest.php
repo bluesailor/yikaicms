@@ -68,6 +68,8 @@ final class ProductInquiryElementTest extends TestCase
         $this->assertStringContainsString('name="product_id" value="12"', $html);
         $this->assertStringContainsString('name="product_title" value="示例产品"', $html);
         $this->assertStringContainsString('name="product_sig"', $html);
+        // 2.4.0：页面语言随产品 ID 一起签发（InquiryAttribution::sign），后台询盘显示访客所在的页面语言
+        $this->assertMatchesRegularExpression('/name="page_lang" value="[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)?"/', $html);
         $this->assertStringContainsString('name="hp_url"', $html, '必须有蜜罐字段');
         $this->assertStringContainsString('enctype="multipart/form-data"', $html);
         foreach (['proof', 'visit', 'quantity', 'campaign'] as $name) {
@@ -87,11 +89,15 @@ final class ProductInquiryElementTest extends TestCase
     {
         $native = (string) file_get_contents(ROOT_PATH . '/product.php');
         $this->assertStringContainsString('name="product_sig"', $native);
-        $this->assertStringContainsString("FormSubmissionToken::contextSign('product-inquiry'", $native);
+        // 原生页与 Blox 元素同一种签名：产品 ID + 页面语言（displayLang）
+        $this->assertStringContainsString("InquiryAttribution::sign((int) \$product['id'], displayLang(), \$inquirySecret)", $native);
+        $this->assertStringContainsString('name="<?= InquiryAttribution::PAGE_LANG_FIELD ?>" value="<?= e(displayLang()) ?>"', $native);
         $this->assertStringContainsString('renderProductInquiryFields((string) $product[\'title\'])', $native);
         $this->assertStringContainsString("renderFormSecurityFields('product-inquiry')", $native);
         $element = (string) file_get_contents(ROOT_PATH . '/includes/builder/elements/ProductInquiryElement.php');
         $this->assertStringContainsString('renderProductInquiryFields($productTitle)', $element);
+        $this->assertStringContainsString('InquiryAttribution::sign($productId, $pageLanguage, $secret)', $element);
+        $this->assertStringContainsString('$pageLanguage = displayLang();', $element);
     }
 
     public function testHidesWhenNoProductContext(): void

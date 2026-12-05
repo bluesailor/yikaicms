@@ -49,9 +49,10 @@ final class ProductInquiryElement extends AbstractElement
         $msgId = $suffix . '-msg';
 
         $secret = defined('ENCRYPT_KEY') ? (string) ENCRYPT_KEY : '';
-        $productSignature = class_exists('FormSubmissionToken')
-            ? FormSubmissionToken::contextSign('product-inquiry', $productId, $secret)
-            : '';
+        // 2.4.0：页面语言随产品 ID 一起签发（InquiryAttribution），后台询盘据此显示访客所在的页面语言
+        require_once ROOT_PATH . '/includes/InquiryAttribution.php';
+        $pageLanguage = displayLang();
+        $productSignature = InquiryAttribution::sign($productId, $pageLanguage, $secret);
         $lang = siteLang();
         $fields = renderProductInquiryFields($productTitle);
         if ($fields === '') return '';
@@ -80,6 +81,7 @@ final class ProductInquiryElement extends AbstractElement
             . '<input type="hidden" name="product_id" value="' . $productId . '">'
             // Retained for old integrations/display only; form_submit.php never trusts this value.
             . '<input type="hidden" name="product_title" value="' . e($productTitle) . '">'
+            . '<input type="hidden" name="' . InquiryAttribution::PAGE_LANG_FIELD . '" value="' . e($pageLanguage) . '">'
             . '<input type="hidden" name="product_sig" value="' . e($productSignature) . '">'
             . ($isPreview ? '<fieldset disabled class="space-y-3">' . $fields . '</fieldset>' : $fields)
             . '<p id="' . e($msgId) . '" class="hidden text-center text-sm" role="status" aria-live="polite"></p>'

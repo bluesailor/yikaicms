@@ -35,6 +35,9 @@ echo json_encode([
         formFieldSetValid(parseFormTags('[text first][text second]')),
         formFieldSetValid(parseFormTags('[text same][hidden same "x"]')),
         formFieldSetValid(parseFormTags('[hidden product_id "9"]')),
+        // 2.4.0 询盘来源：页面语言字段与询盘记录里的系统键不能被表单模板占用
+        formFieldSetValid(parseFormTags('[hidden page_lang "en"]')),
+        formFieldSetValid(parseFormTags('[text _yk_inquiry]')),
     ],
     'any_step' => renderFormTagHtml(formTagFromMatch([0, 'number', '', 'amount', ''])),
     'exact_config' => [

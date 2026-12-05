@@ -10,7 +10,7 @@ declare(strict_types=1);
 
 // tests 不加载 includes/functions.php：按 bootstrap 的镜像模式提供发送桩。
 // 必须是**全局命名空间**（测试类在 Yikai\Tests\Unit 下，直接写函数会落进测试命名空间）。
-// 本文件是全仓唯一引用 sendMailRaw 的测试，无跨用例污染。
+// InquiryAttributionTest 用同一套桩（同名全局变量），哪个文件先加载都一样。
 namespace {
     if (!function_exists('sendMailRaw')) {
         /**
@@ -128,6 +128,49 @@ final class MailDeliveryTest extends TestCase
         self::assertSame('failed', $row['status']);
         self::assertStringContainsString('535', (string) $row['error'], '重试失败原因要覆盖旧原因');
         self::assertSame(2, (int) $row['attempts']);
+    }
+
+    public function testRecordExposesTheNewRowId(): void
+    {
+        MailDelivery::record('a@example.com', 'One', 'body', true);
+        $first = MailDelivery::lastRecordedId();
+        self::assertGreaterThan(0, $first);
+        MailDelivery::record('b@example.com', 'Two', 'body', 'fail');
+        self::assertSame($first + 1, MailDelivery::lastRecordedId());
+        MailDelivery::forgetLastRecordedId();
+        self::assertSame(0, MailDelivery::lastRecordedId());
+    }
+
+    public function testManualRetryReusesTheRowWithoutWaitingForBackoff(): void
+    {
+        MailDelivery::record('a@example.com', 'One', 'body', 'smtp down');
+        $id = MailDelivery::lastRecordedId();
+        $GLOBALS['yk_test_mail_outcomes'] = ['still down', true];
+        self::assertSame(['result' => 'still down', 'attempts' => 2], MailDelivery::retryOne($id), '人工重试不等退避窗口');
+        self::assertSame(['failed', 'still down'], [$this->row($id)['status'], $this->row($id)['error']]);
+        self::assertSame(['result' => true, 'attempts' => 3], MailDelivery::retryOne($id));
+        self::assertSame('sent', $this->row($id)['status']);
+        self::assertNull(MailDelivery::retryOne($id), '已发出的不再重发');
+        self::assertNull(MailDelivery::retryOne(999));
+        self::assertSame(1, (int) db()->fetchColumn('SELECT COUNT(*) FROM ' . DB_PREFIX . 'mail_log'));
+        self::assertCount(2, $GLOBALS['yk_test_mail_calls']);
+    }
+
+    public function testClaimedRowIsNotSentTwice(): void
+    {
+        MailDelivery::record('a@example.com', 'One', 'body', 'smtp down');
+        $id = MailDelivery::lastRecordedId();
+        // 另一个请求已经认领、正在发送
+        db()->update('mail_log', ['status' => 'sending'], 'id = ?', [$id]);
+        self::assertNull(MailDelivery::retryOne($id));
+        self::assertSame(0, MailDelivery::retryFailed(5)['retried'], '刚认领的行在退避窗口内不被定时任务抢走');
+        self::assertSame([], $GLOBALS['yk_test_mail_calls']);
+
+        // 发送途中进程退出：卡在 sending 超过退避窗口，定时任务重新拾起，仍是同一行
+        db()->update('mail_log', ['updated_at' => time() - MailDelivery::BACKOFF_SECONDS - 1], 'id = ?', [$id]);
+        $summary = MailDelivery::retryFailed(5);
+        self::assertSame([1, 1], [$summary['retried'], $summary['sent']]);
+        self::assertSame(['sent', 2], [$this->row($id)['status'], (int) $this->row($id)['attempts']]);
     }
 
     public function testFailureStreakCountsOnlyLeadingFailures(): void

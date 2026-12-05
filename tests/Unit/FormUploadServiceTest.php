@@ -122,7 +122,7 @@ final class FormUploadServiceTest extends TestCase
         $submit = (string) file_get_contents(ROOT_PATH . '/form_submit.php');
         self::assertStringContainsString('$cleanupUploads = static function ()', $submit);
         self::assertStringContainsString('$cleanupUploads();', $submit);
-        self::assertStringContainsString('$product = productModel()->find($candidateId);', $submit);
+        self::assertStringContainsString('productModel()->find($candidateId)', $submit);
         self::assertStringContainsString("'file:' . \$stored['fingerprint']", $submit);
     }
 
