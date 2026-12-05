@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { createSite, removeSite } = require('./isolated-site');
 const source = path.resolve(__dirname, '../..');
 const php = process.env.PHP_BINARY;
@@ -16,7 +16,7 @@ const site = createSite(source);
 const report = { site, database, port: Number(port), steps: [], passed: false };
 fs.mkdirSync(outDir, { recursive: true });
 function run(args, name, json = false) {
-  const result = spawnSync(php, args, { cwd: site, env: process.env, encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+  const result = spawnSync(php, args, { cwd: site, env: { ...process.env, NODE_BINARY: process.execPath }, encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
   fs.writeFileSync(path.join(outDir, name + (json ? '.json' : '.log')), result.stdout || '');
   if (result.stderr) fs.writeFileSync(path.join(outDir, name + '.stderr.log'), result.stderr);
   report.steps.push({ name, exit: result.status, ...(json && result.status === 0 ? { result: JSON.parse(result.stdout) } : {}) });
@@ -31,8 +31,17 @@ try {
   for (const [key, value] of Object.entries({ DB_HOST: '127.0.0.1', DB_PORT: port, DB_NAME: database, DB_USER: 'root', DB_PASS: '' })) {
     config = config.replace(new RegExp("define\\('" + key + "',\\s*'[^']*'\\)"), "define('" + key + "', '" + value + "')");
   }
+  // step 12 seals the fake SMTP password and signs product inquiries: same per-run random key as run-product-import-mysql.js
+  config += `
+if (!defined('ENCRYPT_KEY')) define('ENCRYPT_KEY', '${randomBytes(32).toString('hex')}');
+`;
   fs.writeFileSync(path.join(site, 'config/config.php'), config);
   run(['tests/fixtures/product-drafts-mysql.php', 'provision'], '01-baseline', true);
+  // YK_PRODUCT_MYSQL_ONLY=inquiry: only the released baseline + step 12 (forms and mail_log already exist in v2.2.0)
+  const only = process.env.YK_PRODUCT_MYSQL_ONLY || '';
+  if (only !== '' && only !== 'inquiry') throw new Error('Unknown YK_PRODUCT_MYSQL_ONLY');
+  report.only = only || null;
+  if (!only) {
   for (const id of ['20261107_translation_batches', '20261108_translation_links', '20261116_translation_batch_worker', '20261126_translation_batch_requests', '20261201_product_spec_tables']) {
     run(['bin/yikai.php', 'migrate:run', '--id=' + id, '--yes'], '02-' + id);
     run(['bin/yikai.php', 'migrate:run', '--id=' + id, '--yes'], '03-repeat-' + id);
@@ -49,6 +58,9 @@ try {
   run(['tests/fixtures/product-drafts-mysql.php', 'spec-drafts'], '10-spec-drafts', true);
   // 2.4.0 article and page batches next to a product batch: racing workers, missing parent channel, killed worker
   run(['tests/fixtures/product-drafts-mysql.php', 'content-workers'], '11-content-workers', true);
+  }
+  // 2.4.0 inquiry page language + notification outcome: fake local SMTP, failed then sent on the same row, racing retries, old rows
+  run(['tests/fixtures/inquiry-attribution-mysql.php', 'run'], '12-inquiry-attribution', true);
   report.passed = true;
 } catch (error) {
   report.error = error.message;
