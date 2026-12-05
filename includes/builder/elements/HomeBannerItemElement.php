@@ -485,6 +485,7 @@ final class HomeBannerItemElement extends AbstractElement
      * @param array<int,mixed> $banners 编辑语言的轮播图记录
      * @param array<int,mixed> $defaultBanners 默认语言的轮播图记录
      * @return list<array<string,mixed>>
+     * @psalm-suppress PossiblyUnusedMethod Called by the Psalm-excluded admin/blox_editor.php entry.
      */
     public static function editorSeeds(array $banners, array $defaultBanners, string $language, bool $isDefaultLanguage): array
     {
@@ -523,6 +524,7 @@ final class HomeBannerItemElement extends AbstractElement
      * 保存时填好的文字和链接同时记为该语言自己的内容，之后默认语言再改这张轮播不会把它盖掉。
      *
      * @return array{lang:string,created:true}|null 默认语言不需要标记
+     * @psalm-suppress PossiblyUnusedMethod Called by the Psalm-excluded admin/blox_editor.php entry.
      */
     public static function newItemEditMark(string $language, bool $isDefaultLanguage): ?array
     {
