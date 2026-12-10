@@ -26,6 +26,7 @@ final class PublishImpactSummary
      * @param array<int,mixed>|null $publishedSections 线上发布版本；null = 从未发布
      * @param array<string,string> $languages 已启用语言 code => 名称
      * @return array{first_publish:bool,languages:list<array{code:string,label:string}>,shared_changed:bool,shared:list<array{label:string,change:string,fields:list<string>}>,shared_more:int}
+     * @psalm-api 调用方 admin/blox_home_api.php 不在 Psalm 检查范围内
      */
     public static function home(array $draftSections, ?array $publishedSections, array $languages): array
     {
@@ -248,10 +249,16 @@ final class PublishImpactSummary
         return $out;
     }
 
-    /** 区块里所有元素（含嵌套子元素），按 id 收集 @return array<string,array<string,mixed>> */
+    /**
+     * 区块里所有元素（含嵌套子元素），按 id 收集
+     * @param array<array-key,mixed> $section
+     * @return array<string,array<string,mixed>>
+     */
     private static function elementsOf(array $section): array
     {
         $out = [];
+        $columns = $section['columns'] ?? null;
+        if (!is_array($columns)) return $out;
         $walk = static function (array $elements, string $path) use (&$walk, &$out): void {
             foreach (array_values($elements) as $index => $element) {
                 if (!is_array($element)) continue;
@@ -262,10 +269,9 @@ final class PublishImpactSummary
                 $walk($children, $id . '/');
             }
         };
-        foreach (array_values(is_array($section['columns'] ?? null) ? $section['columns'] : []) as $ci => $column) {
-            if (is_array($column) && is_array($column['elements'] ?? null)) {
-                $walk($column['elements'], 'c' . $ci . '/');
-            }
+        foreach (array_values($columns) as $ci => $column) {
+            $elements = is_array($column) ? ($column['elements'] ?? null) : null;
+            if (is_array($elements)) $walk($elements, 'c' . $ci . '/');
         }
         return $out;
     }

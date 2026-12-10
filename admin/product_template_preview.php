@@ -64,7 +64,9 @@ define('YK_PRODUCT_TEMPLATE_DRAFT_PREVIEW', [
 ]);
 // 与 admin/draft_preview.php 相同：product.php 在控制器之前只认地址里的 id/slug。把查询参数换成已校验样品行的编号，
 // 正文、预览上下文与横幅必然是同一个产品——不会因缺 id 而 404，也不会被另带的 id/slug 带到别的产品。
-$_GET = ['id' => (int) $previewProduct['id']];
+/** @var array<string,mixed> $previewQuery 只声明成普通查询数组：免得静态检查把 $_GET 当成只有 id 的固定结构，误报 init.php 里读别的参数 */
+$previewQuery = ['id' => (int) $previewProduct['id']];
+$_GET = $previewQuery;
 $GLOBALS['_LANG_DATA'] = null;
 header('Cache-Control: private, no-store');
 header('X-Robots-Tag: noindex, nofollow');

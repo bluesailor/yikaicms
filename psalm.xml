@@ -154,6 +154,8 @@
                 <file name="admin/ai_proposals.php" />
                 <!-- T03 批量翻译任务页、T04 翻译状态页、T09 交付检查清单、2.4.0 翻译术语表 -->
                 <file name="admin/translation_tasks.php" />
+                <!-- 2.4.0 产品模板草稿前台预览（执行单第 04 项）：同样先载 config/config.php -->
+                <file name="admin/product_template_preview.php" />
                 <file name="admin/translation_glossary.php" />
                 <file name="admin/translation_status.php" />
                 <file name="admin/delivery_check.php" />

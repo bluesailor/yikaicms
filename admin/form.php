@@ -152,7 +152,7 @@ if ($viewItem) {
 /**
  * 详情与列表用的显示文字：语言名（未知）、通知状态与次数。
  *
- * @param array{lang:string,lang_source:string,notify:array{state:string,attempts:int,updated_at:int,error:string,can_retry:bool}} $info
+ * @param array{lang:string,lang_source:string,model:string,page:string,notify:array{state:string,attempts:int,updated_at:int,error:string,can_retry:bool}} $info
  * @return array<string,mixed>
  */
 function inquiryAttributionView(array $info): array
