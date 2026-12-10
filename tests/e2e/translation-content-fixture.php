@@ -12,6 +12,7 @@
  *   bodies <栏目…>       这些栏目下的全部正文行（按编号）
  *   category             一个中文产品分类与它已启用的英文机器译文（前台可见）
  *   category-row <编号>  分类行与它的译文链接状态
+ *   category-batch       四个中文产品分类与各自的英文译文（人改过的草稿 / 已审已上线 / 机器译已上线 / 机器译草稿），之后改原文名称与说明（分类批次）
  *   create <种类> <模式> <语言> <编号…>   直接建批（不触发后台执行，留给可以被杀掉的执行器）
  *   expire <批次>        把这一批各项的等待 / 租约时间清零（相当于过了退避时间或租约到期）
  *   worker               一个后台执行器进程：与定时任务同一段代码（drain 45 秒）
@@ -222,6 +223,25 @@ switch ($action) {
         $link = (new TranslationState($db))->link('product_categories', $id);
         $out = ['name' => (string) ($row['name'] ?? ''), 'description' => (string) ($row['description'] ?? ''), 'status' => (int) ($row['status'] ?? -1),
             'state' => (string) ($link['state'] ?? ''), 'proposal' => (string) ($link['proposal_json'] ?? '') !== ''];
+        break;
+
+    case 'category-batch':
+        // 2.4.0 执行单第 07 项：分类批次的四种英文译文；原文改过之后四条都算过期
+        $states = new TranslationState($db);
+        $fp = static fn (int $id): string => TranslationState::rowFingerprint((array) productCategoryModel()->find($id), 'name', 'description');
+        foreach (['edited' => 0, 'reviewed' => 1, 'live' => 1, 'draft' => 0] as $kind => $status) {
+            $src = (int) productCategoryModel()->create(['name' => 'E2E分类批量-' . $kind, 'slug' => 'e2e-pcb-' . bin2hex(random_bytes(4)), 'description' => 'E2E分类批量说明-' . $kind,
+                'lang' => 'zh-CN', 'status' => 1, 'created_at' => $now]);
+            $db->execute("UPDATE {$p}product_categories SET translation_group_id = id WHERE id = ?", [$src]);
+            $en = (int) productCategoryModel()->create(['name' => 'E2E batch category ' . $kind, 'slug' => 'e2e-pcb-' . bin2hex(random_bytes(4)), 'description' => 'E2E batch description ' . $kind,
+                'lang' => 'en', 'translation_group_id' => $src, 'status' => $status, 'created_at' => $now]);
+            if ($kind === 'reviewed') $states->markReviewed('product_categories', $en, $src, 'en', $fp($src), $fp($en), 1, $now);
+            else $states->recordMachine('product_categories', $en, $src, 'en', $fp($src), $fp($en), $now);
+            if ($kind === 'edited') $db->execute("UPDATE {$p}product_categories SET name = ? WHERE id = ?", ['E2E batch category edited by sales', $en]);
+            $db->execute("UPDATE {$p}product_categories SET name = ?, description = ? WHERE id = ?", ['E2E分类批量-' . $kind . '（修订）', 'E2E分类批量说明（修订）-' . $kind, $src]);
+            $url = productCategoryUrl(productCategoryModel()->find($en));
+            $out[$kind] = ['src' => $src, 'en' => $en, 'url' => isDynamicUrlMode() ? $url . (str_contains($url, '?') ? '&' : '?') . '_lang=en' : '/en' . $url];
+        }
         break;
 
     case 'create':

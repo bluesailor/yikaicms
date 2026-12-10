@@ -5773,6 +5773,8 @@ return [
     'atr_save' => 'Lưu bản dịch',
     'atr_save_failed' => 'Lưu thất bại: :error',
     'atr_save_success' => 'Đã lưu: tạo :created, cập nhật :updated',
+    'atr_save_proposed' => ':count danh mục đang hiển thị hoặc đã được sửa, duyệt nên tên mới không ghi đè mà được lưu chờ duyệt. Hãy xác nhận trong danh sách danh mục sản phẩm.',
+    'atr_save_kept' => ':count danh mục không bị thay đổi vì slug thuộc về một danh mục khác đang hiển thị hoặc được quản lý thủ công.',
     'atr_all_done' => 'Tất cả :item đã có bản dịch hoặc khớp từ điển, không cần dịch bằng AI',
     'atr_ai_key_required' => 'Vui lòng cấu hình API Key trong cài đặt AI trước.',
     'atr_ai_failed' => 'Dịch bằng AI thất bại: :error',

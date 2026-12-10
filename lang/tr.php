@@ -5773,6 +5773,8 @@ return [
     'atr_save' => 'Çevirileri kaydet',
     'atr_save_failed' => 'Kaydetme başarısız: :error',
     'atr_save_success' => 'Kaydedildi: :created oluşturuldu, :updated güncellendi',
+    'atr_save_proposed' => ':count kategori yayında olduğundan ya da düzenlendiği veya incelendiği için yeni adlar üzerine yazılmadı, incelemeye kaydedildi. Bunları ürün kategorileri listesinde onaylayın.',
+    'atr_save_kept' => ':count kategori değiştirilmedi; kısa adı, yayında olan veya elle yönetilen başka bir kategoriye ait.',
     'atr_all_done' => 'Tüm :item çevrildi veya sözlükte eşleşti, AI çevirisi gerekmez',
     'atr_ai_key_required' => 'Lütfen önce AI ayarlarında API Key yapılandırın',
     'atr_ai_failed' => 'AI çevirisi başarısız: :error',

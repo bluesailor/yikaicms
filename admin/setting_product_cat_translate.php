@@ -44,6 +44,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $names = $_POST['name'] ?? [];
         $created = 0;
         $updated = 0;
+        $proposed = 0;
+        $kept = 0;
+        // 2.4.0 执行单第 07 项：已有的分类译文与 AI 翻译、批量翻译同一条保护规则（TranslationWrite::apply）——
+        // 已上线、人改过、审过或来历不明的不直接改名：名称存为待审，到产品分类列表的编辑弹窗里确认；没人动过的机器草稿照旧直接改
+        require_once ROOT_PATH . '/includes/TranslationWrite.php';
+        $catStates = new TranslationState(db());
+        $isProtected = static function (array $target, array $src) use ($catStates): bool {
+            if (TranslationWrite::isLive($target)) return true;
+            return TranslationState::status($catStates->link('product_categories', (int) $target['id']),
+                TranslationState::rowPrint($src, 'name', 'description'), TranslationState::rowPrint($target, 'name', 'description'))['protected'];
+        };
 
         try {
             $idMap = [];
@@ -58,14 +69,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($newName === '') continue;
 
                 if (isset($targetCats[$groupId])) {
+                    $target = $targetCats[$groupId];
+                    $idMap[$catId] = (int) $target['id'];
+                    if ($newName === (string) $target['name']) continue;
+                    if ($isProtected($target, $cat)) {
+                        $catStates->propose('product_categories', (int) $target['id'], $catId, $targetLang, ['title' => $newName],
+                            TranslationState::rowFingerprint($cat, 'name', 'description'), TranslationState::rowFingerprint($target, 'name', 'description'), time());
+                        $proposed++;
+                        continue;
+                    }
                     db()->execute("UPDATE {$catTable} SET name = ?, lang = ? WHERE id = ?",
-                        [$newName, $targetLang, (int)$targetCats[$groupId]['id']]);
-                    $idMap[$catId] = (int)$targetCats[$groupId]['id'];
+                        [$newName, $targetLang, (int)$target['id']]);
                     $updated++;
                 } else {
                     $slug = $cat['slug'] ? $targetLang . '-' . $cat['slug'] : '';
                     if ($slug) {
-                        $existSlug = db()->fetchOne("SELECT id FROM {$catTable} WHERE slug = ?", [$slug]);
+                        $existSlug = db()->fetchOne("SELECT * FROM {$catTable} WHERE slug = ?", [$slug]);
+                        // 别名撞上的是另一条已上线或受保护的分类：不改它的名称、语言与翻译组
+                        if ($existSlug && $isProtected($existSlug, $cat)) {
+                            $kept++;
+                            continue;
+                        }
                         if ($existSlug) {
                             db()->execute("UPDATE {$catTable} SET name = ?, lang = ?, translation_group_id = ? WHERE id = ?",
                                 [$newName, $targetLang, $groupId, (int)$existSlug['id']]);
@@ -102,8 +126,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             error(str_replace(':error', $e->getMessage(), __('atr_save_failed')));
         }
 
-        adminLog('setting', 'product_cat_translate', "产品分类翻译({$targetLang}): 创建{$created}, 更新{$updated}");
-        success([], str_replace([':created', ':updated'], [(string) $created, (string) $updated], __('atr_save_success')));
+        adminLog('setting', 'product_cat_translate', "产品分类翻译({$targetLang}): 创建{$created}, 更新{$updated}, 待审{$proposed}, 未改{$kept}");
+        $message = str_replace([':created', ':updated'], [(string) $created, (string) $updated], __('atr_save_success'));
+        if ($proposed > 0) $message .= ' ' . str_replace(':count', (string) $proposed, __('atr_save_proposed'));
+        if ($kept > 0) $message .= ' ' . str_replace(':count', (string) $kept, __('atr_save_kept'));
+        success(['proposed' => $proposed, 'kept' => $kept], $message);
     }
 
     if ($action === 'ai_translate') {

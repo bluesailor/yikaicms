@@ -5773,6 +5773,8 @@ return [
     'atr_save' => 'Übersetzungen speichern',
     'atr_save_failed' => 'Speichern fehlgeschlagen: :error',
     'atr_save_success' => 'Gespeichert: :created erstellt, :updated aktualisiert',
+    'atr_save_proposed' => ':count Kategorien sind veröffentlicht oder wurden bearbeitet bzw. geprüft. Die neuen Namen wurden daher zur Prüfung gespeichert, statt sie zu ersetzen. Bestätigen Sie sie in der Liste der Produktkategorien.',
+    'atr_save_kept' => ':count Kategorien wurden nicht geändert, da ihr Slug zu einer anderen veröffentlichten oder manuell gepflegten Kategorie gehört.',
     'atr_all_done' => 'Alle :item sind übersetzt oder im Wörterbuch gefunden; keine KI-Übersetzung erforderlich',
     'atr_ai_key_required' => 'Richten Sie zuerst in den KI-Einstellungen einen API-Schlüssel ein',
     'atr_ai_failed' => 'KI-Übersetzung fehlgeschlagen: :error',

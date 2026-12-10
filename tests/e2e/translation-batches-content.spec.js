@@ -621,3 +621,101 @@ test('product categories: a regenerated live translation waits for field-by-fiel
     await visitor.close();
   }
 });
+
+// 2.4.0 执行单第 07 项：分类批次与单条 AI 翻译同一套保护。人改过的、已审已上线的、机器译已上线的英文分类在后台任务跑完后
+// 一个字不动、前台照旧，新译文存为待审；只有没人动过的机器草稿直接更新。审阅时只采用说明，名称不变。
+// 旧的产品分类翻译页（仅超级管理员、无菜单入口）也不再直接改受保护分类的名称，改为存待审。
+test('product categories: a batch from the work centre keeps protected translations live and unchanged; the legacy page no longer overwrites them', async ({ page, browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
+  test.setTimeout(180000);
+  if (!seed) seed = fixture(['seed']);
+  await saveLanguages(page, ['zh-CN', 'en', 'ja']);
+  await useMockAi(page);
+  const cats = fixture(['category-batch']);
+  const kinds = ['edited', 'reviewed', 'live', 'draft'];
+  const row = (kind) => fixture(['category-row', cats[kind].en]);
+  const before = Object.fromEntries(kinds.map((kind) => [kind, row(kind)]));
+  expect(kinds.map((kind) => `${before[kind].status}:${before[kind].state}`)).toEqual(['0:machine', '1:reviewed', '1:machine', '0:machine']);
+  const visitor = await browser.newContext({ baseURL });
+  const front = async (kind) => {
+    const response = await visitor.request.get(cats[kind].url);
+    expect(response.status()).toBe(200);
+    return response.text();
+  };
+  try {
+    expect(await front('reviewed')).toContain('E2E batch category reviewed');
+    expect(await front('live')).toContain('E2E batch category live');
+
+    // 翻译工作中心的「产品分类」：勾四个分类、只选英文，点「更新过期译文」
+    await page.goto(`/admin/translation_status.php?kind=categories&q=${encodeURIComponent('E2E分类批量')}`);
+    for (const kind of kinds) await page.locator(`tr[data-source="${cats[kind].src}"] input[type=checkbox]`).check();
+    for (const box of await page.locator('input[name="tss_langs[]"]').all()) {
+      if (await box.getAttribute('value') !== 'en') await box.uncheck();
+    }
+    await page.locator('#tssUpdate').click();
+    await page.waitForURL(/translation_tasks\.php\?id=\d+/);
+    const batch = Number(new URL(page.url()).searchParams.get('id'));
+    await expect(page.locator('#tbtBatch')).toHaveAttribute('data-type', 'category');
+    await expect(page.locator('#tbtRows tr')).toHaveCount(4);
+    await expect(page.locator('#tbtRows')).toContainText('E2E分类批量-reviewed（修订）');
+    await info.attach('category-batch-created', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+
+    // 关掉浏览器，由服务器计划任务跑完
+    await closeBrowser(page);
+    for (let i = 0; i < 5 && state(batch).batch.status !== 'done'; i++) {
+      fixture(['expire', batch]);
+      await cronRun(baseURL);
+    }
+    expect(state(batch).batch.status).toBe('done');
+    expect(Object.fromEntries(state(batch).items.map((item) => [item.source_id, item.status]))).toEqual(
+      Object.fromEntries(kinds.map((kind) => [cats[kind].src, kind === 'draft' ? 'applied' : 'proposed'])));
+
+    // 受保护的三条：名称、说明、启用状态与读时状态都没动，前台照旧，新译文存为待审
+    for (const kind of ['edited', 'reviewed', 'live']) {
+      expect(row(kind), `${kind}：后台任务跑完，分类行原样，只多了待审`).toEqual({ ...before[kind], proposal: true });
+    }
+    expect(row('edited').name).toBe('E2E batch category edited by sales');
+    expect(await front('reviewed'), '已审已上线的前台照旧').toContain('E2E batch category reviewed');
+    expect(await front('live'), '机器译已上线的前台照旧').toContain('E2E batch category live');
+    // 没人动过的机器草稿：直接更新，仍是草稿
+    const draft = row('draft');
+    expect([draft.status, draft.state, draft.proposal]).toEqual([0, 'machine', false]);
+    expect(draft.name).toMatch(/^Translated \d+$/);
+
+    // 任务页「打开译文」带到英文分类列表并打开审阅；只采用说明
+    await page.goto(`/admin/product_category.php?review=${cats.reviewed.en}`);
+    await page.waitForURL((url) => url.searchParams.get('lang') === 'en' && url.searchParams.get('review') === String(cats.reviewed.en));
+    const panel = page.getByTestId('product-category-review-panel');
+    await expect(panel).toBeVisible();
+    const proposedDescription = await panel.locator('fieldset[data-field="summary"] textarea[data-role="proposed"]').inputValue();
+    expect(proposedDescription).toMatch(/^Translated \d+$/);
+    for (const box of await panel.locator('input[type=checkbox]').all()) {
+      if (await box.getAttribute('value') !== 'summary') await box.uncheck();
+    }
+    const accepting = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('product_category.php'));
+    await page.locator('#pcatReviewAccept').click();
+    expect((await (await accepting).json()).code).toBe(0);
+    await page.waitForURL((url) => url.searchParams.get('lang') === 'en' && !url.searchParams.has('review'));
+    expect(row('reviewed'), '只采用说明：名称不变，仍在线上，仍是已审').toEqual({ ...before.reviewed, description: proposedDescription, proposal: false });
+    expect(await front('reviewed')).toContain('E2E batch category reviewed');
+
+    // 旧的产品分类翻译页：直接 POST 保存。受保护的（已上线的 live）只存待审，没人动过的草稿照旧直接改名
+    await page.goto('/admin/setting_product_cat_translate.php?lang=en');
+    const liveBefore = row('live');
+    const saved = await (await page.request.post('/admin/setting_product_cat_translate.php?lang=en', { form: {
+      action: 'save', _token: await csrf(page),
+      [`name[${cats.live.src}]`]: 'E2E legacy rename live',
+      [`name[${cats.draft.src}]`]: 'E2E legacy rename draft',
+    } })).json();
+    expect(saved.code, JSON.stringify(saved)).toBe(0);
+    expect(row('live'), '已上线分类的名称没被旧页面改掉').toEqual({ ...liveBefore, proposal: true });
+    expect(await front('live')).toContain('E2E batch category live');
+    expect([saved.data.proposed, saved.data.kept]).toEqual([1, 0]);
+    expect(saved.msg).toContain('待审');
+    expect(row('draft').name, '机器草稿照旧可以在旧页面直接改名').toBe('E2E legacy rename draft');
+    await page.goto(`/admin/product_category.php?lang=en&review=${cats.live.en}`);
+    await expect(panel.locator('fieldset[data-field="title"] textarea[data-role="proposed"]')).toHaveValue('E2E legacy rename live');
+  } finally {
+    await visitor.close();
+  }
+});

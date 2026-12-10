@@ -5773,6 +5773,8 @@ return [
     'atr_save' => '번역 저장',
     'atr_save_failed' => '저장 실패: :error',
     'atr_save_success' => '저장 성공: 생성 :created개, 업데이트 :updated개',
+    'atr_save_proposed' => ':count개 카테고리는 게시 중이거나 수정·검토된 번역이라 새 이름으로 덮어쓰지 않고 검토 대기로 저장했습니다. 제품 카테고리 목록에서 확인하세요.',
+    'atr_save_kept' => ':count개 카테고리는 슬러그가 게시 중이거나 직접 관리되는 다른 카테고리에서 사용 중이라 변경하지 않았습니다.',
     'atr_all_done' => '모든 :item에 번역이 있거나 사전과 일치하므로 AI 번역이 필요하지 않습니다.',
     'atr_ai_key_required' => '먼저 AI 설정에서 API Key를 구성하세요.',
     'atr_ai_failed' => 'AI 번역 실패: :error',

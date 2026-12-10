@@ -5773,6 +5773,8 @@ return [
     'atr_save' => 'Enregistrer les traductions',
     'atr_save_failed' => 'Échec de l’enregistrement : :error',
     'atr_save_success' => 'Enregistré : :created créés, :updated mis à jour',
+    'atr_save_proposed' => ':count catégories sont publiées ou ont été modifiées ou relues : leurs nouveaux noms ont été enregistrés pour relecture au lieu de les remplacer. Confirmez-les dans la liste des catégories de produits.',
+    'atr_save_kept' => ':count catégories n’ont pas été modifiées, car leur slug appartient à une autre catégorie publiée ou gérée manuellement.',
     'atr_all_done' => 'Tous les éléments :item sont déjà traduits ou présents dans le dictionnaire ; aucune traduction par l’IA n’est nécessaire.',
     'atr_ai_key_required' => 'Configurez d’abord une clé API dans « Réglages de l’IA ».',
     'atr_ai_failed' => 'Échec de la traduction par l’IA : :error',

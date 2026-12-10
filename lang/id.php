@@ -5773,6 +5773,8 @@ return [
     'atr_save' => 'Simpan terjemahan',
     'atr_save_failed' => 'Gagal menyimpan: :error',
     'atr_save_success' => 'Berhasil disimpan: :created dibuat, :updated diperbarui',
+    'atr_save_proposed' => ':count kategori sudah tayang atau pernah disunting atau ditinjau, jadi nama barunya disimpan untuk ditinjau alih-alih menimpanya. Konfirmasikan di daftar kategori produk.',
+    'atr_save_kept' => ':count kategori tidak diubah karena slug-nya milik kategori lain yang sudah tayang atau dikelola manual.',
     'atr_all_done' => 'Semua :item sudah diterjemahkan atau cocok dengan kamus, tidak perlu terjemahan AI',
     'atr_ai_key_required' => 'Konfigurasikan API Key di pengaturan AI terlebih dahulu',
     'atr_ai_failed' => 'Terjemahan AI gagal: :error',

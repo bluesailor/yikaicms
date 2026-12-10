@@ -5773,6 +5773,8 @@ return [
     'atr_save' => 'Guardar traducciones',
     'atr_save_failed' => 'Error al guardar: :error',
     'atr_save_success' => 'Guardado: :created creados y :updated actualizados',
+    'atr_save_proposed' => ':count categorías están publicadas o fueron editadas o revisadas, por lo que sus nuevos nombres se guardaron para revisión en lugar de reemplazarlas. Confírmelos en la lista de categorías de productos.',
+    'atr_save_kept' => ':count categorías no se modificaron porque su slug pertenece a otra categoría publicada o mantenida manualmente.',
     'atr_all_done' => 'Todos los elementos de :item ya tienen traducción o coincidencias en el diccionario; no necesitan traducción por IA',
     'atr_ai_key_required' => 'Configure primero una clave API en Configuración de IA',
     'atr_ai_failed' => 'Error de traducción por IA: :error',

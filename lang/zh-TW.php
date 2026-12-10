@@ -5774,6 +5774,8 @@ return [
     'atr_save' => '儲存翻譯',
     'atr_save_failed' => '儲存失敗：:error',
     'atr_save_success' => '儲存成功：建立 :created 個，更新 :updated 個',
+    'atr_save_proposed' => '（另有 :count 個分類的譯文已上線或有人改過、審過，新名稱沒有直接覆蓋，已存為待審，請到產品分類列表逐條確認）',
+    'atr_save_kept' => '（:count 個分類的別名已被另一條已上線或有人維護的分類佔用，未作改動）',
     'atr_all_done' => '所有:item已有翻譯或詞典匹配，無需 AI 翻譯',
     'atr_ai_key_required' => '請先在 AI 設定中配置 API Key',
     'atr_ai_failed' => 'AI 翻譯失敗：:error',
