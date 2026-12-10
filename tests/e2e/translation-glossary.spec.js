@@ -96,7 +96,10 @@ async function fillGlossary(page, lang, rows) {
   }
   const saving = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('translation_glossary.php'));
   await form.locator('button[type="submit"]').click();
-  return (await saving).json();
+  const result = await (await saving).json();
+  // 保存成功后页面 0.5 秒后自己重新载入：等它载完，免得与下一步的 goto 撞上（ERR_ABORTED / 导航被打断）
+  if (result.code === 0) await page.waitForEvent('load', { timeout: 10000 });
+  return result;
 }
 
 const dict = {
@@ -122,7 +125,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async ({ browser }) => {
   if (mock) mock.kill();
-  for (const file of [mockLog, `${mockLog}.dict`]) if (file && fs.existsSync(file)) fs.unlinkSync(file);
+  for (const file of [mockLog, `${mockLog}.dict`, `${mockLog}.control`]) if (file && fs.existsSync(file)) fs.unlinkSync(file);
   const context = await browser.newContext({ baseURL: process.env.BLOX_E2E_BASE_URL, storageState: process.env.BLOX_E2E_STORAGE_STATE });
   try { await saveLanguages(await context.newPage(), ['zh-CN']); } finally { await context.close(); }
 });
@@ -215,4 +218,132 @@ test('glossary: site terms for en/ja apply to single and batch translation, defa
   expect(state.rows.en.title, '已审译文不被覆盖').toBe('Slewing ring selection guide');
   expect(state.rows.en.content).toBe(en.content);
   expect([state.rows.en.state, state.rows.en.proposal]).toEqual(['reviewed', true]);
+});
+
+// 执行计划第 07 项：产品分类重译与站点术语。
+// 日文分类还没有：直接建成草稿，名称与说明都用日文术语；
+// 英文分类是机器译的、有人把名称改成了销售用语（未启用，只因人改过而受保护）：重译只存待审，名称与说明并列，
+// 只勾说明采用 → 人改的名称不动、说明换成用了术语的新译文、标为已审；
+// 一个字段都不勾就采用：提示并拒绝；
+// 日文分类上线后再按同一词典重译：待审结果与现有译文一样，审阅区明说没有差别、不给采用按钮，放弃后什么都没变；
+// 模型请求失败：提示失败，分类行与审阅状态都不动。
+const categoryDict = {
+  en: { ...dict.en, 回转支承的分类说明: 'Product category for slewing rings' },
+  ja: { ...dict.ja, 回转支承的分类说明: '旋回輪軸受の製品カテゴリ' },
+};
+
+test('glossary: category name and description are reviewed field by field with site terms; no-change and failed runs leave rows alone', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
+  test.setTimeout(180000);
+  await saveLanguages(page, ['zh-CN', 'en', 'ja']);
+  await useMockAi(page);
+  writeDict(categoryDict);
+  expect((await fillGlossary(page, 'en', [['回转支承', 'slewing bearing', 'slewing ring']])).code).toBe(0);
+  expect((await fillGlossary(page, 'ja', [['回转支承', '旋回ベアリング', '旋回輪軸受']])).code).toBe(0);
+  const category = fixture(['glossary-category']);
+  const rows = () => fixture(['glossary-category-state', category.src]);
+  expect(rows().en, '人改过名称的机器译文受保护').toMatchObject({ name: 'Slewing rings for wind turbines', description: 'Old machine description', status: 0,
+    state: 'machine', edited: true, protected: true, proposal: false });
+
+  // 直接建成时页面马上跳走，回复正文就取不到了：经 route 转发，在交给页面之前记下回复
+  const translate = async (lang) => {
+    await page.goto('/admin/product_category.php?lang=zh-CN');
+    let reply = null;
+    const relay = async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const response = await route.fetch({ timeout: 90000 });
+      reply = await response.json();
+      await route.fulfill({ response });
+    };
+    await page.route('**/admin/product_category.php*', relay);
+    try {
+      await page.locator(`select[data-source="${category.src}"]`).selectOption(lang);
+      await expect.poll(() => reply, { timeout: 90000 }).not.toBeNull();
+    } finally {
+      await page.unroute('**/admin/product_category.php*', relay);
+    }
+    return reply;
+  };
+  const panel = page.getByTestId('product-category-review-panel');
+  const field = (name) => panel.locator(`fieldset[data-field="${name}"]`);
+  const toast = (text) => page.locator('div.fixed.top-4.right-4').filter({ hasText: text });
+  // 采用或放弃后页面重新载入那种语言的列表（不带 review）：等它载完再做下一步
+  const waitList = (lang) => page.waitForURL((url) => url.pathname.endsWith('/admin/product_category.php') && url.searchParams.get('lang') === lang && !url.searchParams.has('review'), { timeout: 30000 });
+  const waitReview = (lang, id) => page.waitForURL((url) => url.pathname.endsWith('/admin/product_category.php') && url.searchParams.get('lang') === lang
+    && url.searchParams.get('review') === String(id), { timeout: 30000 });
+
+  // 日文：新建草稿，两个字段都用站点术语（说明用的是其他可接受译法）
+  let seen = requests().length;
+  const createdJa = await translate('ja');
+  expect(createdJa.code, JSON.stringify(createdJa)).toBe(0);
+  expect(createdJa.data.proposal).toBeFalsy();
+  const ja = rows().ja;
+  expect(ja).toMatchObject({ name: '旋回ベアリング', description: '旋回輪軸受の製品カテゴリ', status: 0, state: 'machine', edited: false, protected: false, proposal: false });
+  const jaRequests = requests().slice(seen).filter((r) => r.lang === 'ja');
+  expect(jaRequests[0].system).toContain('"回转支承":["旋回ベアリング","旋回輪軸受"]');
+  expect(jaRequests.some((r) => r.prompt.startsWith('Translate every supplied value completely')), '日文用对了术语，不重译').toBe(false);
+
+  // 英文：人改过名称 → 只存待审，现有两字段都不动
+  seen = requests().length;
+  const proposedEn = await translate('en');
+  expect(proposedEn.code, JSON.stringify(proposedEn)).toBe(0);
+  expect(proposedEn.data.proposal).toBe(true);
+  await waitReview('en', category.en);
+  expect(rows().en).toMatchObject({ name: 'Slewing rings for wind turbines', description: 'Old machine description', status: 0, proposal: true });
+  const enRequests = requests().slice(seen).filter((r) => r.lang === 'en');
+  expect(enRequests[0].system).toContain('"回转支承":["slewing bearing","slewing ring"]');
+  const repairs = enRequests.filter((r) => r.prompt.startsWith('Translate every supplied value completely'));
+  expect(repairs.map((r) => Object.values(r.input)), '名称没用术语，只把名称重译').toEqual([['回转支承']]);
+  await expect(panel).toBeVisible();
+  await expect(field('title').locator('textarea[data-role="current"]')).toHaveValue('Slewing rings for wind turbines');
+  await expect(field('title').locator('textarea[data-role="proposed"]')).toHaveValue('slewing bearing');
+  await expect(field('summary').locator('textarea[data-role="current"]')).toHaveValue('Old machine description');
+  await expect(field('summary').locator('textarea[data-role="proposed"]')).toHaveValue('Product category for slewing rings');
+  await info.attach('category-glossary-review', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  // 一个都不勾就采用：提示至少勾一个，什么都不写
+  for (const box of await panel.locator('input[type=checkbox]').all()) await box.uncheck();
+  await page.locator('#pcatReviewAccept').click();
+  await expect(toast('请至少勾选一个字段')).toBeVisible();
+  expect(rows().en).toMatchObject({ name: 'Slewing rings for wind turbines', description: 'Old machine description', proposal: true });
+  await field('summary').locator('input[type=checkbox]').check();
+  const accepting = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('product_category.php'));
+  await page.locator('#pcatReviewAccept').click();
+  expect((await (await accepting).json()).code).toBe(0);
+  await waitList('en');
+  const reviewedEn = rows().en;
+  expect(reviewedEn, '没勾的名称保留人改的文字，说明换成新译文').toMatchObject({ name: 'Slewing rings for wind turbines', description: 'Product category for slewing rings',
+    status: 0, state: 'reviewed', protected: true, proposal: false });
+
+  // 日文上线后按同一词典重译：没有差别，明说，只能放弃；放弃后行不变
+  fixture(['category-enable', ja.id]);
+  const sameJa = await translate('ja');
+  expect(sameJa.code, JSON.stringify(sameJa)).toBe(0);
+  expect(sameJa.data.proposal, '已上线的日文分类受保护').toBe(true);
+  await waitReview('ja', ja.id);
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('新译文与现有译文没有差别。');
+  await expect(panel.locator('input[type=checkbox]')).toHaveCount(0);
+  await expect(page.locator('#pcatReviewAccept'), '没有可采用的字段，不给采用按钮').toBeHidden();
+  await expect(page.locator('#pcatReviewDiscard')).toBeVisible();
+  expect(rows().ja).toMatchObject({ name: '旋回ベアリング', description: '旋回輪軸受の製品カテゴリ', status: 1, state: 'machine', proposal: true });
+  const discarding = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('product_category.php'));
+  await page.locator('#pcatReviewDiscard').click();
+  expect((await (await discarding).json()).code).toBe(0);
+  await waitList('ja');
+  expect(rows().ja).toMatchObject({ name: '旋回ベアリング', description: '旋回輪軸受の製品カテゴリ', status: 1, state: 'machine', proposal: false });
+
+  // 模型请求失败：提示失败，下拉框复位可再选，分类行与审阅状态都不动
+  fs.writeFileSync(`${mockLog}.control`, JSON.stringify({ '*': '500' }));
+  try {
+    const failed = await translate('en');
+    expect(failed.code).not.toBe(0);
+    expect(failed.msg).toContain('翻译失败');
+    await expect(toast('翻译失败')).toBeVisible();
+    const select = page.locator(`select[data-source="${category.src}"]`);
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue('');
+    expect(rows().en).toEqual(reviewedEn);
+  } finally {
+    fs.unlinkSync(`${mockLog}.control`);
+  }
 });

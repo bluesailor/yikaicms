@@ -21,6 +21,9 @@
  *   product-draft <编号>  这个产品的私有草稿：有没有、标题、草稿里的参数值（代码 => 共用值 / 文本值）
  *   glossary-article     「E2E新闻」栏目下一篇带术语、型号、尺寸和链接的中文文章（先 seed）
  *   glossary-state <编号> 这篇文章的英文、日文译文（标题、摘要、正文）与译文链接状态，以及站点术语表各语言的存储值
+ *   glossary-category    名称与说明都含「回转支承」的中文产品分类，和一条人改过名称、未启用的英文机器译文
+ *   glossary-category-state <编号>  这个分类组各语言译文行、读时状态与待审标记
+ *   category-enable <编号>  启用一个产品分类
  *   spec-state <编号> <后缀>  这款产品各语言的参数文本值、共用值、参数名、译文行的旧版参数与译文链接状态
  */
 
@@ -330,6 +333,40 @@ switch ($action) {
         foreach ($db->fetchAll("SELECT `key`, value FROM {$p}settings WHERE `key` LIKE 'translation_glossary_%' ORDER BY `key`") as $row) {
             $out['settings'][substr((string) $row['key'], strlen('translation_glossary_'))] = json_decode((string) $row['value'], true);
         }
+        break;
+
+    case 'glossary-category':
+        // 第 07 项：中文分类名称与说明都含「回转支承」；英文分类是机器译的、后来有人把名称改成销售用语，且未启用（只因人改过而受保护）
+        $src = (int) productCategoryModel()->create(['name' => '回转支承', 'slug' => 'e2e-gc-' . bin2hex(random_bytes(4)), 'description' => '回转支承的分类说明',
+            'lang' => 'zh-CN', 'status' => 1, 'created_at' => $now]);
+        $db->execute("UPDATE {$p}product_categories SET translation_group_id = id WHERE id = ?", [$src]);
+        $en = (int) productCategoryModel()->create(['name' => 'Turntable bearings', 'slug' => 'e2e-gc-' . bin2hex(random_bytes(4)), 'description' => 'Old machine description',
+            'lang' => 'en', 'translation_group_id' => $src, 'status' => 0, 'created_at' => $now]);
+        (new TranslationState($db))->recordMachine('product_categories', $en, $src, 'en',
+            TranslationState::rowFingerprint(productCategoryModel()->find($src), 'name', 'description'),
+            TranslationState::rowFingerprint(productCategoryModel()->find($en), 'name', 'description'), $now);
+        $db->execute("UPDATE {$p}product_categories SET name = ? WHERE id = ?", ['Slewing rings for wind turbines', $en]);
+        $out = ['src' => $src, 'en' => $en];
+        break;
+
+    case 'glossary-category-state':
+        // 一个分类组各语言的行、读时状态（edited/reviewed/protected）与待审标记
+        $src = (int) ($argv[2] ?? 0);
+        $states = new TranslationState($db);
+        $source = productCategoryModel()->find($src);
+        $out = [];
+        foreach ($db->fetchAll("SELECT * FROM {$p}product_categories WHERE translation_group_id = ? AND id <> ? ORDER BY lang", [$src, $src]) as $row) {
+            $link = $states->link('product_categories', (int) $row['id']);
+            $status = TranslationState::status($link, TranslationState::rowPrint((array) $source, 'name', 'description'), TranslationState::rowPrint($row, 'name', 'description'));
+            $out[(string) $row['lang']] = ['id' => (int) $row['id'], 'name' => (string) $row['name'], 'description' => (string) $row['description'], 'status' => (int) $row['status'],
+                'state' => (string) ($link['state'] ?? ''), 'edited' => $status['edited'], 'protected' => $status['protected'], 'proposal' => $status['proposal']];
+        }
+        break;
+
+    case 'category-enable':
+        // 启用（上线）一个分类：启用状态不算可翻译字段，机器译文的状态不变，但上线后受保护
+        $db->execute("UPDATE {$p}product_categories SET status = 1 WHERE id = ?", [(int) ($argv[2] ?? 0)]);
+        $out = ['ok' => true];
         break;
 
     case 'cron-token':
