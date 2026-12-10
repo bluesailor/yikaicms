@@ -31,6 +31,17 @@ function translationIsMeasurement(string $value): bool
     return count(preg_split('/\s+/u', $value) ?: []) <= 2;
 }
 
+/**
+ * 英文术语末词的正则：原词或它的常规复数（+s；s/x/z/ch/sh 结尾 +es；辅音 + y 结尾改 ies）。不做词干还原。
+ */
+function translationEnglishPluralPattern(string $word): string
+{
+    if (preg_match('/(?:s|x|z|ch|sh)$/i', $word) === 1) $plural = $word . 'es';
+    elseif (preg_match('/[^aeiou]y$/i', $word) === 1) $plural = substr($word, 0, -1) . 'ies';
+    else $plural = $word . 's';
+    return '(?:' . preg_quote($word, '/') . '|' . preg_quote($plural, '/') . ')';
+}
+
 function translationNeedsRepair(string $original, mixed $value, string $language): bool
 {
     if (!is_string($value) || ($original !== '' && trim($value) === '')) return true;
@@ -40,11 +51,15 @@ function translationNeedsRepair(string $original, mixed $value, string $language
         if (!str_contains($original, $term)) continue;
         $found = false;
         foreach ($variants as $variant) {
-            $words = array_map(static fn(string $word): string => preg_quote($word, '/'), explode(' ', $variant));
+            $plain = explode(' ', $variant);
+            $words = array_map(static fn(string $word): string => preg_quote($word, '/'), $plain);
             // 词边界只对用空格分词的文字有意义：日文、中文、韩文汉字的译法前后紧挨着别的字也算出现了
             $cjk = '[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー]';
             $before = preg_match('/^' . $cjk . '/u', $variant) === 1 ? '' : '(?<!\p{L})';
             $after = preg_match('/' . $cjk . '$/u', $variant) === 1 ? '' : '(?!\p{L})';
+            // 只对英文：末词的常规复数也算用到了（分类名常用复数，slewing bearing → Slewing bearings）。
+            // 其余语言与不规则复数照旧严格匹配，需要时在术语表里写成其他可接受译法。
+            if ($language === 'en' && $after !== '') $words[array_key_last($words)] = translationEnglishPluralPattern($plain[array_key_last($plain)]);
             if (preg_match('/' . $before . implode('\s+', $words) . $after . '/iu', $value)) { $found = true; break; }
         }
         if (!$found) return true;

@@ -83,6 +83,25 @@ final class TranslationGlossaryTest extends TestCase
         $this->useSiteTerms('en', [['term' => '轴承', 'preferred' => 'bearing', 'alternatives' => []]]);
         self::assertFalse(translationNeedsRepair('轴承', 'Main bearing', 'en'));
         self::assertTrue(translationNeedsRepair('轴承', 'Bearingless design', 'en'));
+        // 第 07 项：英文末词的常规复数算用到了（分类名多用复数）；不规则写法、粘连词照旧拒收
+        self::assertFalse(translationNeedsRepair('轴承', 'Main bearings', 'en'));
+        $this->useSiteTerms('en', [['term' => '回转支承', 'preferred' => 'slewing bearing', 'alternatives' => ['slewing ring']],
+            ['term' => '齿轮箱', 'preferred' => 'gearbox', 'alternatives' => []], ['term' => '滚针', 'preferred' => 'needle assembly', 'alternatives' => []]]);
+        self::assertFalse(translationNeedsRepair('回转支承', 'Slewing Bearings', 'en'));
+        self::assertFalse(translationNeedsRepair('回转支承的分类说明', 'Product category for slewing rings', 'en'));
+        self::assertTrue(translationNeedsRepair('回转支承', 'Slewing ringes', 'en'), 'ring 的复数不是 ringes');
+        self::assertTrue(translationNeedsRepair('回转支承', 'Slewing ringside seats', 'en'));
+        self::assertTrue(translationNeedsRepair('回转支承', 'Turntable bearings', 'en'));
+        self::assertFalse(translationNeedsRepair('齿轮箱', 'Gearboxes', 'en'));
+        self::assertTrue(translationNeedsRepair('齿轮箱', 'Gearboxs', 'en'));
+        self::assertFalse(translationNeedsRepair('滚针', 'Needle assemblies', 'en'));
+        self::assertTrue(translationNeedsRepair('滚针', 'Needle assemblys', 'en'));
+        // 其他语言不放宽：西语等照旧只认术语表里写的原样或备选
+        $this->useSiteTerms('es', [['term' => '精密零部件', 'preferred' => 'pieza mecanizada', 'alternatives' => []]]);
+        self::assertFalse(translationNeedsRepair('精密零部件', 'Una pieza mecanizada', 'es'));
+        self::assertTrue(translationNeedsRepair('精密零部件', 'Piezas mecanizadas', 'es'), '西语复数没写进备选就不算');
+        $this->useSiteTerms('fr', [['term' => '轴承', 'preferred' => 'roulement', 'alternatives' => []]]);
+        self::assertTrue(translationNeedsRepair('轴承', 'Roulements', 'fr'));
     }
 
     public function testFormRowsAreNormalised(): void
