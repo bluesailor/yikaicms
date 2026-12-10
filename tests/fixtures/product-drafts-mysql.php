@@ -449,6 +449,20 @@ if ($action === 'provision') {
 } elseif ($action === 'spec-drafts') {
     // 2.3.4 structured values in drafts, preview, apply and restore (own file: shares $check / $output with this one)
     require __DIR__ . '/product-spec-drafts-mysql.php';
+} elseif ($action === 'cat-hold') {
+    // 「另一位管理员」（category-translation-mysql.php L1–L3）：在自己的事务里先发布或改名这一条分类并持有行锁，等放行才提交
+    $job = json_decode((string) file_get_contents((string) $argv[2]), true, 512, JSON_THROW_ON_ERROR);
+    db()->beginTransaction();
+    if ($job['what'] === 'publish') db()->execute('UPDATE ' . DB_PREFIX . 'product_categories SET status = 1 WHERE id = ?', [(int) $job['id']]);
+    else db()->execute('UPDATE ' . DB_PREFIX . 'product_categories SET name = ? WHERE id = ?', [(string) $job['name'], (int) $job['id']]);
+    file_put_contents((string) $job['ready'], (string) getmypid());
+    $deadline = microtime(true) + 30;
+    while (!is_file((string) $job['release']) && microtime(true) < $deadline) usleep(5000);
+    db()->commit();
+    $output = ['released' => is_file((string) $job['release'])];
+} elseif ($action === 'category-writes') {
+    // 2.4.0 product category batches and the legacy category translation page under real row locks (own file: shares $check / $output)
+    require __DIR__ . '/category-translation-mysql.php';
 } elseif ($action === 'content-workers') {
     // 2.4.0 article and page batches: racing workers, missing parent channel, killed worker (own file: shares $check / $output with this one)
     require __DIR__ . '/translation-content-mysql.php';

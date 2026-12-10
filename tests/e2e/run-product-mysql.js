@@ -38,14 +38,17 @@ if (!defined('ENCRYPT_KEY')) define('ENCRYPT_KEY', '${randomBytes(32).toString('
   fs.writeFileSync(path.join(site, 'config/config.php'), config);
   run(['tests/fixtures/product-drafts-mysql.php', 'provision'], '01-baseline', true);
   // YK_PRODUCT_MYSQL_ONLY=inquiry: only the released baseline + step 12 (forms and mail_log already exist in v2.2.0)
+  // YK_PRODUCT_MYSQL_ONLY=category: the released baseline, the translation migrations (02/03) and step 13
   const only = process.env.YK_PRODUCT_MYSQL_ONLY || '';
-  if (only !== '' && only !== 'inquiry') throw new Error('Unknown YK_PRODUCT_MYSQL_ONLY');
+  if (only !== '' && only !== 'inquiry' && only !== 'category') throw new Error('Unknown YK_PRODUCT_MYSQL_ONLY');
   report.only = only || null;
-  if (!only) {
+  if (!only || only === 'category') {
   for (const id of ['20261107_translation_batches', '20261108_translation_links', '20261116_translation_batch_worker', '20261126_translation_batch_requests', '20261201_product_spec_tables']) {
     run(['bin/yikai.php', 'migrate:run', '--id=' + id, '--yes'], '02-' + id);
     run(['bin/yikai.php', 'migrate:run', '--id=' + id, '--yes'], '03-repeat-' + id);
   }
+  }
+  if (!only) {
   run(['tests/fixtures/product-drafts-mysql.php', 'verify'], '04-upgrade-preservation', true);
   run(['tests/fixtures/product-drafts-mysql.php', 'partial'], '05-interrupted-ddl', true);
   run(['bin/yikai.php', 'migrate:run', '--id=20261107_translation_batches', '--yes'], '06-resume-interrupted-ddl');
@@ -60,7 +63,9 @@ if (!defined('ENCRYPT_KEY')) define('ENCRYPT_KEY', '${randomBytes(32).toString('
   run(['tests/fixtures/product-drafts-mysql.php', 'content-workers'], '11-content-workers', true);
   }
   // 2.4.0 inquiry page language + notification outcome: fake local SMTP, failed then sent on the same row, racing retries, old rows
-  run(['tests/fixtures/inquiry-attribution-mysql.php', 'run'], '12-inquiry-attribution', true);
+  if (!only || only === 'inquiry') run(['tests/fixtures/inquiry-attribution-mysql.php', 'run'], '12-inquiry-attribution', true);
+  // 2.4.0 product category batches (two racing workers) and the legacy category page against another admin holding the row lock
+  if (!only || only === 'category') run(['tests/fixtures/product-drafts-mysql.php', 'category-writes'], '13-category-writes', true);
   report.passed = true;
 } catch (error) {
   report.error = error.message;
