@@ -12,6 +12,7 @@
  *   bodies <栏目…>       这些栏目下的全部正文行（按编号）
  *   category             一个中文产品分类与它已启用的英文机器译文（前台可见）
  *   category-row <编号>  分类行与它的译文链接状态
+ *   race <编号> publish|rename|off  模拟另一位管理员：下一次有语句更新这条分类（锁行或写入）时，紧接着把它发布 / 改名（SQLite 触发器；off 撤掉）
  *   category-batch       四个中文产品分类与各自的英文译文（人改过的草稿 / 已审已上线 / 机器译已上线 / 机器译草稿），之后改原文名称与说明（分类批次）
  *   create <种类> <模式> <语言> <编号…>   直接建批（不触发后台执行，留给可以被杀掉的执行器）
  *   expire <批次>        把这一批各项的等待 / 租约时间清零（相当于过了退避时间或租约到期）
@@ -242,6 +243,19 @@ switch ($action) {
             $url = productCategoryUrl(productCategoryModel()->find($en));
             $out[$kind] = ['src' => $src, 'en' => $en, 'url' => isDynamicUrlMode() ? $url . (str_contains($url, '?') ? '&' : '?') . '_lang=en' : '/en' . $url];
         }
+        break;
+
+    case 'race':
+        // 旧产品分类翻译页的并发：页面在保存开始时读快照，写入前锁行重读。触发器在本请求第一次碰这一行时把它改掉，
+        // 等于别人恰好在读快照与写入之间发布或改了名。没有锁行重读的旧代码会照旧快照覆盖
+        $id = (int) ($argv[2] ?? 0);
+        $what = (string) ($argv[3] ?? 'off');
+        $db->getPdo()->exec('DROP TRIGGER IF EXISTS e2e_category_race');
+        if ($what === 'publish' || $what === 'rename') {
+            [$set, $when] = $what === 'publish' ? ['status = 1', 'NEW.status = 0'] : ["name = 'E2E renamed by a colleague'", "NEW.name <> 'E2E renamed by a colleague'"];
+            $db->getPdo()->exec("CREATE TRIGGER e2e_category_race AFTER UPDATE ON {$p}product_categories WHEN NEW.id = {$id} AND {$when} BEGIN UPDATE {$p}product_categories SET {$set} WHERE id = {$id}; END");
+        }
+        $out = ['race' => $what, 'id' => $id];
         break;
 
     case 'create':

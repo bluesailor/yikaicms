@@ -719,3 +719,46 @@ test('product categories: a batch from the work centre keeps protected translati
     await visitor.close();
   }
 });
+
+// 所有者 12-11 复核：旧产品分类翻译页在保存开始时读快照，写入前必须锁行重读。别人恰好在两者之间发布或改了名，
+// 就不按旧快照写，报单条翻译同一句冲突提示；没有并发时照常（受保护的存待审）。
+test('legacy category page: a category published or renamed by someone else during the save is not overwritten', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
+  test.setTimeout(120000);
+  if (!seed) seed = fixture(['seed']);
+  await saveLanguages(page, ['zh-CN', 'en', 'ja']);
+  const cats = fixture(['category-batch']);
+  const row = (kind) => fixture(['category-row', cats[kind].en]);
+  const before = { draft: row('draft'), live: row('live'), edited: row('edited') };
+  expect([before.draft.status, before.draft.proposal, before.live.status, before.live.proposal]).toEqual([0, false, 1, false]);
+  await page.goto('/admin/setting_product_cat_translate.php?lang=en');
+  const save = async (names) => {
+    const reply = await (await page.request.post('/admin/setting_product_cat_translate.php?lang=en', { form: { action: 'save', _token: await csrf(page), ...names } })).json();
+    expect(reply.code, JSON.stringify(reply)).toBe(0);
+    return reply;
+  };
+  try {
+    // 机器草稿：读快照之后、写入之前被别人发布
+    fixture(['race', cats.draft.en, 'publish']);
+    let saved = await save({ [`name[${cats.draft.src}]`]: 'E2E race rename draft' });
+    expect(row('draft'), '别人发布的分类没被旧快照改名').toEqual({ ...before.draft, status: 1 });
+    expect([saved.data.conflicts, saved.data.proposed]).toEqual([1, 0]);
+    expect(saved.msg).toContain('已被发布');
+
+    // 已上线（受保护）：存待审之前被别人改了名
+    fixture(['race', cats.live.en, 'rename']);
+    saved = await save({ [`name[${cats.live.src}]`]: 'E2E race rename live' });
+    expect(row('live'), '别人的改名留着，也不存按旧快照生成的待审').toEqual({ ...before.live, name: 'E2E renamed by a colleague' });
+    expect([saved.data.conflicts, saved.data.proposed]).toEqual([1, 0]);
+    expect(saved.msg).toContain('被他人修改');
+
+    // 没有并发：受保护的照常存待审
+    fixture(['race', 0, 'off']);
+    saved = await save({ [`name[${cats.edited.src}]`]: 'E2E legacy rename edited' });
+    expect([saved.data.conflicts, saved.data.proposed]).toEqual([0, 1]);
+    expect(row('edited')).toEqual({ ...before.edited, proposal: true });
+    await info.attach('legacy-race-replies', { body: JSON.stringify(saved, null, 2), contentType: 'application/json' });
+  } finally {
+    fixture(['race', 0, 'off']);
+  }
+});

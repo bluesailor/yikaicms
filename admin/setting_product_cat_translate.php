@@ -46,6 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $updated = 0;
         $proposed = 0;
         $kept = 0;
+        $conflicts = [];
         // 2.4.0 执行单第 07 项：已有的分类译文与 AI 翻译、批量翻译同一条保护规则（TranslationWrite::apply）——
         // 已上线、人改过、审过或来历不明的不直接改名：名称存为待审，到产品分类列表的编辑弹窗里确认；没人动过的机器草稿照旧直接改
         require_once ROOT_PATH . '/includes/TranslationWrite.php';
@@ -55,6 +56,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             return TranslationState::status($catStates->link('product_categories', (int) $target['id']),
                 TranslationState::rowPrint($src, 'name', 'description'), TranslationState::rowPrint($target, 'name', 'description'))['protected'];
         };
+        // 并发（所有者 12-11 复核）：$targetCats 是进 POST 之前读的快照。与 TranslationWrite 同一做法——每一笔写入都在事务里
+        // 锁行重读：锁到的行与快照不同（期间被人发布、手改或删了）就不写，报单条翻译同一句冲突提示；相同才按这一刻的行判定保护。
+        // 受保护的走 TranslationWrite::propose：它自己再锁原文与译文行重读，期间有变化同样报冲突、不存待审
+        $writer = new TranslationWrite(db());
+        /** @return array{0:string,1:?array<string,mixed>} [冲突代码（空串＝与快照相同）, 锁住的当前行] */
+        $lockSame = static function (array $snapshot): array {
+            $locked = db()->lockRow('product_categories', (int) $snapshot['id']);
+            if ($locked === null) return ['target_deleted', null];
+            if (TranslationWrite::fingerprint($locked) === TranslationWrite::fingerprint($snapshot)) return ['', $locked];
+            $published = (int) ($locked['status'] ?? 0) !== 0 && (int) ($locked['status'] ?? 0) !== (int) ($snapshot['status'] ?? 0);
+            return [$published ? 'target_published' : 'target_changed', $locked];
+        };
+        /**
+         * 锁行、比对快照、按当前行判定保护，都没问题才执行 $write（同一事务）。
+         * @return array{0:string,1:bool} [冲突代码, 当前行是否受保护]
+         */
+        $guardedWrite = static function (array $snapshot, array $src, Closure $write) use ($lockSame, $isProtected): array {
+            db()->beginTransaction();
+            try {
+                [$conflict, $locked] = $lockSame($snapshot);
+                $protected = $conflict === '' && $locked !== null && $isProtected($locked, $src);
+                if ($conflict === '' && !$protected) $write();
+                db()->commit();
+            } catch (\Throwable $e) {
+                db()->rollback();
+                throw $e;
+            }
+            return [$conflict, $protected];
+        };
+        $conflictNote = static function (array $cat, string $code) use (&$conflicts): void {
+            $conflicts[] = '「' . (string) $cat['name'] . '」' . __('lse_conflict_' . $code);
+        };
 
         try {
             $idMap = [];
@@ -63,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $groupId = (int)($cat['translation_group_id'] ?: $catId);
                 if (!$cat['translation_group_id']) {
                     db()->execute("UPDATE {$catTable} SET translation_group_id = ? WHERE id = ?", [$catId, $catId]);
+                    $cat['translation_group_id'] = $catId;   // 原文快照跟着改，propose 重读原文时才对得上
                 }
 
                 $newName = trim($names[$catId] ?? '');
@@ -72,29 +106,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $target = $targetCats[$groupId];
                     $idMap[$catId] = (int) $target['id'];
                     if ($newName === (string) $target['name']) continue;
-                    if ($isProtected($target, $cat)) {
-                        $catStates->propose('product_categories', (int) $target['id'], $catId, $targetLang, ['title' => $newName],
-                            TranslationState::rowFingerprint($cat, 'name', 'description'), TranslationState::rowFingerprint($target, 'name', 'description'), time());
-                        $proposed++;
-                        continue;
-                    }
-                    db()->execute("UPDATE {$catTable} SET name = ?, lang = ? WHERE id = ?",
-                        [$newName, $targetLang, (int)$target['id']]);
-                    $updated++;
+                    [$conflict, $protected] = $guardedWrite($target, $cat, static function () use ($catTable, $newName, $targetLang, $target): void {
+                        db()->execute("UPDATE {$catTable} SET name = ?, lang = ? WHERE id = ?", [$newName, $targetLang, (int) $target['id']]);
+                    });
+                    if ($conflict === '' && $protected) {
+                        $conflict = $writer->propose(['table' => 'product_categories', 'model' => productCategoryModel(), 'lang' => $targetLang, 'group_id' => $groupId,
+                            'src' => $cat, 'src_page' => null, 'target' => $target, 'target_page' => null,
+                            'title_key' => 'name', 'summary_key' => 'description', 'body_field' => 'content'], ['title' => $newName])['conflict'];
+                        if ($conflict === '') $proposed++;
+                    } elseif ($conflict === '') $updated++;
+                    if ($conflict !== '') $conflictNote($cat, $conflict);
                 } else {
                     $slug = $cat['slug'] ? $targetLang . '-' . $cat['slug'] : '';
                     if ($slug) {
                         $existSlug = db()->fetchOne("SELECT * FROM {$catTable} WHERE slug = ?", [$slug]);
-                        // 别名撞上的是另一条已上线或受保护的分类：不改它的名称、语言与翻译组
-                        if ($existSlug && $isProtected($existSlug, $cat)) {
-                            $kept++;
-                            continue;
-                        }
+                        // 别名撞上的是另一条已上线或受保护的分类：不改它的名称、语言与翻译组（同样锁行、按当前行判定）
                         if ($existSlug) {
-                            db()->execute("UPDATE {$catTable} SET name = ?, lang = ?, translation_group_id = ? WHERE id = ?",
-                                [$newName, $targetLang, $groupId, (int)$existSlug['id']]);
-                            $idMap[$catId] = (int)$existSlug['id'];
-                            $updated++;
+                            [$conflict, $protected] = $guardedWrite($existSlug, $cat, static function () use ($catTable, $newName, $targetLang, $groupId, $existSlug): void {
+                                db()->execute("UPDATE {$catTable} SET name = ?, lang = ?, translation_group_id = ? WHERE id = ?",
+                                    [$newName, $targetLang, $groupId, (int) $existSlug['id']]);
+                            });
+                            if ($conflict !== '') $conflictNote($cat, $conflict);
+                            elseif ($protected) $kept++;
+                            else {
+                                $idMap[$catId] = (int) $existSlug['id'];
+                                $updated++;
+                            }
                             continue;
                         }
                     }
@@ -126,11 +163,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             error(str_replace(':error', $e->getMessage(), __('atr_save_failed')));
         }
 
-        adminLog('setting', 'product_cat_translate', "产品分类翻译({$targetLang}): 创建{$created}, 更新{$updated}, 待审{$proposed}, 未改{$kept}");
+        adminLog('setting', 'product_cat_translate', "产品分类翻译({$targetLang}): 创建{$created}, 更新{$updated}, 待审{$proposed}, 未改{$kept}, 冲突" . count($conflicts));
         $message = str_replace([':created', ':updated'], [(string) $created, (string) $updated], __('atr_save_success'));
         if ($proposed > 0) $message .= ' ' . str_replace(':count', (string) $proposed, __('atr_save_proposed'));
         if ($kept > 0) $message .= ' ' . str_replace(':count', (string) $kept, __('atr_save_kept'));
-        success(['proposed' => $proposed, 'kept' => $kept], $message);
+        if ($conflicts !== []) $message .= ' ' . implode(' ', $conflicts);
+        success(['proposed' => $proposed, 'kept' => $kept, 'conflicts' => count($conflicts)], $message);
     }
 
     if ($action === 'ai_translate') {
