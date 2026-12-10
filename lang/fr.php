@@ -9914,6 +9914,7 @@ return [
     'tbt_type_product' => 'Produits',
     'tbt_type_article' => 'Articles',
     'tbt_type_page' => 'Pages',
+    'tbt_type_category' => 'Catégories de produits',
     'tss_title' => 'État des traductions',
     'tss_intro' => 'État de la traduction de chaque produit dans chaque langue. « Original modifié » signifie que l\'original a été modifié après la génération ou la relecture de la traduction. « Mettre à jour les obsolètes » n\'écrase que les brouillons que personne n\'a modifiés ; les traductions publiées, modifiées ou relues sont enregistrées pour une relecture champ par champ.',
     'tss_intro_content' => 'État de la traduction de chaque article ou page dans chaque langue. Sélectionnez des éléments pour lancer une tâche « Traduire les manquantes » ou « Mettre à jour les obsolètes ». Les éléments dont la rubrique parente n’a pas de version dans la langue cible sont mis en attente jusqu’à ce que vous traduisiez cette rubrique et relanciez ; les traductions publiées, modifiées ou relues ne sont pas écrasées mais enregistrées pour une relecture champ par champ.',

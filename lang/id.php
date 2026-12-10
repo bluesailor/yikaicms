@@ -9914,6 +9914,7 @@ return [
     'tbt_type_product' => 'Produk',
     'tbt_type_article' => 'Artikel',
     'tbt_type_page' => 'Halaman',
+    'tbt_type_category' => 'Kategori produk',
     'tss_title' => 'Status terjemahan',
     'tss_intro' => 'Status terjemahan setiap produk di setiap bahasa. "Teks asli berubah" berarti teks asli diedit setelah terjemahan dibuat atau ditinjau. "Perbarui yang usang" hanya menimpa draf yang belum diedit siapa pun; terjemahan yang sudah terbit, diedit, atau ditinjau disimpan untuk ditinjau per kolom.',
     'tss_intro_content' => 'Status terjemahan setiap artikel atau halaman di setiap bahasa. Pilih item untuk memulai tugas "Terjemahkan yang kurang" atau "Perbarui yang usang". Item yang bagian induknya belum punya versi di bahasa tujuan ditunda sampai Anda menerjemahkan bagian itu dan mencoba ulang; terjemahan yang sudah terbit, diedit, atau ditinjau tidak ditimpa, tetapi disimpan untuk ditinjau per kolom.',

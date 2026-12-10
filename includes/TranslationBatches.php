@@ -1,13 +1,13 @@
 <?php
 /**
- * 批量翻译任务（评审 T03 起于产品；2.4.0 扩到文章与单页）。
+ * 批量翻译任务（评审 T03 起于产品；2.4.0 扩到文章、单页与产品分类）。
  *
- * 一批 = 同一种内容（产品 / 文章 / 单页，存在 content_type）的若干条 × 若干目标语言，每个组合一项，逐项记状态：
+ * 一批 = 同一种内容（产品 / 文章 / 单页 / 产品分类，存在 content_type）的若干条 × 若干目标语言，每个组合一项，逐项记状态：
  *   pending → generating（领取、带租约）→ generated（模型结果已落库）→ applied
  *   失败计次，满 3 次 failed；写库时源已变 → conflict；目标语言已有 → exists。
  *   新建译文而目标语言还没有它的上级栏目 → blocked（不调模型、不占额度）；先翻译上级栏目，再点「重试」接着做，
  *   写库时才发现上级没了的，已生成的结果留着，重试时直接写库，不再调模型。
- * 三种内容共用同一套租约、额度、暂停 / 继续 / 重试与审阅规则；各自的表、标题列、单页正文行见 spec()。
+ * 各种内容共用同一套租约、额度、暂停 / 继续 / 重试与审阅规则；各自的表、标题列、单页正文行见 spec()。
  * 生成结果先落库再写内容：写库失败或进程中断后重试不再调模型；租约过期的项可被重新领取。
  * 两种批次：「翻译缺失项」只新建缺的译文（草稿），已有译文记 exists；
  * 「更新过期译文」（T04）只收原文改过的已有译文：建批时就带上 target_id——pending 且 target_id>0 即「更新这一条」。
@@ -40,7 +40,7 @@ final class TranslationBatches
      */
     public const REQUESTS_PER_ITEM = 16;
     /** 批次可收的内容种类（translation_batches.content_type） */
-    public const TYPES = ['product', 'article', 'page'];
+    public const TYPES = ['product', 'article', 'page', 'category'];
     /** 等上级栏目的译文：error 记成 parent_missing:<上级栏目 id>，页面据此显示栏目名 */
     public const PARENT_MISSING = 'parent_missing';
 
@@ -69,6 +69,9 @@ final class TranslationBatches
             // 文章入口只收文章：案例等其它内容类型各有自己的权限，不借文章的批次翻译（同 translate_action 的 content_type 绑定）
             'article' => ['table' => 'contents', 'title' => 'title', 'summary' => 'summary', 'trash' => true, 'row_type' => 'article', 'page' => false],
             'page' => ['table' => 'channels', 'title' => 'name', 'summary' => 'description', 'trash' => false, 'row_type' => 'page', 'page' => true],
+            // 产品分类（2.4.0 执行单第 07 项）：只翻名称与描述（与分类列表的单条翻译同一口径），没有回收站；
+            // 已上线、人改过或审过的分类译文同样只存待审，在分类列表的编辑弹窗里逐字段采用
+            'category' => ['table' => 'product_categories', 'title' => 'name', 'summary' => 'description', 'trash' => false, 'row_type' => null, 'page' => false],
             default => throw new InvalidArgumentException('translation_batch_type'),
         };
     }
@@ -79,6 +82,7 @@ final class TranslationBatches
         return match ($type) {
             'product' => productModel(),
             'article' => contentModel(),
+            'category' => productCategoryModel(),
             default => channelModel(),
         };
     }

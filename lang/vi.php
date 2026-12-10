@@ -9914,6 +9914,7 @@ return [
     'tbt_type_product' => 'Sản phẩm',
     'tbt_type_article' => 'Bài viết',
     'tbt_type_page' => 'Trang',
+    'tbt_type_category' => 'Danh mục sản phẩm',
     'tss_title' => 'Trạng thái bản dịch',
     'tss_intro' => 'Trạng thái bản dịch của từng sản phẩm ở mỗi ngôn ngữ. "Bản gốc đã đổi" nghĩa là bản gốc được sửa sau khi bản dịch được tạo hoặc duyệt. "Cập nhật bản lỗi thời" chỉ ghi đè bản nháp chưa ai sửa; bản dịch đã xuất bản, đã sửa hoặc đã duyệt sẽ được lưu để duyệt từng trường.',
     'tss_intro_content' => 'Trạng thái bản dịch của từng bài viết hoặc trang ở mỗi ngôn ngữ. Chọn các mục để bắt đầu tác vụ "Dịch phần còn thiếu" hoặc "Cập nhật bản lỗi thời". Mục có chuyên mục cha chưa có phiên bản ở ngôn ngữ đích sẽ tạm hoãn cho đến khi bạn dịch chuyên mục đó và thử lại; bản dịch đã xuất bản, đã sửa hoặc đã duyệt không bị ghi đè mà được lưu để duyệt từng trường.',

@@ -9914,6 +9914,7 @@ return [
     'tbt_type_product' => 'Ürünler',
     'tbt_type_article' => 'Yazılar',
     'tbt_type_page' => 'Sayfalar',
+    'tbt_type_category' => 'Ürün kategorileri',
     'tss_title' => 'Çeviri durumu',
     'tss_intro' => 'Her ürünün her dildeki çeviri durumu. "Orijinal değişti", çeviri oluşturulduktan veya gözden geçirildikten sonra orijinalin düzenlendiği anlamına gelir. "Eskimişleri güncelle" yalnızca kimsenin düzenlemediği taslakların üzerine yazar; yayımlanmış, düzenlenmiş veya gözden geçirilmiş çeviriler alan alan incelenmek üzere kaydedilir.',
     'tss_intro_content' => 'Her yazının veya sayfanın her dildeki çeviri durumu. "Eksikleri çevir" veya "Eskimişleri güncelle" görevini başlatmak için öğeleri seçin. Üst bölümünün hedef dilde sürümü olmayan öğeler, siz o bölümü çevirip yeniden deneyene kadar beklemeye alınır; yayımlanmış, düzenlenmiş veya gözden geçirilmiş çeviriler üzerine yazılmaz, alan alan incelenmek üzere kaydedilir.',

@@ -725,6 +725,7 @@ function requireTranslationPermission(string $table, array $row, string $boundTy
 /**
  * 当前账号能建、能看、能操作的批量翻译种类（TranslationBatches::TYPES 的子集），与单条「AI 翻译」同一规则：
  * 产品要 edit_product，文章要 edit_article（只收文章，案例等不借道），单页是栏目行，
+ * 产品分类同分类列表页：要 edit_product，企业内容管理员不能用（分类列表页也拒绝他们），
  * 单条翻译按栏目表要求超管（requireTranslationPermission 的未登记表规则），批量照此，另外仍要 edit_page。
  * 企业内容管理员没开 AI 翻译的一种都没有。
  * @return list<string>
@@ -733,6 +734,7 @@ function translationBatchTypes(): array
 {
     if (!canUseAdminTranslation()) return [];
     $rules = ['product' => ['edit_product'], 'article' => ['edit_article'], 'page' => ['edit_page', '*']];
+    if (!isEnterpriseContentAdmin()) $rules['category'] = ['edit_product'];
     $allowed = [];
     foreach ($rules as $type => $permissions) {
         if (array_filter($permissions, static fn (string $permission): bool => !hasPermission($permission)) === []) $allowed[] = $type;

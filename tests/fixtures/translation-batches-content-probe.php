@@ -389,6 +389,61 @@ switch ((string) ($argv[1] ?? '')) {
         $out['news_en2'] = $newsEn2;
         break;
 
+    case 'category':
+        // 产品分类批次（2.4.0 执行单第 07 项）：原文改过后建「更新过期译文」批次。
+        // 英文译文四种：人改过的草稿、已审已上线、机器译已上线、机器译草稿——只有最后一种直接覆盖，其余存待审、线上原样。
+        // 另：同源同目标在未完成批次里不重复排队；子分类新建英文挂到英文上级，日文缺上级分类时等着（不调模型）。
+        require_once ROOT_PATH . '/includes/TranslationState.php';
+        db()->execute('DELETE FROM yikai_product_categories');
+        $states = new TranslationState(db());
+        $cat = static function (string $name, string $lang = 'zh-CN', int $group = 0, int $status = 1, int $parent = 0) use ($now): int {
+            $id = (int) productCategoryModel()->create(['name' => $name, 'slug' => 'pc-' . bin2hex(random_bytes(3)), 'description' => $name . ' 描述',
+                'lang' => $lang, 'translation_group_id' => $group, 'parent_id' => $parent, 'status' => $status, 'created_at' => $now]);
+            if ($group === 0) db()->execute('UPDATE yikai_product_categories SET translation_group_id = id WHERE id = ?', [$id]);
+            return $id;
+        };
+        $fp = static fn (int $id): string => TranslationState::rowFingerprint((array) productCategoryModel()->find($id), 'name', 'description');
+        $sources = [];
+        $targets = [];
+        foreach (['edited' => 0, 'reviewed' => 1, 'live' => 1, 'draft' => 0] as $kind => $status) {
+            $src = $cat('分类-' . $kind);
+            $en = $cat('Category ' . $kind, 'en', $src, $status);
+            if ($kind === 'reviewed') $states->markReviewed('product_categories', $en, $src, 'en', $fp($src), $fp($en), 7, $now);
+            else $states->recordMachine('product_categories', $en, $src, 'en', $fp($src), $fp($en), $now);
+            if ($kind === 'edited') db()->execute('UPDATE yikai_product_categories SET name = ? WHERE id = ?', ['Category edited by sales', $en]);
+            $sources[$kind] = $src;
+            $targets[$kind] = $en;
+        }
+        // 改原文的名称与描述：四条英文都算过期
+        foreach ($sources as $kind => $src) db()->execute('UPDATE yikai_product_categories SET name = ?, description = ? WHERE id = ?', ['分类-' . $kind . '（修订）', '修订后的描述', $src]);
+        $before = array_map(static fn (int $id): array => (array) productCategoryModel()->find($id), $targets);
+        $svc = new TranslationBatches(db(), $generator());
+        $update = $svc->create(1, array_values($sources), ['en'], 'zh-CN', $now, 'update', 'category');
+        $out['update'] = $update;
+        $out['again'] = $svc->create(1, array_values($sources), ['en'], 'zh-CN', $now, 'update', 'category');
+        $svc->step($update['batch_id'], 30, static fn (): int => $now);
+        $out['update_items'] = array_combine(array_keys($sources), array_column($items($update['batch_id']), 'status'));
+        $out['rows'] = [];
+        foreach ($targets as $kind => $id) {
+            $row = (array) productCategoryModel()->find($id);
+            $link = $states->link('product_categories', $id);
+            $proposal = json_decode((string) ($link['proposal_json'] ?? ''), true);
+            $out['rows'][$kind] = ['unchanged' => $row === $before[$kind], 'name' => (string) $row['name'], 'description' => (string) $row['description'],
+                'status' => (int) $row['status'], 'state' => (string) ($link['state'] ?? ''), 'proposal' => is_array($proposal) ? [$proposal['title'] ?? null, $proposal['summary'] ?? null] : null];
+        }
+        // 子分类：上级「分类-live」有英文、没有日文
+        $child = $cat('子分类', 'zh-CN', 0, 1, $sources['live']);
+        $missing = $svc->create(1, [$child], ['en', 'ja'], 'zh-CN', $now, 'missing', 'category');
+        $svc->step($missing['batch_id'], 30, static fn (): int => $now);
+        $out['missing_items'] = $items($missing['batch_id']);
+        $childEn = db()->fetchOne('SELECT name, parent_id, status, lang FROM yikai_product_categories WHERE translation_group_id = ? AND lang = ?', [$child, 'en']);
+        $out['child_en'] = $childEn ? ['name' => (string) $childEn['name'], 'parent_is_en_live' => (int) $childEn['parent_id'] === $targets['live'], 'status' => (int) $childEn['status']] : null;
+        $out['child_ja_rows'] = (int) db()->fetchColumn('SELECT COUNT(*) FROM yikai_product_categories WHERE translation_group_id = ? AND lang = ?', [$child, 'ja']);
+        $out['item_titles'] = array_column($svc->items($update['batch_id']), 'source_title');
+        $out['batch_type'] = $svc->batchType($update['batch_id']);
+        $out['calls'] = $calls;
+        break;
+
     default:
         fwrite(STDERR, "unknown scenario\n");
         exit(2);

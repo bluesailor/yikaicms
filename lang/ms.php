@@ -9914,6 +9914,7 @@ return [
     'tbt_type_product' => 'Produk',
     'tbt_type_article' => 'Artikel',
     'tbt_type_page' => 'Halaman',
+    'tbt_type_category' => 'Kategori produk',
     'tss_title' => 'Status terjemahan',
     'tss_intro' => 'Status terjemahan setiap produk dalam setiap bahasa. "Teks asal berubah" bermaksud teks asal disunting selepas terjemahan dijana atau disemak. "Kemas kini yang lapuk" hanya menulis ganti draf yang tidak disunting sesiapa; terjemahan yang diterbitkan, disunting atau disemak disimpan untuk disemak medan demi medan.',
     'tss_intro_content' => 'Status terjemahan setiap artikel atau halaman dalam setiap bahasa. Pilih item untuk memulakan tugas "Terjemah yang tiada" atau "Kemas kini yang lapuk". Item yang bahagian induknya tiada versi dalam bahasa sasaran ditangguhkan sehingga anda menterjemah bahagian itu dan mencuba semula; terjemahan yang diterbitkan, disunting atau disemak tidak ditimpa, sebaliknya disimpan untuk disemak medan demi medan.',

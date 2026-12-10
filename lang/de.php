@@ -9914,6 +9914,7 @@ return [
     'tbt_type_product' => 'Produkte',
     'tbt_type_article' => 'Artikel',
     'tbt_type_page' => 'Seiten',
+    'tbt_type_category' => 'Produktkategorien',
     'tss_title' => 'Übersetzungsstatus',
     'tss_intro' => 'Der Übersetzungsstatus jedes Produkts in jeder Sprache. „Original geändert“ bedeutet, dass das Original nach der Erzeugung oder Prüfung der Übersetzung bearbeitet wurde. „Veraltete aktualisieren“ überschreibt nur Entwürfe, die niemand bearbeitet hat; veröffentlichte, bearbeitete oder geprüfte Übersetzungen werden zur feldweisen Prüfung gespeichert.',
     'tss_intro_content' => 'Der Übersetzungsstatus jedes Artikels oder jeder Seite in jeder Sprache. Wählen Sie Einträge aus, um eine Aufgabe „Fehlende übersetzen“ oder „Veraltete aktualisieren“ zu starten. Einträge, deren übergeordnete Rubrik in der Zielsprache keine Version hat, werden zurückgestellt, bis Sie diese Rubrik übersetzen und wiederholen; veröffentlichte, bearbeitete oder geprüfte Übersetzungen werden nicht überschrieben, sondern zur feldweisen Prüfung gespeichert.',

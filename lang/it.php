@@ -9914,6 +9914,7 @@ return [
     'tbt_type_product' => 'Prodotti',
     'tbt_type_article' => 'Articoli',
     'tbt_type_page' => 'Pagine',
+    'tbt_type_category' => 'Categorie di prodotti',
     'tss_title' => 'Stato delle traduzioni',
     'tss_intro' => 'Lo stato della traduzione di ogni prodotto in ogni lingua. «Originale modificato» significa che l\'originale è stato modificato dopo la generazione o la revisione della traduzione. «Aggiorna superate» sovrascrive solo le bozze che nessuno ha modificato; le traduzioni pubblicate, modificate o revisionate vengono salvate per la revisione campo per campo.',
     'tss_intro_content' => 'Lo stato della traduzione di ogni articolo o pagina in ogni lingua. Seleziona gli elementi per avviare un\'attività «Traduci mancanti» o «Aggiorna superate». Gli elementi la cui sezione superiore non ha una versione nella lingua di destinazione restano in sospeso finché non traduci quella sezione e riprovi; le traduzioni pubblicate, modificate o revisionate non vengono sovrascritte ma salvate per la revisione campo per campo.',

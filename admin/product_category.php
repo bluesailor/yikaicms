@@ -152,6 +152,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
+// 从批量翻译任务点过来的（?review=编号，没带语言）：跳到这个分类自己的语言再打开它
+if (isset($_GET['review']) && !isset($_GET['lang'])) {
+    $_reviewLang = (string) db()->fetchColumn('SELECT lang FROM ' . DB_PREFIX . 'product_categories WHERE id = ?', [(int) $_GET['review']]);
+    if ($_reviewLang !== '') redirect(BasePath::url('/admin/product_category.php?' . http_build_query(['lang' => $_reviewLang, 'review' => (int) $_GET['review']])));
+}
+
 // 视图语言：URL 参数 ?lang= 决定列哪个语言的分类
 $_lang        = adminLangView();
 $_defaultLang = $_lang['default'];

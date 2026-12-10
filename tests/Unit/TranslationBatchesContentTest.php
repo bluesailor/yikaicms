@@ -119,6 +119,32 @@ final class TranslationBatchesContentTest extends TestCase
         self::assertSame('[en] 年度报告（修订）', $r['proposals'][1]['proposal_title']);
     }
 
+    /** 2.4.0 执行单第 07 项：产品分类批次走同一套保护与待审，只翻名称与描述 */
+    public function testCategoryBatchesKeepProtectedTranslationsLiveAndOnlyOverwriteUntouchedDrafts(): void
+    {
+        $r = $this->probe('category');
+        self::assertSame('category', $r['batch_type']);
+        self::assertSame(4, $r['update']['total'], '原文改了名称与描述：四条英文都算过期');
+        self::assertSame([0, 4], [$r['again']['total'], $r['again']['queued_elsewhere']], '同源同目标已在未完成批次里：不重复排队');
+        self::assertSame(['edited' => 'proposed', 'reviewed' => 'proposed', 'live' => 'proposed', 'draft' => 'applied'], $r['update_items']);
+        foreach (['edited', 'reviewed', 'live'] as $kind) {
+            self::assertTrue($r['rows'][$kind]['unchanged'], $kind . '：分类行一个字都不动（名称、描述、启用状态）');
+            self::assertSame(['[en] 分类-' . $kind . '（修订）', '[en] summary'], $r['rows'][$kind]['proposal'], $kind . '：新名称与新描述存为待审');
+        }
+        self::assertSame('Category edited by sales', $r['rows']['edited']['name'], '人改的名称保留');
+        self::assertSame([1, 'reviewed'], [$r['rows']['reviewed']['status'], $r['rows']['reviewed']['state']], '已审的仍在线上、仍是已审');
+        self::assertSame(1, $r['rows']['live']['status']);
+        self::assertSame(['[en] 分类-draft（修订）', '[en] summary', 0, null], [$r['rows']['draft']['name'], $r['rows']['draft']['description'],
+            $r['rows']['draft']['status'], $r['rows']['draft']['proposal']], '没人动过的机器草稿直接更新');
+        self::assertSame(['applied', 'blocked'], array_column($r['missing_items'], 'status'));
+        self::assertStringStartsWith('parent_missing:', $r['missing_items'][1]['error'], '日文缺上级分类：等着，不调模型');
+        self::assertSame(['name' => '[en] 子分类', 'parent_is_en_live' => true, 'status' => 0], $r['child_en'], '英文子分类挂到英文上级，存草稿');
+        self::assertSame(0, $r['child_ja_rows']);
+        self::assertNotContains('子分类→ja', $r['calls']);
+        self::assertSame(['分类-edited（修订）', '分类-reviewed（修订）', '分类-live（修订）', '分类-draft（修订）'], $r['item_titles'], '列表显示分类名称');
+        self::assertFalse($r['in_transaction']);
+    }
+
     public function testEachBatchTakesOnlyItsOwnKindAndKindsDoNotCollide(): void
     {
         $r = $this->probe('type_rules');

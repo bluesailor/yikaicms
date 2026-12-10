@@ -9914,6 +9914,7 @@ return [
     'tbt_type_product' => 'Produtos',
     'tbt_type_article' => 'Artigos',
     'tbt_type_page' => 'Páginas',
+    'tbt_type_category' => 'Categorias de produtos',
     'tss_title' => 'Estado das traduções',
     'tss_intro' => 'O estado da tradução de cada produto em cada idioma. «Original alterado» significa que o original foi editado depois de a tradução ser gerada ou revisada. «Atualizar desatualizadas» só substitui rascunhos que ninguém editou; traduções publicadas, editadas ou revisadas são guardadas para revisão campo a campo.',
     'tss_intro_content' => 'O estado da tradução de cada artigo ou página em cada idioma. Selecione itens para iniciar uma tarefa de «Traduzir em falta» ou «Atualizar desatualizadas». Itens cuja seção superior não tem versão no idioma de destino ficam em espera até que você traduza essa seção e tente novamente; traduções publicadas, editadas ou revisadas não são sobrescritas, mas guardadas para revisão campo a campo.',

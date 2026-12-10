@@ -32,13 +32,13 @@ $kinds = [
     'categories' => ['permission' => 'edit_product', 'source' => $categoryList, 'target' => $categoryList],
 ];
 // 有产品、文章、单页任一编辑权限即可进入（所有者 2026-11-20 定）；只显示自己能编辑的种类。
-// 批量翻译任务（2.4.0 起产品、文章、单页）按种类判权，与单条 AI 翻译同一规则（translationBatchTypes）。
+// 批量翻译任务（2.4.0 起产品、文章、单页、产品分类）按种类判权，与单条 AI 翻译同一规则（translationBatchTypes）。
 // 一种都不能编辑时按产品权限的提示拒绝。
 $kinds = array_filter($kinds, static fn (array $spec): bool => hasPermission($spec['permission']));
 if ($kinds === []) requirePermission('edit_product');
 $batchTypes = translationBatchTypes();
 /** 本页的种类 → 批次的内容种类。文章页签里的案例等其它类型，建批时按「不是这种内容」跳过 */
-$kindBatchType = ['products' => 'product', 'contents' => 'article', 'pages' => 'page'];
+$kindBatchType = ['products' => 'product', 'contents' => 'article', 'pages' => 'page', 'categories' => 'category'];
 $canBatch = $batchTypes !== [];
 $kind = isset($kinds[$_GET['kind'] ?? '']) ? (string) $_GET['kind'] : (string) array_key_first($kinds);
 
@@ -89,7 +89,7 @@ $url = static fn (array $changes): string => BasePath::url('/admin/translation_s
 $sourceLink = $kinds[$kind]['source'];
 $targetLink = $kinds[$kind]['target'];
 $batchType = $kindBatchType[$kind] ?? '';
-$batchable = $batchType !== '' && in_array($batchType, $batchTypes, true);   // 产品分类没有批量翻译
+$batchable = $batchType !== '' && in_array($batchType, $batchTypes, true);
 $badge = static function (array $cell): array {
     $status = $cell['status'];
     if ($status === null) return ['tss_missing', 'bg-gray-50 text-gray-400 border border-dashed'];

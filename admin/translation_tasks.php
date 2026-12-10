@@ -34,7 +34,9 @@ $service = new TranslationBatches(db());
 $languages = enabledLanguages();
 $defaultLang = (string) config('site_lang', 'zh-CN');
 /** 各种类的编辑页（原文与译文同一个） */
-$editUrls = ['product' => '/admin/product_edit.php?id=', 'article' => '/admin/article_edit.php?id=', 'page' => '/admin/page_edit.php?id='];
+// 产品分类没有单条编辑页：进分类列表，按编号跳到它的语言并打开编辑（有待审时即审阅）
+$editUrls = ['product' => '/admin/product_edit.php?id=', 'article' => '/admin/article_edit.php?id=', 'page' => '/admin/page_edit.php?id=',
+    'category' => '/admin/product_category.php?review='];
 /** 不是本账号能处理的种类的批次：看不到、动不了 */
 $requireType = static function (int $batchId) use ($service, $allowedTypes): string {
     $type = $service->batchType($batchId);
@@ -52,9 +54,10 @@ $itemView = static function (array $item, string $type = 'product') use ($langua
     if (in_array($error, ['source_changed', 'target_missing'], true)) $note = __('tbt_err_' . $error);
     elseif ($error === 'source_missing') $note = __($type === 'product' ? 'tbt_err_source_missing' : 'tbt_err_source_missing_content');
     elseif (str_starts_with($error, TranslationBatches::PARENT_MISSING . ':')) {
-        // 等上级栏目：显示栏目现在的名字（编号只给页面查用，不显示）
+        // 等上级栏目（产品分类等上级分类）：显示它现在的名字（编号只给页面查用，不显示）
         $parentId = (int) substr($error, strlen(TranslationBatches::PARENT_MISSING) + 1);
-        $name = $parentId > 0 ? (string) db()->fetchColumn('SELECT name FROM ' . DB_PREFIX . 'channels WHERE id = ?', [$parentId]) : '';
+        $parentTable = $type === 'category' ? 'product_categories' : 'channels';
+        $name = $parentId > 0 ? (string) db()->fetchColumn('SELECT name FROM ' . DB_PREFIX . $parentTable . ' WHERE id = ?', [$parentId]) : '';
         $note = __('tbt_err_parent_missing', ['name' => $name !== '' ? $name : '#' . $parentId]);
     }
     return [
