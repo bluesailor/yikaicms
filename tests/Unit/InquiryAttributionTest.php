@@ -174,6 +174,60 @@ final class InquiryAttributionTest extends TestCase
         self::assertSame(['', ''], [$old['model'], $old['page']], '历史询盘没有型号与来源页');
     }
 
+    /**
+     * 来源页的存储语义：可移植的站内路径（不带主机与安装子目录，非默认语言带 /xx），
+     * 后台按当前部署补子目录或换成语言域名。四种部署：根目录、子目录、语言域名、语言域名 + 子目录。
+     */
+    public function testSourcePageIsStoredPortableAndOpensOnTheRightHostAndSubdirectory(): void
+    {
+        $GLOBALS['_test_config']['site_lang'] = 'zh-CN';
+        $base = new \ReflectionProperty(\BasePath::class, 'base');
+        $savedBase = $base->getValue();
+        try {
+            $deploy = static function (string $mount, ?array $domains, string $host) use ($base): void {
+                $base->setValue(null, $mount);
+                \LanguageDomains::setForTests($domains, 'https://example.com', $host);
+            };
+            $jaPath = '/product/s02-four-point-ja/s02-sb-0980-ja.html';
+
+            // 根目录、没有语言域名：productUrl 已带 /ja，原样存；后台直接打开
+            $deploy('', [], 'example.com');
+            self::assertSame('/ja' . $jaPath, InquiryAttribution::portablePage('/ja' . $jaPath, 'ja'));
+            self::assertSame('/ja' . $jaPath, InquiryAttribution::pageHref('/ja' . $jaPath));
+            self::assertSame('/product/a.html', InquiryAttribution::portablePage('/product/a.html', 'zh-CN'), '默认语言不加前缀');
+            self::assertSame('/index.php?r=product&id=7&lang=ja', InquiryAttribution::portablePage('/index.php?r=product&id=7&lang=ja', 'ja'), '动态网址的语言在查询串里');
+
+            // 子目录 /sub：存的不带 /sub（网址里带了也去掉），后台补上
+            $deploy('/sub', [], 'example.com');
+            self::assertSame('/ja' . $jaPath, InquiryAttribution::portablePage('/ja' . $jaPath, 'ja'));
+            self::assertSame('/ja' . $jaPath, InquiryAttribution::portablePage('/sub/ja' . $jaPath, 'ja'));
+            self::assertSame('/sub/ja' . $jaPath, InquiryAttribution::pageHref('/ja' . $jaPath));
+
+            // 日文用独立域名 ja.example.com：访客在那里提交，站内地址不带 /ja；存的时候补回 /ja，
+            // 后台（主域名）打开时换成日文域名的完整地址，而不是主域名上的默认语言页面
+            $deploy('', ['ja' => 'ja.example.com'], 'ja.example.com');
+            self::assertSame('/ja' . $jaPath, InquiryAttribution::portablePage($jaPath, 'ja'));
+            $deploy('', ['ja' => 'ja.example.com'], 'example.com');
+            self::assertSame('https://ja.example.com' . $jaPath, InquiryAttribution::pageHref('/ja' . $jaPath));
+            self::assertSame('/en/product/a.html', InquiryAttribution::pageHref('/en/product/a.html'), '没有独立域名的语言仍走 /en');
+
+            // 语言域名 + 子目录：完整地址里带挂载目录
+            $deploy('/sub', ['ja' => 'ja.example.com'], 'ja.example.com');
+            self::assertSame('/ja' . $jaPath, InquiryAttribution::portablePage('/sub' . $jaPath, 'ja'));
+            $deploy('/sub', ['ja' => 'ja.example.com'], 'example.com');
+            self::assertSame('https://ja.example.com/sub' . $jaPath, InquiryAttribution::pageHref('/ja' . $jaPath));
+
+            // 不是站内路径的一律不记、不出链接
+            foreach (['https://evil.example/x', '//evil.example/x', 'javascript:alert(1)', ''] as $bad) {
+                self::assertSame('', InquiryAttribution::portablePage($bad, 'ja'), $bad);
+                self::assertSame('', InquiryAttribution::pageHref($bad), $bad);
+            }
+        } finally {
+            $base->setValue(null, $savedBase);
+            \LanguageDomains::setForTests(null);
+        }
+    }
+
     public function testFailedNotificationIsLinkedAndRetriedOnTheSameInquiry(): void
     {
         $ja = $this->inquiry(['name' => 'Sato', 'quantity' => '20', InquiryAttribution::KEY => ['lang' => 'ja', 'lang_source' => 'page']]);

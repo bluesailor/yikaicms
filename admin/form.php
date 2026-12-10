@@ -169,7 +169,7 @@ function inquiryAttributionView(array $info): array
         'lang_note' => $info['lang_source'] === 'product' ? __('inq_lang_from_product') : '',
         // 执行单第 06 项：提交时的型号与来源页（历史询盘没有，两行都不出）
         'model' => $info['model'],
-        'source_page' => $info['page'] !== '' ? BasePath::url($info['page']) : '',
+        'source_page' => $info['page'] !== '' ? InquiryAttribution::pageHref($info['page']) : '',
         'notify_state' => $notify['state'],
         'notify_label' => __($labels[$notify['state']] ?? 'inq_lang_unknown'),
         'notify_detail' => $notify['attempts'] > 0

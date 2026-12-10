@@ -6,7 +6,7 @@
  *                   一次性值（不回显）；插入一条 2.4.0 之前格式的历史询盘、一封与询盘无关的失败邮件；
  *                   建两个受限账号（只有询盘权限 / 没有询盘权限），密码取环境变量 E2E_ACCOUNT_PASSWORD
  *   state <marker>  按姓名标记找询盘行（含 extra 解码）、挂着的日志行、相关产品行，以及无关邮件与历史询盘的现状
- *   restore         还原 setup 改过的设置与 SMTP 密码
+ *   restore         还原 setup 改过的设置与 SMTP 密码，删掉 setup 建的历史询盘、无关邮件与两个账号（同站可再次 setup）
  */
 declare(strict_types=1);
 
@@ -59,12 +59,18 @@ if ($action === 'setup') {
     $unrelated = MailDelivery::lastRecordedId();
 
     $accounts = [];
+    $roleIds = [];
     foreach (['sales' => ['form'], 'editor' => ['edit_article']] as $name => $permissions) {
         $role = (int) db()->insert('roles', ['name' => 'E2E inquiry ' . $name, 'permissions' => json_encode($permissions), 'status' => 1, 'created_at' => $now]);
         $username = 'e2e_inq_' . $name;
         db()->insert('users', ['username' => $username, 'password' => password_hash($password, PASSWORD_DEFAULT), 'role_id' => $role, 'status' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $accounts[$name] = $username;
+        $roleIds[] = $role;
     }
+    // 建了什么记下来，restore 删掉：同一个一次性站点上可以再次 setup（多个用例文件同站合跑）
+    $saved = json_decode((string) file_get_contents($statePath), true, 512, JSON_THROW_ON_ERROR);
+    file_put_contents($statePath, json_encode($saved + [
+        'created' => ['forms' => [$historical], 'mail_log' => [$unrelated], 'roles' => $roleIds, 'users' => array_values($accounts)]], JSON_THROW_ON_ERROR));
     echo json_encode(['historical' => $historical, 'unrelated' => $unrelated, 'accounts' => $accounts], JSON_THROW_ON_ERROR);
     exit;
 }
@@ -98,6 +104,11 @@ if ($action === 'restore') {
         $state = json_decode((string) file_get_contents($statePath), true, 512, JSON_THROW_ON_ERROR);
         settingModel()->saveBatch($state['settings']);
         SecretStore::put('smtp_pass', (string) $state['smtp_pass']);
+        $created = is_array($state['created'] ?? null) ? $state['created'] : [];
+        foreach ((array) ($created['forms'] ?? []) as $id) db()->execute("DELETE FROM {$p}forms WHERE id = ?", [(int) $id]);
+        foreach ((array) ($created['mail_log'] ?? []) as $id) db()->execute("DELETE FROM {$p}mail_log WHERE id = ?", [(int) $id]);
+        foreach ((array) ($created['users'] ?? []) as $name) db()->execute("DELETE FROM {$p}users WHERE username = ?", [(string) $name]);
+        foreach ((array) ($created['roles'] ?? []) as $id) db()->execute("DELETE FROM {$p}roles WHERE id = ?", [(int) $id]);
         unlink($statePath);
     }
     exit;

@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/i18n/LanguageRegistry.php';
+require_once __DIR__ . '/i18n/LanguageDomains.php';
+require_once __DIR__ . '/BasePath.php';
 require_once __DIR__ . '/MailDelivery.php';
 
 /**
@@ -55,8 +57,8 @@ final class InquiryAttribution
 
     /**
      * 提交时的产品快照：型号与来源页，和语言一起记进这条询盘的 KEY。之后改产品的型号或网址不影响这条询盘。
-     * 来源页由服务端按产品行算出（不收客户端传来的网址），存不带安装子目录的站内路径；只在页面语言就是产品行语言时记下
-     * （繁体视图渲染简体行这类情况不记，后台只显示产品链接）。
+     * 来源页由服务端按产品行算出（不收客户端传来的网址），存可移植的站内路径（portablePage）；只在页面语言就是
+     * 产品行语言时记下（繁体视图渲染简体行这类情况不记，后台只显示产品链接）。
      *
      * @param array<string,mixed> $product 产品行（带 category_slug 才能算出带分类的网址）
      * @param array{lang:string,lang_source:string} $language resolveLanguage() 的结果
@@ -69,14 +71,45 @@ final class InquiryAttribution
         if ($model !== '') $out['model'] = mb_substr($model, 0, 191);
         if ($language['lang'] === '' || $language['lang'] !== (string) ($product['lang'] ?? '')) return $out;
         try {
-            $page = productUrl($product);
+            $page = self::portablePage(productUrl($product), $language['lang']);
         } catch (\Throwable) {
             return $out;
         }
-        $base = BasePath::get();
-        if ($base !== '' && str_starts_with($page, $base . '/')) $page = substr($page, strlen($base));
-        if (self::sitePath($page)) $out['page'] = $page;
+        if ($page !== '') $out['page'] = $page;
         return $out;
+    }
+
+    /**
+     * 来源页存成「可移植的站内路径」：不带主机、不带安装子目录，非默认语言带 /xx 前缀——与编辑器存进页面的链接同一种写法，
+     * 换主机、开关语言域名、迁到子目录都还能用。
+     *   - 子目录安装：网址里若已带挂载目录就去掉（显示时由 pageHref 补上）；
+     *   - 语言域名：在 ja.example.com 上提交时站内地址不带 /ja，这里补回，否则在主域名的后台打开会变成默认语言的页面；
+     *   - 动态网址（/index.php?…）的语言在查询串里，不加前缀。
+     * 不是站内路径时返回 ''。
+     */
+    public static function portablePage(string $url, string $lang): string
+    {
+        $base = BasePath::get();
+        if ($base !== '' && str_starts_with($url, $base . '/')) $url = substr($url, strlen($base));
+        if (!self::sitePath($url)) return '';
+        $default = function_exists('config') ? (string) config('site_lang', 'zh-CN') : 'zh-CN';
+        $path = substr($url, 0, strcspn($url, '?#'));
+        if ($lang !== '' && $lang !== $default && LanguageRegistry::has($lang) && LanguageRegistry::prefixOf($path) === null
+            && $path !== '/index.php' && !str_starts_with($url, '/index.php?')) {
+            $url = '/' . $lang . $url;
+        }
+        return self::sitePath($url) ? $url : '';
+    }
+
+    /**
+     * 后台打开来源页用的地址：语言有独立域名时给该域名的完整地址（LanguageDomains::rewriteUrl，含挂载目录），
+     * 其余补安装子目录（BasePath::url）。$page 必须是已校验的站内路径。
+     */
+    public static function pageHref(string $page): string
+    {
+        if (!self::sitePath($page)) return '';
+        $url = LanguageDomains::rewriteUrl($page);
+        return preg_match('#^https?://#i', $url) === 1 ? $url : BasePath::url($url);
     }
 
     /** 站内路径：以单个 / 开头、没有协议与主机，不含控制字符、空白、引号与尖括号（产品网址里这些都已转义） */
