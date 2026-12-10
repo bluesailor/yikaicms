@@ -161,6 +161,10 @@ final class ProductHighlightsTest extends TestCase
         self::assertNull(metaModel()->get('product', 7, ProductOffer::META_MOQ_UNIT), '清空的项删掉那一行');
         self::assertSame('keep', metaModel()->get('product', 7, 'seo_title'));
         self::assertSame(ProductOffer::blank(), ProductOffer::published(8));
+        // 正式页一次读出全部 meta：与已发布的值相同，别的 meta 不混进来，没有起订量的产品是空白
+        self::assertFalse(defined('YK_ADMIN_DRAFT_PREVIEW'));
+        self::assertSame(['moq' => '10', 'moq_unit' => '', 'price_range' => 'USD 5'], ProductOffer::forDisplay(['id' => 7]));
+        self::assertSame(ProductOffer::blank(), ProductOffer::forDisplay(['id' => 8]));
         require_once ROOT_PATH . '/includes/ExtFields.php';
         foreach (ProductOffer::KEYS as $key) {
             self::assertSame(0, preg_match(\ExtFields::KEY_PATTERN, $key), '扩展字段不能用这个键：' . $key);

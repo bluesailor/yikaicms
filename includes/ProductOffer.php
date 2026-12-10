@@ -65,6 +65,10 @@ final class ProductOffer
         $id = (int) ($product['id'] ?? 0);
         $out = self::blank();
         if ($id <= 0) return $out;
+        // 正式页（没有后台私有预览）：这个产品的 meta 用 published() 一次读出。每个 getMeta() 是两条语句（表是否存在 + 取值），
+        // 三项就是六条；产品详情页有查询预算（tests/e2e/query-budget-sandbox.php）
+        if (!defined('YK_ADMIN_DRAFT_PREVIEW')) return self::published($id);
+        // 私有预览：逐项走 getMeta()，草稿里有的键（含明确清空的值）用草稿，没有的回退到已发布的值
         foreach (self::KEYS as $field => $key) {
             $out[$field] = trim((string) getMeta('product', $id, $key, ''));
         }
