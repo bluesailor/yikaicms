@@ -297,6 +297,32 @@ switch ($action) {
         echo $json(['marker' => $marker]);
         break;
 
+    case 'draft-key-specs':
+        // 2.4.0 第 05 项：草稿里在型号下面加「关键参数与起订量」元素，首屏关键参数取 8 个；返回原来的设置行（null = 没有）
+        if ($state === []) throw new RuntimeException('Seed first');
+        $row = bloxTemplateModel()->findForExport((int) $state['template']);
+        $document = BloxDocumentPipeline::decode((string) $row['published_data']);
+        array_splice($document['sections'][0]['columns'][1]['elements'], 2, 0,
+            [['id' => 'el_s05_highlights', 'type' => 'product-highlights', 'data' => []]]);
+        $processed = BloxDocumentPipeline::process($json($document), 'template');
+        bloxTemplateModel()->updateDraft((int) $state['template'], $processed['json'], (array) ($processed['requirements'] ?? []));
+        $previous = db()->fetchColumn('SELECT `value` FROM ' . DB_PREFIX . 'settings WHERE `key` = ?', ['product_key_specs']);
+        settingModel()->set('product_key_specs', '8');
+        settingModel()->clearCache();
+        HtmlCache::invalidate();
+        echo $json(['previous' => $previous === false || $previous === null ? null : (string) $previous]);
+        break;
+
+    case 'key-specs-restore':
+        // 参数：原来的值，或 - 表示原来没有设置行
+        $value = (string) ($argv[2] ?? '-');
+        if ($value === '-') db()->execute('DELETE FROM ' . DB_PREFIX . 'settings WHERE `key` = ?', ['product_key_specs']);
+        else settingModel()->set('product_key_specs', $value);
+        settingModel()->clearCache();
+        HtmlCache::invalidate();
+        echo $json(['ok' => true]);
+        break;
+
     case 'clear-draft':
         if ($state === []) throw new RuntimeException('Seed first');
         db()->execute('UPDATE ' . DB_PREFIX . 'blox_templates SET draft_data = published_data WHERE id = ?', [(int) $state['template']]);
