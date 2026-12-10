@@ -80,12 +80,13 @@ final class ProductInquiryElement extends AbstractElement
             . '<i class="ti ti-message-chatbot text-primary" aria-hidden="true"></i>' . e(__('product_inquiry')) . '</h3>'
             . ($isPreview ? '<p class="mb-2 text-xs text-amber-600">' . e(__('blox_product_inquiry_preview')) . '</p>' : '')
             . '<form id="' . e($formId) . '" class="space-y-3" enctype="multipart/form-data"' . $formAttrs . '>'
-            . renderFormSecurityFields('product-inquiry')
+            // 2.4.0：预览态不签发表单签名与产品签名——拿预览页上的隐藏字段拼一笔提交，form_submit.php 也会拒收
+            . renderFormSecurityFields('product-inquiry', !$isPreview)
             . '<input type="hidden" name="product_id" value="' . $productId . '">'
             // Retained for old integrations/display only; form_submit.php never trusts this value.
             . '<input type="hidden" name="product_title" value="' . e($productTitle) . '">'
             . '<input type="hidden" name="' . InquiryAttribution::PAGE_LANG_FIELD . '" value="' . e($pageLanguage) . '">'
-            . '<input type="hidden" name="product_sig" value="' . e($productSignature) . '">'
+            . ($isPreview ? '' : '<input type="hidden" name="product_sig" value="' . e($productSignature) . '">')
             . ($isPreview ? '<fieldset disabled class="space-y-3">' . $fields . '</fieldset>' : $fields)
             . '<p id="' . e($msgId) . '" class="hidden text-center text-sm" role="status" aria-live="polite"></p>'
             . '</form></div>';

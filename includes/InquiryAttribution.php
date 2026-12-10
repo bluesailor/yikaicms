@@ -8,7 +8,8 @@ require_once __DIR__ . '/MailDelivery.php';
  * 询盘来源与通知结果（2.4.0 路线图 4.5 第 5 项）。
  *
  * 存在哪：询盘自己那一行的 forms.extra（JSON）里一个保留键 KEY，值是对象：
- *   {"lang":"ja","lang_source":"page","mail":{"status":"sent|failed|off|…","log_id":12}}
+ *   {"lang":"ja","lang_source":"page","model":"SB-011.25.0980","page":"/ja/product/…html","mail":{"status":"sent|failed|off|…","log_id":12}}
+ * model / page 是 2.4.0 执行单第 06 项加的提交时快照（productSnapshot），更早的 2.4.0 开发版询盘没有这两项。
  * 为什么不放 metas：整站模板导入会清空 metas 整表、再写入包里的行（SiteTemplateData::replace），
  * 询盘挂在 metas 上的东西会随导入消失；forms 是站点私有表，导入、导出都不碰。也不加列：forms 没有新字段，
  * 老站、老询盘、整站模板都不受影响。extra 里的对象值不会显示成访客填写的字段（formSubmissionExtraFields
@@ -53,6 +54,39 @@ final class InquiryAttribution
     }
 
     /**
+     * 提交时的产品快照：型号与来源页，和语言一起记进这条询盘的 KEY。之后改产品的型号或网址不影响这条询盘。
+     * 来源页由服务端按产品行算出（不收客户端传来的网址），存不带安装子目录的站内路径；只在页面语言就是产品行语言时记下
+     * （繁体视图渲染简体行这类情况不记，后台只显示产品链接）。
+     *
+     * @param array<string,mixed> $product 产品行（带 category_slug 才能算出带分类的网址）
+     * @param array{lang:string,lang_source:string} $language resolveLanguage() 的结果
+     * @return array{model?:string,page?:string}
+     */
+    public static function productSnapshot(array $product, array $language): array
+    {
+        $out = [];
+        $model = trim((string) ($product['model'] ?? ''));
+        if ($model !== '') $out['model'] = mb_substr($model, 0, 191);
+        if ($language['lang'] === '' || $language['lang'] !== (string) ($product['lang'] ?? '')) return $out;
+        try {
+            $page = productUrl($product);
+        } catch (\Throwable) {
+            return $out;
+        }
+        $base = BasePath::get();
+        if ($base !== '' && str_starts_with($page, $base . '/')) $page = substr($page, strlen($base));
+        if (self::sitePath($page)) $out['page'] = $page;
+        return $out;
+    }
+
+    /** 站内路径：以单个 / 开头、没有协议与主机，不含控制字符、空白、引号与尖括号（产品网址里这些都已转义） */
+    private static function sitePath(mixed $page): bool
+    {
+        return is_string($page) && $page !== '' && strlen($page) <= 2000 && $page[0] === '/'
+            && !str_starts_with($page, '//') && preg_match('/[\x00-\x20\x7F\\\\"\'<>]/', $page) !== 1;
+    }
+
+    /**
      * 提交后把通知结果挂到这条询盘上（只改 extra 里的 KEY，其余字段、跟进状态与备注不动）。
      *
      * @param array{status:string,log_id:int} $outcome notifyNewInquiry() 的返回值
@@ -87,7 +121,7 @@ final class InquiryAttribution
     /**
      * 后台显示用：语言与通知状态。$showError 只给能看邮件日志的人（超级管理员），SMTP 报错可能带服务器地址。
      *
-     * @return array{lang:string,lang_source:string,notify:array{state:string,attempts:int,updated_at:int,error:string,can_retry:bool}}
+     * @return array{lang:string,lang_source:string,model:string,page:string,notify:array{state:string,attempts:int,updated_at:int,error:string,can_retry:bool}}
      */
     public static function describe(array $form, bool $showError): array
     {
@@ -120,7 +154,10 @@ final class InquiryAttribution
                 $notify['state'] = 'unlogged';   // 发了，但日志表不在或写日志失败
             }
         }
-        return ['lang' => $lang, 'lang_source' => $lang !== '' ? (string) ($meta['lang_source'] ?? '') : '', 'notify' => $notify];
+        $model = is_string($meta['model'] ?? null) ? trim($meta['model']) : '';
+        $page = self::sitePath($meta['page'] ?? null) ? (string) $meta['page'] : '';
+        return ['lang' => $lang, 'lang_source' => $lang !== '' ? (string) ($meta['lang_source'] ?? '') : '',
+            'model' => $model, 'page' => $page, 'notify' => $notify];
     }
 
     /**

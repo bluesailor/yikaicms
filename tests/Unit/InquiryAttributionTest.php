@@ -147,6 +147,33 @@ final class InquiryAttributionTest extends TestCase
         self::assertSame(['quantity' => '20', 'product_specs' => 'Model: YKS-011.25.500'], $fields);
     }
 
+    /** 执行单第 06 项：提交时的型号快照；来源页只在页面语言就是产品行语言时才算 */
+    public function testProductSnapshotKeepsTheModelAndOnlyComputesThePageForTheProductsOwnLanguage(): void
+    {
+        $product = ['id' => 7, 'lang' => 'zh-CN', 'model' => '  YKS-011.25.500 ', 'slug' => 'yks', 'category_slug' => 'slewing'];
+        // 繁体视图渲染简体行：页面语言与产品行不同，不记来源页（不猜网址）
+        self::assertSame(['model' => 'YKS-011.25.500'], InquiryAttribution::productSnapshot($product, ['lang' => 'zh-TW', 'lang_source' => 'page']));
+        self::assertSame(['model' => 'YKS-011.25.500'], InquiryAttribution::productSnapshot($product, ['lang' => '', 'lang_source' => 'product']));
+        self::assertSame([], InquiryAttribution::productSnapshot(['id' => 7, 'lang' => 'ja', 'model' => ''], ['lang' => 'en', 'lang_source' => 'page']), '没有型号就不记');
+        self::assertSame(191, mb_strlen(InquiryAttribution::productSnapshot(['model' => str_repeat('型', 300)], ['lang' => '', 'lang_source' => 'product'])['model']));
+    }
+
+    /** 后台只认存下的站内路径：协议、主机、反斜杠、引号、尖括号与空白一律不出链接 */
+    public function testDescribeShowsTheStoredModelAndOnlySafeSitePaths(): void
+    {
+        $page = static fn (mixed $value): string => InquiryAttribution::describe(['extra' => json_encode(['_yk_inquiry' => [
+            'lang' => 'ja', 'lang_source' => 'page', 'model' => 'SB-011.25.0980', 'page' => $value]])], true)['page'];
+        self::assertSame('/ja/product/s02-four-point-ja/s02-sb-0980-ja.html', $page('/ja/product/s02-four-point-ja/s02-sb-0980-ja.html'));
+        self::assertSame('/index.php?r=product&id=7', $page('/index.php?r=product&id=7'));
+        foreach (['', 'https://evil.example/x', '//evil.example/x', 'javascript:alert(1)', '/\\evil', '/a"onmouseover="x', '/a<b>', "/a\nb", '/a b', 12, null] as $bad) {
+            self::assertSame('', $page($bad), var_export($bad, true));
+        }
+        $info = InquiryAttribution::describe(['extra' => json_encode(['_yk_inquiry' => ['lang' => 'ja', 'lang_source' => 'page', 'model' => 'SB-011.25.0980']])], true);
+        self::assertSame(['SB-011.25.0980', ''], [$info['model'], $info['page']]);
+        $old = InquiryAttribution::describe(['extra' => json_encode(['name' => 'Sato'])], true);
+        self::assertSame(['', ''], [$old['model'], $old['page']], '历史询盘没有型号与来源页');
+    }
+
     public function testFailedNotificationIsLinkedAndRetriedOnTheSameInquiry(): void
     {
         $ja = $this->inquiry(['name' => 'Sato', 'quantity' => '20', InquiryAttribution::KEY => ['lang' => 'ja', 'lang_source' => 'page']]);

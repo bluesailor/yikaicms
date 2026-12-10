@@ -325,14 +325,15 @@ if (trim($productTemplateHtml) !== '') {
                         </h3>
                         <form id="inquiryForm" class="space-y-3" enctype="multipart/form-data"
                               <?php if (!$isAdminProductPreview): ?>method="post" action="/form_submit.php?_lang=<?= e(rawurlencode(siteLang())) ?>"<?php else: ?>data-yk-preview="1"<?php endif; ?>>
-                            <?= renderFormSecurityFields('product-inquiry') ?>
+                            <?php /* 2.4.0：后台预览不签发表单签名与产品签名，拿预览页的隐藏字段拼出的提交会被 form_submit.php 拒收 */ ?>
+                            <?= renderFormSecurityFields('product-inquiry', !$isAdminProductPreview) ?>
                             <?php
                             $inquirySecret = defined('ENCRYPT_KEY') ? (string) ENCRYPT_KEY : '';
                             ?>
                             <input type="hidden" name="product_id" value="<?php echo (int)$product['id']; ?>">
                             <?php /* 2.4.0：页面语言随产品 ID 一起签发，后台询盘据此显示访客所在的页面语言 */ ?>
                             <input type="hidden" name="<?= InquiryAttribution::PAGE_LANG_FIELD ?>" value="<?= e(displayLang()) ?>">
-                            <input type="hidden" name="product_sig" value="<?= e(InquiryAttribution::sign((int) $product['id'], displayLang(), $inquirySecret)) ?>">
+                            <?php if (!$isAdminProductPreview): ?><input type="hidden" name="product_sig" value="<?= e(InquiryAttribution::sign((int) $product['id'], displayLang(), $inquirySecret)) ?>"><?php endif; ?>
                             <input type="hidden" name="product_title" value="<?php echo e($product['title']); ?>">
                             <?php if ($isAdminProductPreview): ?><fieldset disabled class="space-y-3"><?php endif; ?>
                             <?= $productInquiryFields ?>

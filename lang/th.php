@@ -10408,4 +10408,5 @@ return [
     'blox_publish_impact_confirm' => 'เผยแพร่',
     'blox_publish_impact_sections' => 'บล็อก',
     'blox_publish_impact_section' => 'บล็อก',
+    'inq_field_source_page' => 'หน้าที่มา',
 ];

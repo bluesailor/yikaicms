@@ -10408,4 +10408,5 @@ return [
     'blox_publish_impact_confirm' => '발행',
     'blox_publish_impact_sections' => '블록',
     'blox_publish_impact_section' => '블록',
+    'inq_field_source_page' => '출처 페이지',
 ];

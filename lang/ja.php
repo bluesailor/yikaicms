@@ -10614,4 +10614,5 @@ voltage|電圧|220V',
     'blox_publish_impact_confirm' => '公開する',
     'blox_publish_impact_sections' => 'セクション',
     'blox_publish_impact_section' => 'セクション',
+    'inq_field_source_page' => '問い合わせ元ページ',
 ];

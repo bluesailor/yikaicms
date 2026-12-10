@@ -10409,4 +10409,5 @@ return [
     'blox_publish_impact_confirm' => '確認發佈',
     'blox_publish_impact_sections' => '區塊',
     'blox_publish_impact_section' => '區塊',
+    'inq_field_source_page' => '來源頁面',
 ];

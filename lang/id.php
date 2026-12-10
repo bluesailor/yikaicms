@@ -10408,4 +10408,5 @@ return [
     'blox_publish_impact_confirm' => 'Terbitkan',
     'blox_publish_impact_sections' => 'Blok',
     'blox_publish_impact_section' => 'Blok',
+    'inq_field_source_page' => 'Halaman sumber',
 ];

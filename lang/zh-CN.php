@@ -10542,4 +10542,5 @@ voltage|电压|220V',
     'blox_publish_impact_confirm' => '确认发布',
     'blox_publish_impact_sections' => '区块',
     'blox_publish_impact_section' => '区块',
+    'inq_field_source_page' => '来源页面',
 ];

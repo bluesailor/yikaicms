@@ -10408,4 +10408,5 @@ return [
     'blox_publish_impact_confirm' => 'Опубликовать',
     'blox_publish_impact_sections' => 'Блоки',
     'blox_publish_impact_section' => 'Блок',
+    'inq_field_source_page' => 'Исходная страница',
 ];

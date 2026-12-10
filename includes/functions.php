@@ -4049,16 +4049,21 @@ function renderProductInquiryFields(string $productTitle): string
     }
 }
 
-/** 安全字段可缓存；一次性 nonce 始终留空，由 no-store 端点按 session 动态签发。 */
-function renderFormSecurityFields(string $slug): string
+/**
+ * 安全字段可缓存；一次性 nonce 始终留空，由 no-store 端点按 session 动态签发。
+ * $signed = false：后台预览用（2.4.0）——蜜罐等布局照常，但不签发时间戳与签名，拿预览页的字段拼出的提交会被拒收。
+ */
+function renderFormSecurityFields(string $slug, bool $signed = true): string
 {
     $timestamp = time();
     $secret = defined('ENCRYPT_KEY') ? (string) ENCRYPT_KEY : '';
     return '<input type="hidden" name="form_slug" value="' . e($slug) . '">'
         . '<input type="hidden" name="_lang" value="' . e(displayLang()) . '">'
-        . '<input type="hidden" name="form_ts" value="' . $timestamp . '">'
-        . '<input type="hidden" name="form_sig" value="' . e(FormSubmissionToken::sign($slug, $timestamp, $secret)) . '">'
-        . '<input type="hidden" name="form_nonce" value="">'
+        . ($signed
+            ? '<input type="hidden" name="form_ts" value="' . $timestamp . '">'
+                . '<input type="hidden" name="form_sig" value="' . e(FormSubmissionToken::sign($slug, $timestamp, $secret)) . '">'
+                . '<input type="hidden" name="form_nonce" value="">'
+            : '')
         . '<input type="text" name="hp_url" tabindex="-1" autocomplete="off" aria-hidden="true" '
         . 'style="position:absolute!important;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none">';
 }

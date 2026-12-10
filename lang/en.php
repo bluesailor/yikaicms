@@ -10472,4 +10472,5 @@ e.g. steel|Stainless steel',
     'blox_publish_impact_confirm' => 'Publish',
     'blox_publish_impact_sections' => 'Sections',
     'blox_publish_impact_section' => 'Section',
+    'inq_field_source_page' => 'Source page',
 ];

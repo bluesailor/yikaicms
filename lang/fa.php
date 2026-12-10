@@ -10408,4 +10408,5 @@ return [
     'blox_publish_impact_confirm' => 'انتشار',
     'blox_publish_impact_sections' => 'بلوک‌ها',
     'blox_publish_impact_section' => 'بلوک',
+    'inq_field_source_page' => 'صفحه مبدأ',
 ];

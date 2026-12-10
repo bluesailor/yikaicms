@@ -167,6 +167,9 @@ function inquiryAttributionView(array $info): array
         'lang' => $info['lang'],
         'lang_label' => $info['lang'] !== '' ? LanguageRegistry::name($info['lang']) . ' (' . $info['lang'] . ')' : __('inq_lang_unknown'),
         'lang_note' => $info['lang_source'] === 'product' ? __('inq_lang_from_product') : '',
+        // 执行单第 06 项：提交时的型号与来源页（历史询盘没有，两行都不出）
+        'model' => $info['model'],
+        'source_page' => $info['page'] !== '' ? BasePath::url($info['page']) : '',
         'notify_state' => $notify['state'],
         'notify_label' => __($labels[$notify['state']] ?? 'inq_lang_unknown'),
         'notify_detail' => $notify['attempts'] > 0
@@ -431,7 +434,11 @@ function attributionLines(item) {
     const detail = info.notify_detail ? ` <span class="text-xs text-gray-400">${escapeHtml(info.notify_detail)}</span>` : '';
     const error = info.notify_error ? `<span class="block text-xs text-red-600 break-all">${escapeHtml(info.notify_error)}</span>` : '';
     const retry = info.can_retry ? ` <button type="button" class="text-primary text-sm hover:underline" data-testid="inquiry-notify-retry" onclick="retryInquiryNotify(${parseInt(item.id)}, this)">${<?= jsString(e(__('inq_notify_retry'))) ?>}</button>` : '';
-    return `<p data-testid="inquiry-page-lang" data-lang="${String(info.lang || '').replace(/[^A-Za-z-]/g, '')}"><span class="text-gray-500">${<?= jsString(e(__('inq_field_page_lang'))) ?>}：</span>${escapeHtml(info.lang_label)}${note}</p>`
+    // 执行单第 06 项：提交时的型号与来源页；来源页是服务端校验过的站内路径（单个 / 开头），属性里再转义引号
+    const model = info.model ? `<p data-testid="inquiry-model"><span class="text-gray-500">${<?= jsString(e(__('detail_model'))) ?>}：</span>${escapeHtml(info.model)}</p>` : '';
+    const sourceHref = String(info.source_page || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const source = info.source_page ? `<p data-testid="inquiry-source-page"><span class="text-gray-500">${<?= jsString(e(__('inq_field_source_page'))) ?>}：</span><a href="${sourceHref}" target="_blank" rel="noopener" class="text-primary hover:underline break-all">${escapeHtml(info.source_page)}</a></p>` : '';
+    return model + source + `<p data-testid="inquiry-page-lang" data-lang="${String(info.lang || '').replace(/[^A-Za-z-]/g, '')}"><span class="text-gray-500">${<?= jsString(e(__('inq_field_page_lang'))) ?>}：</span>${escapeHtml(info.lang_label)}${note}</p>`
         + `<p data-testid="inquiry-notify" data-state="${String(info.notify_state || 'unknown').replace(/[^a-z_]/g, '')}"><span class="text-gray-500">${<?= jsString(e(__('inq_field_notify'))) ?>}：</span>${escapeHtml(info.notify_label)}${detail}${retry}${error}</p>`;
 }
 

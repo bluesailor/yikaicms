@@ -10408,4 +10408,5 @@ return [
     'blox_publish_impact_confirm' => 'نشر',
     'blox_publish_impact_sections' => 'الأقسام',
     'blox_publish_impact_section' => 'قسم',
+    'inq_field_source_page' => 'صفحة المصدر',
 ];

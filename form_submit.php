@@ -244,7 +244,9 @@ try {
             }
         }
         // 2.4.0：页面语言记在询盘自己的 extra 里（不进重复提交指纹）；通知结果在提交后补上
-        $formData[InquiryAttribution::KEY] = $inquiryLanguage;
+        // 执行单第 06 项：同时记下提交时的型号与来源页（服务端按产品行算出；带分类的网址要用 getDetail 取 category_slug）
+        $formData[InquiryAttribution::KEY] = $inquiryLanguage
+            + InquiryAttribution::productSnapshot(productModel()->getDetail($productId) ?? $product, $inquiryLanguage);
         $extra = json_encode($formData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
     $source = $slug === 'product-inquiry' ? 'product' : 'contact';

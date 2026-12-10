@@ -10408,4 +10408,5 @@ return [
     'blox_publish_impact_confirm' => 'Yayınla',
     'blox_publish_impact_sections' => 'Bloklar',
     'blox_publish_impact_section' => 'Blok',
+    'inq_field_source_page' => 'Kaynak sayfa',
 ];

@@ -24,12 +24,12 @@ if (!function_exists('renderProductInquiryFields')) {
     }
 }
 if (!function_exists('renderFormSecurityFields')) {
-    function renderFormSecurityFields(string $slug): string
+    function renderFormSecurityFields(string $slug, bool $signed = true): string
     {
         return '<input type="hidden" name="form_slug" value="' . e($slug) . '">'
-            . '<input type="hidden" name="form_ts" value="1"><input type="hidden" name="form_sig" value="sig">'
-            . '<input type="hidden" name="form_nonce" value=""><input type="hidden" name="_lang" value="zh-CN">'
-            . '<input type="text" name="hp_url">';
+            . ($signed ? '<input type="hidden" name="form_ts" value="1"><input type="hidden" name="form_sig" value="sig">'
+                . '<input type="hidden" name="form_nonce" value="">' : '')
+            . '<input type="hidden" name="_lang" value="zh-CN"><input type="text" name="hp_url">';
     }
 }
 if (!function_exists('renderFormNonceClientScript')) {
@@ -93,7 +93,9 @@ final class ProductInquiryElementTest extends TestCase
         $this->assertStringContainsString("InquiryAttribution::sign((int) \$product['id'], displayLang(), \$inquirySecret)", $native);
         $this->assertStringContainsString('name="<?= InquiryAttribution::PAGE_LANG_FIELD ?>" value="<?= e(displayLang()) ?>"', $native);
         $this->assertStringContainsString('renderProductInquiryFields((string) $product[\'title\'])', $native);
-        $this->assertStringContainsString("renderFormSecurityFields('product-inquiry')", $native);
+        // 后台预览不签发（2.4.0）：签名只在非预览页输出
+        $this->assertStringContainsString("renderFormSecurityFields('product-inquiry', !\$isAdminProductPreview)", $native);
+        $this->assertStringContainsString("<?php if (!\$isAdminProductPreview): ?><input type=\"hidden\" name=\"product_sig\"", $native);
         $element = (string) file_get_contents(ROOT_PATH . '/includes/builder/elements/ProductInquiryElement.php');
         $this->assertStringContainsString('renderProductInquiryFields($productTitle)', $element);
         $this->assertStringContainsString('InquiryAttribution::sign($productId, $pageLanguage, $secret)', $element);
@@ -188,9 +190,13 @@ final class ProductInquiryElementTest extends TestCase
         $this->assertStringNotContainsString('action="', $html, '预览态不得带真实提交地址');
         $this->assertStringNotContainsString('method="post"', $html);
         $this->assertStringContainsString('blox_product_inquiry_preview', $html, '需明确告知不会提交');
-        // 令牌与蜜罐字段照常输出：作者看到的布局就是发布后的布局
-        $this->assertStringContainsString('name="form_sig"', $html);
+        // 蜜罐字段照常输出：作者看到的布局就是发布后的布局
         $this->assertStringContainsString('name="hp_url"', $html);
+        $this->assertStringContainsString('name="form_slug"', $html);
+        // 2.4.0：预览不签发表单签名与产品签名，拿预览页上的字段拼出的提交会被 form_submit.php 拒收
+        $this->assertStringNotContainsString('name="form_sig"', $html);
+        $this->assertStringNotContainsString('name="form_ts"', $html);
+        $this->assertStringNotContainsString('name="product_sig"', $html);
     }
 
     /** 发布态不得被预览标记污染（前台真实提交必须仍然可用）。 */
@@ -201,5 +207,7 @@ final class ProductInquiryElementTest extends TestCase
 
         $this->assertStringNotContainsString('data-yk-preview="1"', $html);
         $this->assertStringContainsString('method="post"', $html);
+        $this->assertStringContainsString('name="form_sig"', $html);
+        $this->assertStringContainsString('name="product_sig"', $html);
     }
 }

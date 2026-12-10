@@ -10408,4 +10408,5 @@ return [
     'blox_publish_impact_confirm' => 'Xuất bản',
     'blox_publish_impact_sections' => 'Khối',
     'blox_publish_impact_section' => 'Khối',
+    'inq_field_source_page' => 'Trang nguồn',
 ];
