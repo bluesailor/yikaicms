@@ -152,11 +152,24 @@ final class DetailTemplateImpactPreview
         if (isDynamicUrlMode()) {
             return langUrl($url, $lang);
         }
-        $current = langPrefix();
-        if ($current !== '' && str_starts_with($url, $current . '/')) {
-            $url = substr($url, strlen($current));
+        return self::withLanguagePrefix($url, langPrefix(), langPrefix($lang));
+    }
+
+    /**
+     * 把美化地址的语言前缀换成内容语言的前缀，只留一个。
+     * 2026-10 起 productUrl()/contentUrl() 已按数据行的语言加前缀（rowLangPrefix），
+     * 原先只去掉「当前请求」的前缀再补内容语言，非默认语言内容就成了 /en/en/…（404）。
+     * 现在去掉当前请求或内容语言二者之一的前缀，再补内容语言的前缀。
+     */
+    public static function withLanguagePrefix(string $url, string $currentPrefix, string $targetPrefix): string
+    {
+        foreach (array_unique([$currentPrefix, $targetPrefix]) as $prefix) {
+            if ($prefix !== '' && ($url === $prefix || str_starts_with($url, $prefix . '/'))) {
+                $url = substr($url, strlen($prefix));
+                break;
+            }
         }
-        return langPrefix($lang) . $url;
+        return $targetPrefix . ($url === '' ? '/' : $url);
     }
 
     /**
