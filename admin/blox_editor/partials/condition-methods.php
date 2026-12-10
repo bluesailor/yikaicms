@@ -287,6 +287,71 @@
                 ], this.conditionAllLanguagesLabel, this.conditionLang);
             },
 
+            /**
+             * 产品模板顶栏（2.4.0 第 03 项）读的作用域：面板已装载就用面板当前的行（与保存/发布提交同源），
+             * 没装载就按文档只读推出来——这里在渲染期被反复调用，不能借 conditionEnsure() 去改状态。
+             */
+            productTemplateScopeView() {
+                if (this.conditionRows !== null) return this.conditionScope();
+                var settings = (this.docSettings && typeof this.docSettings === 'object') ? this.docSettings : {};
+                var stored = settings.detail_template || {};
+                if (stored && typeof stored === 'object' && Number(stored.version) === 2) return stored;
+                return this.conditionLegacyBase(stored);
+            },
+
+            /** 作用域语言：'' = 全部语言 */
+            productTemplateScopeLang() {
+                var scope = this.productTemplateScopeView();
+                return scope && typeof scope.lang === 'string' ? scope.lang : this.conditionLang;
+            },
+
+            productPreviewLanguageInScope(lang) {
+                var scopeLang = this.productTemplateScopeLang();
+                return scopeLang === '' || scopeLang === lang;
+            },
+
+            productPreviewLanguageOptionText(code, label) {
+                return this.productPreviewLanguageInScope(code)
+                    ? label
+                    : label + ' · ' + this.templateContextText.notInScope;
+            },
+
+            /** 「全部语言 · 全部产品」「日本語 · 3 个产品 · 1 个分类 · 排除 2 项」 */
+            templateScopeSummary() {
+                var text = this.templateContextText || {};
+                var scope = this.productTemplateScopeView() || {};
+                var lang = typeof scope.lang === 'string' ? scope.lang : this.conditionLang;
+                var parts = [lang === '' ? this.conditionAllLanguagesLabel : ((text.languages || {})[lang] || lang)];
+                var include = Array.isArray(scope.include) ? scope.include : [];
+                var items = 0, categories = 0, all = false;
+                include.forEach(function (row) {
+                    if (!row) return;
+                    if (row.kind === 'all') all = true;
+                    else if (row.kind === 'category') categories += Array.isArray(row.ids) ? row.ids.length : 0;
+                    else items += Array.isArray(row.ids) ? row.ids.length : 0;
+                });
+                if (all) parts.push(text.allProducts);
+                else if (!items && !categories) parts.push(text.noTargets);
+                if (!all && items) parts.push(String(text.products).replace(':n', items));
+                if (!all && categories) parts.push(String(text.categories).replace(':n', categories));
+                var excluded = 0;
+                (Array.isArray(scope.exclude) ? scope.exclude : []).forEach(function (row) {
+                    if (row && row.kind !== 'all') excluded += Array.isArray(row.ids) ? row.ids.length : 0;
+                });
+                if (excluded) parts.push(String(text.excluded).replace(':n', excluded));
+                return parts.filter(function (part) { return part; }).join(' · ');
+            },
+
+            /** 换预览语言 = 以该语言重开编辑器，带上当前样品，服务端换成同一翻译组的那条（未保存改动照常先确认） */
+            switchProductPreviewLanguage(lang) {
+                if (typeof lang !== 'string' || lang === '' || lang === this.productPreviewLanguage) return;
+                var url = this.productPreviewLanguageBase + '&product_lang=' + encodeURIComponent(lang);
+                var sample = parseInt(this.productPreviewId, 10);
+                if (sample > 0 && String(sample) === String(this.productPreviewId)) url += '&sample=' + sample;
+                this.navigateEditorTo(url);
+            },
+
+            /** 前台草稿预览只对真实样品：合成样本（缺字段/零值等）没有前台地址 */
             /** 面板不编辑、但提交必须原样保留的字段（来自已保存基线，避免 source/lang 漂移）。 */
             conditionScopeBase() {
                 var base = this.conditionBase || {};

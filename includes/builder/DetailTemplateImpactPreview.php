@@ -68,6 +68,8 @@ final class DetailTemplateImpactPreview
             'complete' => true,
             'counts' => array_fill_keys(self::GROUPS, 0),
             'samples' => array_fill_keys(self::GROUPS, []),
+            // 2.4.0：发布确认框按语言列出「发布后会用这份模板」的条数（只统计 won，口径同 counts.won）
+            'won_by_lang' => [],
         ];
         $query = DetailTemplatePublishGuard::domainQuery($contentType, $domain);
         if ($query === null) {
@@ -98,6 +100,10 @@ final class DetailTemplateImpactPreview
                 $group = self::group($match, $verdict);
                 if ($group !== 'untouched') {
                     $page['counts'][$group]++;
+                    if ($group === 'won') {
+                        $rowLang = (string) ($row['lang'] ?? '');
+                        $page['won_by_lang'][$rowLang] = ($page['won_by_lang'][$rowLang] ?? 0) + 1;
+                    }
                     if (count($page['samples'][$group]) < self::SAMPLE_LIMIT) {
                         $page['samples'][$group][] = (int) $row['id'];
                         $sampleRows[(int) $row['id']] = true;

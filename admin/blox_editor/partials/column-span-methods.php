@@ -89,6 +89,113 @@ declare(strict_types=1);
                 return Math.min(12, Math.max(1, span));
             },
 
+            // 某设备上这一列前台实际的跨度与来源（2.4.0），规则与 BlockRenderer 一致：
+            //   手机：区块里有列设了手机宽度才启用手机栅格，这一列取自己的 m，没有就整行；否则整行堆叠
+            //   平板：区块「平板堆叠」时整行；否则 t → 继承桌面
+            //   宽屏：w（宽屏档开启时）→ 继承桌面
+            //   没存宽度、或宽度合计超过 12：渲染器不用自定义跨度，按列数平分（手机仍整行堆叠）
+            //   单列：只有宽度不足整行时才按宽度占位，否则各设备都整行
+            // 此前面板比例按钮与结构树只看桌面值：手机预览里两列已满宽，仍显示「1/2」（2.4.0 执行单第 03 项）。
+            // source：own 本设备设置 / desktop 继承桌面 / stack 手机默认整行 / tablet_stack 区块平板堆叠 /
+            //         equal 按列数平分 / full 单列整行
+            effectiveColumnSpan(section, ci, device) {
+                var columns = section && Array.isArray(section.columns) ? section.columns : [];
+                var col = columns[ci];
+                var settings = section && section.settings && typeof section.settings === "object" ? section.settings : {};
+                var total = 0, hasCustom = false, hasMobile = false;
+                for (var i = 0; i < columns.length; i++) {
+                    if (!columns[i] || columns[i].span == null) continue;
+                    hasCustom = true;
+                    total += this.rawSpanD(columns[i]);
+                    if (this.rawSpanM(columns[i]) !== null) hasMobile = true;
+                }
+                var custom = hasCustom && total > 0 && total <= 12;
+                var d = this.rawSpanD(col);
+                var t = this.rawSpanT(col);
+                var m = this.rawSpanM(col);
+                var w = this.wideTierEnabled() ? this.rawSpanW(col) : null;
+                var own = function (span) { return { span: span, source: "own" }; };
+                var inherit = function (span) { return { span: span, source: "desktop" }; };
+                device = device === "wide" || device === "tablet" || device === "mobile" ? device : "desktop";
+                if (columns.length <= 1) {
+                    if (!(custom && d >= 1 && d < 12)) return { span: 12, source: "full" };
+                    if (device === "mobile") return m !== null && m < 12 ? own(m) : { span: 12, source: "stack" };
+                    if (device === "tablet") {
+                        if (settings.tablet_stack) return { span: 12, source: "tablet_stack" };
+                        return t !== null ? own(t) : inherit(d);
+                    }
+                    if (device === "wide") return w !== null ? own(w) : inherit(d);
+                    return own(d);
+                }
+                if (device === "mobile") {
+                    return custom && hasMobile && m !== null ? own(m) : { span: 12, source: "stack" };
+                }
+                if (device === "tablet" && settings.tablet_stack) return { span: 12, source: "tablet_stack" };
+                if (!custom) {
+                    // 渲染器按列数出 grid-cols-N（N=2..6）：五列就是真五等分（每列 1/5），不能拆成十二栅格的整数
+                    // （3/12、2/12 会显示成 1/4、1/6）。N 超过 6 时没有对应网格类，退成 12 栅格里各占 1 格。
+                    // 存了宽度但合计超过 12 时同样按列数平分，不回显存的桌面值。
+                    var n = columns.length;
+                    return n >= 2 && n <= 6
+                        ? { span: 12 / n, source: "equal", fraction: "1/" + n }
+                        : { span: 1, source: "equal", fraction: "1/12" };
+                }
+                var desktop = this.columnSpanIn(section, ci);
+                if (device === "tablet") return t !== null ? own(t) : inherit(desktop);
+                if (device === "wide") return w !== null ? own(w) : inherit(desktop);
+                return own(desktop);
+            },
+
+            // 当前预览设备上选中列的实际跨度（面板示意条与说明行用）
+            selectedColumnEffective() {
+                var s = this.sel;
+                if (!s || !Array.isArray(s.columns) || this.selectedCi == null || this.selectedCi < 0) {
+                    return { span: 12, source: "full" };
+                }
+                return this.effectiveColumnSpan(s, this.selectedCi, this.previewDevice);
+            },
+
+            columnSpanSourceText(source) {
+                var map = runtimeText.colSpanSource || {};
+                return map[source] || "";
+            },
+
+            // 实际宽度的文字：等分时直接用列数（1/5），其余按十二栅格约分
+            effectiveSpanLabel(effective) {
+                if (effective && effective.fraction) return effective.fraction;
+                var span = Math.min(12, Math.max(1, parseInt(effective && effective.span, 10) || 12));
+                return span === 12 ? runtimeText.colFullWidth : this.spanFraction(span);
+            },
+
+            effectiveSpanTwelfths(effective) {
+                var span = Number(effective && effective.span) || 12;
+                return Math.round(span * 100) / 100 + "/12";
+            },
+
+            previewDeviceLabel() {
+                var key = this.previewDevice;
+                var device = (this.devices || []).find(function (item) { return item.key === key; });
+                return device ? device.label : "";
+            },
+
+            // 面板说明行：「手机 · 满宽 · 未设手机宽度，默认整行堆叠」
+            selectedColumnEffectiveText() {
+                var effective = this.selectedColumnEffective();
+                var parts = [this.previewDeviceLabel(), this.effectiveSpanLabel(effective), this.columnSpanSourceText(effective.source)];
+                return parts.filter(function (part) { return part !== ""; }).join(" · ");
+            },
+
+            // 结构树：按当前预览设备标实际列宽（桌面视图与此前相同），悬停说明来源
+            treeColumnSpanText(section, ci) {
+                return this.effectiveSpanLabel(this.effectiveColumnSpan(section, ci, this.previewDevice));
+            },
+
+            treeColumnSpanTitle(section, ci) {
+                var effective = this.effectiveColumnSpan(section, ci, this.previewDevice);
+                var parts = [this.previewDeviceLabel(), this.effectiveSpanTwelfths(effective), this.columnSpanSourceText(effective.source)];
+                return parts.filter(function (part) { return part !== ""; }).join(" · ");
+            },
+
             // 只有一列、宽度又不足整行（2.1.0）：渲染器按宽度占位，面板相应给出位置与各设备宽度
             singleColumnNarrow() {
                 var s = this.sel;

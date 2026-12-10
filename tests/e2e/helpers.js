@@ -22,7 +22,8 @@ function observeUnsafeWrites(page) {
     const body = requestForm(request);
     if (url.pathname === '/admin/blox_home_api.php') {
       const action = body.get('action') || 'save';
-      if (action !== 'preview' && action !== 'product_picker') entries.push('home:' + action);
+      // publish_summary 是发布确认框的只读摘要（2.4.0 第 03 项），不写任何东西
+      if (action !== 'preview' && action !== 'product_picker' && action !== 'publish_summary') entries.push('home:' + action);
       return;
     }
     if (url.pathname === '/admin/blox_template_api.php') {
@@ -31,7 +32,8 @@ function observeUnsafeWrites(page) {
       // prepare_insert / confirm_insert 是画布插入的两段式检查（2026-09 新增）：
       // 前者登记一条 TTL 1800s 的临时评审记录，后者认领它并返回 sections，
       // 都不改任何已发布输出或前台激活态，不属于本观察器要拦的危险写。
-      const safe = ['save_draft', 'get', 'prepare_insert', 'confirm_insert'];
+      // publish_summary：发布确认框的只读影响摘要。
+      const safe = ['save_draft', 'get', 'prepare_insert', 'confirm_insert', 'publish_summary'];
       if (!safe.includes(action)) entries.push('template:' + action);
     }
   });
@@ -251,7 +253,24 @@ function headingTextField(page) {
   return page.getByTestId('blox-heading-text');
 }
 
+/**
+ * 2.4.0 第 03 项：首页与产品详情模板点「发布」后先出影响确认框（不再是 window.confirm）。
+ * 等摘要加载完（成功或失败都行）再确认；确认后框关闭，真正的发布请求才发出。
+ */
+async function confirmPublishImpact(page) {
+  // 只有首页与产品详情模板用这个确认框；文章详情等其它模板仍是 window.confirm（由用例的 dialog 处理器接受）
+  const usesImpactDialog = await page.evaluate(() => Boolean(document.querySelector('[data-testid="blox-publish"]')
+    || document.querySelector('[data-testid="product-template-preview"]')));
+  if (!usesImpactDialog) return;
+  const dialog = page.getByTestId('blox-publish-impact-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toHaveAttribute('data-state', 'loading', { timeout: 15000 });
+  await page.getByTestId('blox-publish-impact-confirm').click();
+  await expect(dialog).toHaveCount(0);
+}
+
 module.exports = {
+  confirmPublishImpact,
   headingTextField,
   openSectionInsertAtEnd,
   addTemporaryHeading,

@@ -1,7 +1,7 @@
 const { test, expect } = require('./site-diagnostics');
 const { execFileSync } = require('child_process');
 const path = require('path');
-const { waitPreviewSettled } = require('./helpers');
+const { waitPreviewSettled, confirmPublishImpact } = require('./helpers');
 const { requestForm } = require('./request-form');
 
 // 第三轮：发布冲突保护。所有结论由服务端对真实内容做发布前/后对比；这里验证真实点击下的行为与库内结果。
@@ -57,6 +57,7 @@ function watchApi(page) {
 async function clickPublish(page, log) {
   const before = log.length;
   await page.getByTestId('blox-publish-template').click();
+  await confirmPublishImpact(page);
   await expect.poll(() => log.slice(before).some((entry) => entry.action === 'publish')).toBe(true);
   return log.slice(before).find((entry) => entry.action === 'publish');
 }
@@ -194,6 +195,7 @@ test('a large scope must finish a paged check before publishing, and no page bef
     // 同步检查只允许 1 行 → 服务端要求完成分页检查；客户端逐页检查完且无新并列后才再次发布
     const start = log.length;
     await page.getByTestId('blox-publish-template').click();
+    await confirmPublishImpact(page);
     await expect.poll(() => log.slice(start).filter((e) => e.action === 'publish').length, { timeout: 30000 }).toBe(2);
     const entries = log.slice(start);
     const publishes = entries.filter((e) => e.action === 'publish');
@@ -254,6 +256,7 @@ test('a stopped check shows as stopped, and a passed check is not trusted once a
     cleanup.push(late);
     const recheckStart = log.length;
     await page.getByTestId('blox-publish-template').click();
+    await confirmPublishImpact(page);
     await expect(page.getByTestId('blox-publish-check-result')).toHaveAttribute('data-status', 'conflict', { timeout: 30000 });
     const recheck = log.slice(recheckStart);
     expect(recheck.filter((e) => e.action === 'publish').map((e) => e.status), '候选变化后没有任何一次发布成功').toEqual([409]);

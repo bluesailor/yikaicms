@@ -507,6 +507,31 @@ try {
         $page['checked_at'] = time();
         success(['preview' => $page]);
     }
+    // 2.4.0 第 03 项：产品详情模板发布确认框的摘要（只读）：作用域里的语言、各语言发布后用它的产品数
+    // （与影响预览同一判定，有上限，没查完由客户端标出）、引用的共享组件。文档与条件按发布同一路径整理。
+    if ($action === 'publish_summary' && $method === 'POST') {
+        verifyCsrf();
+        $id = (int) post('id', '0');
+        $row = bloxTemplateModel()->findForExport($id);
+        if (!$row) {
+            error(__('blox_tpl_not_found'));
+        }
+        $type = (string) ($row['type'] ?? '');
+        $requireTemplateLicense($type);
+        requireBloxTemplateTypePermission($type);
+        if ($type !== 'product-detail') {
+            error(__('blox_diag_not_detail_template'), 400);
+        }
+        require_once ROOT_PATH . '/includes/builder/PublishImpactSummary.php';
+        $processed = $processTemplateDocument($type, $id, (string) post('blocks_data', '[]'), $templateDraft($row));
+        success(['summary' => PublishImpactSummary::productTemplate(
+            $id,
+            DetailTemplateProvider::scopeFromSettings('product', $processed['settings']),
+            $processed['sections'],
+            availableLanguages(),
+            hasPermission(bloxDetailContentPermissionKey('product'))
+        )]);
+    }
     // TASK-008：单条真实内容的**只读**条件诊断。不写库、不激活模板、不落库结果；
     // 候选与上下文都走既有 provider/resolver，同一判定引擎，不另立匹配算法。
     if ($action === 'diagnose_conditions' && $method === 'POST') {

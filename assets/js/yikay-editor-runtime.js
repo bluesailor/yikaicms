@@ -634,6 +634,113 @@
                 return Math.min(12, Math.max(1, span));
             },
 
+            // 某设备上这一列前台实际的跨度与来源（2.4.0），规则与 BlockRenderer 一致：
+            //   手机：区块里有列设了手机宽度才启用手机栅格，这一列取自己的 m，没有就整行；否则整行堆叠
+            //   平板：区块「平板堆叠」时整行；否则 t → 继承桌面
+            //   宽屏：w（宽屏档开启时）→ 继承桌面
+            //   没存宽度、或宽度合计超过 12：渲染器不用自定义跨度，按列数平分（手机仍整行堆叠）
+            //   单列：只有宽度不足整行时才按宽度占位，否则各设备都整行
+            // 此前面板比例按钮与结构树只看桌面值：手机预览里两列已满宽，仍显示「1/2」（2.4.0 执行单第 03 项）。
+            // source：own 本设备设置 / desktop 继承桌面 / stack 手机默认整行 / tablet_stack 区块平板堆叠 /
+            //         equal 按列数平分 / full 单列整行
+            effectiveColumnSpan(section, ci, device) {
+                var columns = section && Array.isArray(section.columns) ? section.columns : [];
+                var col = columns[ci];
+                var settings = section && section.settings && typeof section.settings === "object" ? section.settings : {};
+                var total = 0, hasCustom = false, hasMobile = false;
+                for (var i = 0; i < columns.length; i++) {
+                    if (!columns[i] || columns[i].span == null) continue;
+                    hasCustom = true;
+                    total += this.rawSpanD(columns[i]);
+                    if (this.rawSpanM(columns[i]) !== null) hasMobile = true;
+                }
+                var custom = hasCustom && total > 0 && total <= 12;
+                var d = this.rawSpanD(col);
+                var t = this.rawSpanT(col);
+                var m = this.rawSpanM(col);
+                var w = this.wideTierEnabled() ? this.rawSpanW(col) : null;
+                var own = function (span) { return { span: span, source: "own" }; };
+                var inherit = function (span) { return { span: span, source: "desktop" }; };
+                device = device === "wide" || device === "tablet" || device === "mobile" ? device : "desktop";
+                if (columns.length <= 1) {
+                    if (!(custom && d >= 1 && d < 12)) return { span: 12, source: "full" };
+                    if (device === "mobile") return m !== null && m < 12 ? own(m) : { span: 12, source: "stack" };
+                    if (device === "tablet") {
+                        if (settings.tablet_stack) return { span: 12, source: "tablet_stack" };
+                        return t !== null ? own(t) : inherit(d);
+                    }
+                    if (device === "wide") return w !== null ? own(w) : inherit(d);
+                    return own(d);
+                }
+                if (device === "mobile") {
+                    return custom && hasMobile && m !== null ? own(m) : { span: 12, source: "stack" };
+                }
+                if (device === "tablet" && settings.tablet_stack) return { span: 12, source: "tablet_stack" };
+                if (!custom) {
+                    // 渲染器按列数出 grid-cols-N（N=2..6）：五列就是真五等分（每列 1/5），不能拆成十二栅格的整数
+                    // （3/12、2/12 会显示成 1/4、1/6）。N 超过 6 时没有对应网格类，退成 12 栅格里各占 1 格。
+                    // 存了宽度但合计超过 12 时同样按列数平分，不回显存的桌面值。
+                    var n = columns.length;
+                    return n >= 2 && n <= 6
+                        ? { span: 12 / n, source: "equal", fraction: "1/" + n }
+                        : { span: 1, source: "equal", fraction: "1/12" };
+                }
+                var desktop = this.columnSpanIn(section, ci);
+                if (device === "tablet") return t !== null ? own(t) : inherit(desktop);
+                if (device === "wide") return w !== null ? own(w) : inherit(desktop);
+                return own(desktop);
+            },
+
+            // 当前预览设备上选中列的实际跨度（面板示意条与说明行用）
+            selectedColumnEffective() {
+                var s = this.sel;
+                if (!s || !Array.isArray(s.columns) || this.selectedCi == null || this.selectedCi < 0) {
+                    return { span: 12, source: "full" };
+                }
+                return this.effectiveColumnSpan(s, this.selectedCi, this.previewDevice);
+            },
+
+            columnSpanSourceText(source) {
+                var map = runtimeText.colSpanSource || {};
+                return map[source] || "";
+            },
+
+            // 实际宽度的文字：等分时直接用列数（1/5），其余按十二栅格约分
+            effectiveSpanLabel(effective) {
+                if (effective && effective.fraction) return effective.fraction;
+                var span = Math.min(12, Math.max(1, parseInt(effective && effective.span, 10) || 12));
+                return span === 12 ? runtimeText.colFullWidth : this.spanFraction(span);
+            },
+
+            effectiveSpanTwelfths(effective) {
+                var span = Number(effective && effective.span) || 12;
+                return Math.round(span * 100) / 100 + "/12";
+            },
+
+            previewDeviceLabel() {
+                var key = this.previewDevice;
+                var device = (this.devices || []).find(function (item) { return item.key === key; });
+                return device ? device.label : "";
+            },
+
+            // 面板说明行：「手机 · 满宽 · 未设手机宽度，默认整行堆叠」
+            selectedColumnEffectiveText() {
+                var effective = this.selectedColumnEffective();
+                var parts = [this.previewDeviceLabel(), this.effectiveSpanLabel(effective), this.columnSpanSourceText(effective.source)];
+                return parts.filter(function (part) { return part !== ""; }).join(" · ");
+            },
+
+            // 结构树：按当前预览设备标实际列宽（桌面视图与此前相同），悬停说明来源
+            treeColumnSpanText(section, ci) {
+                return this.effectiveSpanLabel(this.effectiveColumnSpan(section, ci, this.previewDevice));
+            },
+
+            treeColumnSpanTitle(section, ci) {
+                var effective = this.effectiveColumnSpan(section, ci, this.previewDevice);
+                var parts = [this.previewDeviceLabel(), this.effectiveSpanTwelfths(effective), this.columnSpanSourceText(effective.source)];
+                return parts.filter(function (part) { return part !== ""; }).join(" · ");
+            },
+
             // 只有一列、宽度又不足整行（2.1.0）：渲染器按宽度占位，面板相应给出位置与各设备宽度
             singleColumnNarrow() {
                 var s = this.sel;
@@ -3010,6 +3117,71 @@
                 ], this.conditionAllLanguagesLabel, this.conditionLang);
             },
 
+            /**
+             * 产品模板顶栏（2.4.0 第 03 项）读的作用域：面板已装载就用面板当前的行（与保存/发布提交同源），
+             * 没装载就按文档只读推出来——这里在渲染期被反复调用，不能借 conditionEnsure() 去改状态。
+             */
+            productTemplateScopeView() {
+                if (this.conditionRows !== null) return this.conditionScope();
+                var settings = (this.docSettings && typeof this.docSettings === 'object') ? this.docSettings : {};
+                var stored = settings.detail_template || {};
+                if (stored && typeof stored === 'object' && Number(stored.version) === 2) return stored;
+                return this.conditionLegacyBase(stored);
+            },
+
+            /** 作用域语言：'' = 全部语言 */
+            productTemplateScopeLang() {
+                var scope = this.productTemplateScopeView();
+                return scope && typeof scope.lang === 'string' ? scope.lang : this.conditionLang;
+            },
+
+            productPreviewLanguageInScope(lang) {
+                var scopeLang = this.productTemplateScopeLang();
+                return scopeLang === '' || scopeLang === lang;
+            },
+
+            productPreviewLanguageOptionText(code, label) {
+                return this.productPreviewLanguageInScope(code)
+                    ? label
+                    : label + ' · ' + this.templateContextText.notInScope;
+            },
+
+            /** 「全部语言 · 全部产品」「日本語 · 3 个产品 · 1 个分类 · 排除 2 项」 */
+            templateScopeSummary() {
+                var text = this.templateContextText || {};
+                var scope = this.productTemplateScopeView() || {};
+                var lang = typeof scope.lang === 'string' ? scope.lang : this.conditionLang;
+                var parts = [lang === '' ? this.conditionAllLanguagesLabel : ((text.languages || {})[lang] || lang)];
+                var include = Array.isArray(scope.include) ? scope.include : [];
+                var items = 0, categories = 0, all = false;
+                include.forEach(function (row) {
+                    if (!row) return;
+                    if (row.kind === 'all') all = true;
+                    else if (row.kind === 'category') categories += Array.isArray(row.ids) ? row.ids.length : 0;
+                    else items += Array.isArray(row.ids) ? row.ids.length : 0;
+                });
+                if (all) parts.push(text.allProducts);
+                else if (!items && !categories) parts.push(text.noTargets);
+                if (!all && items) parts.push(String(text.products).replace(':n', items));
+                if (!all && categories) parts.push(String(text.categories).replace(':n', categories));
+                var excluded = 0;
+                (Array.isArray(scope.exclude) ? scope.exclude : []).forEach(function (row) {
+                    if (row && row.kind !== 'all') excluded += Array.isArray(row.ids) ? row.ids.length : 0;
+                });
+                if (excluded) parts.push(String(text.excluded).replace(':n', excluded));
+                return parts.filter(function (part) { return part; }).join(' · ');
+            },
+
+            /** 换预览语言 = 以该语言重开编辑器，带上当前样品，服务端换成同一翻译组的那条（未保存改动照常先确认） */
+            switchProductPreviewLanguage(lang) {
+                if (typeof lang !== 'string' || lang === '' || lang === this.productPreviewLanguage) return;
+                var url = this.productPreviewLanguageBase + '&product_lang=' + encodeURIComponent(lang);
+                var sample = parseInt(this.productPreviewId, 10);
+                if (sample > 0 && String(sample) === String(this.productPreviewId)) url += '&sample=' + sample;
+                this.navigateEditorTo(url);
+            },
+
+            /** 前台草稿预览只对真实样品：合成样本（缺字段/零值等）没有前台地址 */
             /** 面板不编辑、但提交必须原样保留的字段（来自已保存基线，避免 source/lang 漂移）。 */
             conditionScopeBase() {
                 var base = this.conditionBase || {};
@@ -3317,6 +3489,99 @@
                     this.impactPreview || {},
                     { cancelled: true }
                 );
+            },
+
+            // ---- 2.4.0 第 03 项：发布确认框——列出受影响的语言与共享内容（摘要只读，取消不写任何东西） ----
+
+            /**
+             * 打开确认框并取摘要。@return Promise<boolean> 用户是否确认发布。
+             * 摘要取不到（网络、冲突等）时照样让用户决定：真正的发布请求仍有它自己的冲突与条件校验。
+             */
+            confirmPublishImpact(kind, endpoint, body) {
+                var self = this;
+                if (this._publishImpactResolve) this._publishImpactResolve(false);
+                this.publishImpact = { open: true, loading: true, kind: kind, summary: null, error: '' };
+                var answer = new Promise(function (resolve) { self._publishImpactResolve = resolve; });
+                body.set('action', 'publish_summary');
+                body.set('_token', this.csrf);
+                var request = ++this._publishImpactSeq;
+                fetch(endpoint, { method: 'POST', body: body })
+                    .then(function (r) { return r.json().catch(function () { return { code: 1 }; }); })
+                    .then(function (res) {
+                        if (request !== self._publishImpactSeq || !self.publishImpact.open) return;
+                        if (res && Number(res.code) === 0 && res.data && res.data.summary) self.publishImpact.summary = res.data.summary;
+                        else self.publishImpact.error = (res && res.msg) || self.publishImpactText.loadFailed;
+                    })
+                    .catch(function () {
+                        if (request === self._publishImpactSeq) self.publishImpact.error = self.publishImpactText.loadFailed;
+                    })
+                    .finally(function () {
+                        if (request !== self._publishImpactSeq) return;
+                        self.publishImpact.loading = false;
+                        // 加载时「确认发布」是禁用的，焦点先在对话框上；摘要到了再移到确认按钮（Enter 即发布，Esc 取消）
+                        self.$nextTick(function () {
+                            var button = document.querySelector('[data-testid="blox-publish-impact-confirm"]');
+                            if (button && self.publishImpact.open) button.focus();
+                        });
+                    });
+                return answer;
+            },
+
+            answerPublishImpact(confirmed) {
+                // 与编辑器其它对话框一样登记在 BloxDialogFocus：Esc / Tab 由它处理，关闭后焦点回到「发布」按钮
+                var root = document.querySelector('[data-testid="blox-publish-impact-dialog"]');
+                if (root) this.releaseDialog(root);
+                var resolve = this._publishImpactResolve;
+                this._publishImpactResolve = null;
+                this._publishImpactSeq++;
+                this.publishImpact = { open: false, loading: false, kind: '', summary: null, error: '' };
+                if (resolve) resolve(confirmed === true);
+            },
+
+            publishImpactFormat(key, params) {
+                var text = (this.publishImpactText || {})[key] || '';
+                Object.keys(params || {}).forEach(function (name) { text = text.split(':' + name).join(String(params[name])); });
+                return text;
+            },
+
+            publishImpactLanguageNote() {
+                var summary = this.publishImpact.summary || {};
+                if (this.publishImpact.kind === 'home') return summary.first_publish ? this.publishImpactText.firstPublish : '';
+                var note = summary.all_languages ? this.publishImpactText.templateAllLanguages : this.publishImpactText.templateOneLanguage;
+                return summary.counts_complete === false ? note + ' ' + this.publishImpactText.countsPartial : note;
+            },
+
+            /** 首页：有自己改动的语言；产品模板：作用域里的语言与各语言发布后使用它的产品数 */
+            publishImpactLanguageRows() {
+                var self = this;
+                var summary = this.publishImpact.summary || {};
+                return (Array.isArray(summary.languages) ? summary.languages : []).map(function (row) {
+                    var text = row.label || row.code;
+                    if (self.publishImpact.kind !== 'home' && row.products !== null && typeof row.products !== 'undefined') {
+                        text += ' · ' + self.publishImpactFormat('productsUsing', { n: row.products });
+                    }
+                    return { code: row.code, text: text };
+                });
+            },
+
+            publishImpactSharedLines() {
+                var self = this;
+                var summary = this.publishImpact.summary || {};
+                if (this.publishImpact.kind !== 'home') {
+                    return (Array.isArray(summary.components) ? summary.components : []).map(function (component) {
+                        return self.publishImpactFormat(component.elsewhere > 0 ? 'componentShared' : 'componentOnlyHere',
+                            { name: component.name, n: component.elsewhere });
+                    });
+                }
+                if (!summary.shared_changed) return [];
+                if (summary.first_publish) return [this.publishImpactText.firstPublishShared];
+                var lines = (Array.isArray(summary.shared) ? summary.shared : []).map(function (item) {
+                    var change = (self.publishImpactText.changes || {})[item.change] || item.change;
+                    var fields = Array.isArray(item.fields) && item.fields.length ? ' (' + item.fields.join(', ') + ')' : '';
+                    return item.label + ' · ' + change + fields;
+                });
+                if (summary.shared_more > 0) lines.push(this.publishImpactFormat('sharedMore', { n: summary.shared_more }));
+                return lines;
             },
 
 

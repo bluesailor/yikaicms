@@ -80,6 +80,20 @@ $failSave = static function (Throwable $e): void {
     $message = $e->getMessage();
     error($message, $message === __('blox_save_conflict') ? 409 : 1);
 };
+// 2.4.0 第 03 项：发布确认框的「影响了哪些语言、哪些共享内容」。只读：按发布同一整理路径算出将要上线的文档，
+// 与线上发布版本比较，不写草稿、不写发布、不动缓存——取消发布后前台与数据都保持原样。
+if ($action === 'publish_summary') {
+    try {
+        require_once ROOT_PATH . '/includes/builder/PublishImpactSummary.php';
+        $sections = HomeBloxDocument::sectionsForPublish(
+            (string) ($_POST['blocks_data'] ?? '[]'),
+            trim((string) ($_POST['base_revision'] ?? ''))
+        );
+        success(['summary' => PublishImpactSummary::home($sections, HomeBloxDocument::publishedSections(), enabledLanguages())]);
+    } catch (Throwable $e) {
+        $failSave($e);
+    }
+}
 if ($action === 'publish') {
     try {
         // 兼容旧客户端；新编辑器始终携带当前文档，服务端原子保存并发布。

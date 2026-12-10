@@ -2684,11 +2684,17 @@ declare(strict_types=1);
                                         <?php /* 示意条按实际占位画：宽度占整行的比例；单列不足整行时按位置靠左/居中/靠右 */ ?>
                                         <div class="flex h-8 rounded bg-white border border-gray-200 p-1" data-testid="blox-column-span-visual"
                                              :class="singleColumnNarrow() ? { center: 'justify-center', right: 'justify-end' }[columnPosition()] || 'justify-start' : 'justify-start'">
-                                            <span class="rounded bg-green-400" :style="'width:' + (columnSpan(selectedCol()) / 12 * 100) + '%'"></span>
+                                            <span class="rounded bg-green-400" :style="'width:' + (selectedColumnEffective().span / 12 * 100) + '%'"></span>
                                         </div>
+                                        <?php // 示意条与这行都按当前预览设备的实际宽度（2.4.0）：手机上两列满宽就写满宽，并说明来自哪里 ?>
+                                        <p class="mt-1 text-[11px] text-gray-500" data-testid="blox-column-span-effective"
+                                           :data-device="previewDevice" :data-span="selectedColumnEffective().span" :data-source="selectedColumnEffective().source"
+                                           x-text="selectedColumnEffectiveText()"></p>
                                     </div>
                                     <div class="blox-property-span-full">
-                                        <label class="block text-xs font-medium text-gray-600 mb-1.5"><?= __('blox_col_ratio') ?></label>
+                                        <?php // 比例按钮写的是桌面宽度；不在桌面视图时标明，避免和上面的实际宽度混看 ?>
+                                        <label class="block text-xs font-medium text-gray-600 mb-1.5" data-testid="blox-column-ratio-label"
+                                               x-text="previewDevice === 'desktop' ? <?= e($jt('blox_col_ratio')) ?> : <?= e($jt('blox_col_ratio_desktop')) ?>"><?= __('blox_col_ratio') ?></label>
                                         <div class="grid grid-cols-4 gap-1">
                                             <template x-for="n in [2,3,4,6,8,9,10,12]" :key="'span'+n">
                                                 <button type="button" @click="setColumnSpan(n)" :title="n + '/12'" :data-testid="'blox-column-span-' + n"
@@ -3475,7 +3481,9 @@ declare(strict_types=1);
                                              :class="isColumnSelected(si, ci) ? 'bg-green-100 text-green-700' : 'hover:bg-gray-100 text-gray-500'">
                                             <i class="ti ti-columns-1 text-[11px] shrink-0"></i>
                                             <span class="text-[10px] flex-1" x-text="<?= e($jt('blox_col_word')) ?>.replace(':n', ci + 1)"></span>
-                                            <span class="text-[10px] text-gray-400" :title="columnSpanIn(section, ci) + '/12'" x-text="columnSpanIn(section, ci) === 12 ? <?= e($jt('blox_col_full_width')) ?> : spanFraction(columnSpanIn(section, ci))"></span>
+                                            <span class="text-[10px] text-gray-400" data-testid="blox-tree-column-span"
+                                                  :data-span="effectiveColumnSpan(section, ci, previewDevice).span" :data-source="effectiveColumnSpan(section, ci, previewDevice).source"
+                                                  :title="treeColumnSpanTitle(section, ci)" x-text="treeColumnSpanText(section, ci)"></span>
                                         </div>
                                         <template x-if="col.elements.length === 0">
                                             <p class="text-[10px] text-gray-300 pl-2 py-1"><?= __('blox_tree_empty') ?></p>

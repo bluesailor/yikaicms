@@ -5,7 +5,7 @@
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('child_process');
 const path = require('path');
-const { frame, waitPreviewSettled, expectClean, headingTextField } = require('./helpers');
+const { frame, waitPreviewSettled, expectClean, headingTextField, confirmPublishImpact } = require('./helpers');
 const { requestForm } = require('./request-form');
 
 const root = path.resolve(__dirname, '../..');
@@ -362,10 +362,10 @@ async function saveDraft(page) {
 }
 
 async function publishFromEditor(page) {
-  page.once('dialog', (dialog) => dialog.accept());
   const published = page.waitForResponse((response) => response.url().includes('/blox_home_api.php')
     && requestForm(response.request()).get('action') === 'publish');
   await page.getByTestId('blox-publish').click();
+  await confirmPublishImpact(page);
   const response = await published;
   expect(response.status()).toBe(200);
   expect((await response.json()).code).toBe(0);

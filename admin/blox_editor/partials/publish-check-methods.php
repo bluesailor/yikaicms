@@ -238,3 +238,96 @@ declare(strict_types=1);
                     { cancelled: true }
                 );
             },
+
+            // ---- 2.4.0 第 03 项：发布确认框——列出受影响的语言与共享内容（摘要只读，取消不写任何东西） ----
+
+            /**
+             * 打开确认框并取摘要。@return Promise<boolean> 用户是否确认发布。
+             * 摘要取不到（网络、冲突等）时照样让用户决定：真正的发布请求仍有它自己的冲突与条件校验。
+             */
+            confirmPublishImpact(kind, endpoint, body) {
+                var self = this;
+                if (this._publishImpactResolve) this._publishImpactResolve(false);
+                this.publishImpact = { open: true, loading: true, kind: kind, summary: null, error: '' };
+                var answer = new Promise(function (resolve) { self._publishImpactResolve = resolve; });
+                body.set('action', 'publish_summary');
+                body.set('_token', this.csrf);
+                var request = ++this._publishImpactSeq;
+                fetch(endpoint, { method: 'POST', body: body })
+                    .then(function (r) { return r.json().catch(function () { return { code: 1 }; }); })
+                    .then(function (res) {
+                        if (request !== self._publishImpactSeq || !self.publishImpact.open) return;
+                        if (res && Number(res.code) === 0 && res.data && res.data.summary) self.publishImpact.summary = res.data.summary;
+                        else self.publishImpact.error = (res && res.msg) || self.publishImpactText.loadFailed;
+                    })
+                    .catch(function () {
+                        if (request === self._publishImpactSeq) self.publishImpact.error = self.publishImpactText.loadFailed;
+                    })
+                    .finally(function () {
+                        if (request !== self._publishImpactSeq) return;
+                        self.publishImpact.loading = false;
+                        // 加载时「确认发布」是禁用的，焦点先在对话框上；摘要到了再移到确认按钮（Enter 即发布，Esc 取消）
+                        self.$nextTick(function () {
+                            var button = document.querySelector('[data-testid="blox-publish-impact-confirm"]');
+                            if (button && self.publishImpact.open) button.focus();
+                        });
+                    });
+                return answer;
+            },
+
+            answerPublishImpact(confirmed) {
+                // 与编辑器其它对话框一样登记在 BloxDialogFocus：Esc / Tab 由它处理，关闭后焦点回到「发布」按钮
+                var root = document.querySelector('[data-testid="blox-publish-impact-dialog"]');
+                if (root) this.releaseDialog(root);
+                var resolve = this._publishImpactResolve;
+                this._publishImpactResolve = null;
+                this._publishImpactSeq++;
+                this.publishImpact = { open: false, loading: false, kind: '', summary: null, error: '' };
+                if (resolve) resolve(confirmed === true);
+            },
+
+            publishImpactFormat(key, params) {
+                var text = (this.publishImpactText || {})[key] || '';
+                Object.keys(params || {}).forEach(function (name) { text = text.split(':' + name).join(String(params[name])); });
+                return text;
+            },
+
+            publishImpactLanguageNote() {
+                var summary = this.publishImpact.summary || {};
+                if (this.publishImpact.kind === 'home') return summary.first_publish ? this.publishImpactText.firstPublish : '';
+                var note = summary.all_languages ? this.publishImpactText.templateAllLanguages : this.publishImpactText.templateOneLanguage;
+                return summary.counts_complete === false ? note + ' ' + this.publishImpactText.countsPartial : note;
+            },
+
+            /** 首页：有自己改动的语言；产品模板：作用域里的语言与各语言发布后使用它的产品数 */
+            publishImpactLanguageRows() {
+                var self = this;
+                var summary = this.publishImpact.summary || {};
+                return (Array.isArray(summary.languages) ? summary.languages : []).map(function (row) {
+                    var text = row.label || row.code;
+                    if (self.publishImpact.kind !== 'home' && row.products !== null && typeof row.products !== 'undefined') {
+                        text += ' · ' + self.publishImpactFormat('productsUsing', { n: row.products });
+                    }
+                    return { code: row.code, text: text };
+                });
+            },
+
+            publishImpactSharedLines() {
+                var self = this;
+                var summary = this.publishImpact.summary || {};
+                if (this.publishImpact.kind !== 'home') {
+                    return (Array.isArray(summary.components) ? summary.components : []).map(function (component) {
+                        return self.publishImpactFormat(component.elsewhere > 0 ? 'componentShared' : 'componentOnlyHere',
+                            { name: component.name, n: component.elsewhere });
+                    });
+                }
+                if (!summary.shared_changed) return [];
+                if (summary.first_publish) return [this.publishImpactText.firstPublishShared];
+                var lines = (Array.isArray(summary.shared) ? summary.shared : []).map(function (item) {
+                    var change = (self.publishImpactText.changes || {})[item.change] || item.change;
+                    var fields = Array.isArray(item.fields) && item.fields.length ? ' (' + item.fields.join(', ') + ')' : '';
+                    return item.label + ' · ' + change + fields;
+                });
+                if (summary.shared_more > 0) lines.push(this.publishImpactFormat('sharedMore', { n: summary.shared_more }));
+                return lines;
+            },

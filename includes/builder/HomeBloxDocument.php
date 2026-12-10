@@ -144,6 +144,25 @@ public static function isActive(): bool
     {
         return self::readStoredDocument(self::PUBLISHED_KEY) ?? self::load();
     }
+
+    /**
+     * 发布确认框用（2.4.0 第 03 项）：编辑器当前内容按发布同一条整理路径（含按语言写回）得到将要上线的
+     * sections，**不写库**。基线版本对不上时与发布一样抛冲突。
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    public static function sectionsForPublish(string $blocksJson, string $baseRevision = ''): array
+    {
+        [, $trustedJson] = self::trustedBaseline($baseRevision);
+        return self::prepareDocument($blocksJson, true, $trustedJson)['sections'];
+    }
+
+    /** 线上的发布版本；从未发布过返回 null（与 loadPublished() 不同，不回退到草稿）。 @return array<int,array<string,mixed>>|null */
+    public static function publishedSections(): ?array
+    {
+        $published = self::readStoredDocument(self::PUBLISHED_KEY);
+        return $published === null ? null : $published['sections'];
+    }
 /**
      * Publishes the current draft atomically and keeps the previous publication
      * as a bounded rollback point.

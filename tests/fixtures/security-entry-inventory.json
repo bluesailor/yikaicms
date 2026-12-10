@@ -186,6 +186,7 @@
                 "convert_about",
                 "product_picker",
                 "publish",
+                "publish_summary",
                 "rollback"
             ]
         },
@@ -222,6 +223,7 @@
                 "prepare_insert",
                 "preview_impact",
                 "publish",
+                "publish_summary",
                 "save_area_copy",
                 "save_draft",
                 "save_section"

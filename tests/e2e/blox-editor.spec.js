@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { confirmPublishImpact } = require('./helpers');
 const { requestForm } = require('./request-form');
 const {
   addTemporaryHeading,
@@ -1517,8 +1518,8 @@ test('publish saves the current document before activating it @ci', async ({ pag
   await page.getByTestId('blox-add-section-1').click();
   await expect(page.getByTestId('blox-dirty')).toBeVisible();
   await expect(page.getByTestId('blox-publish')).toBeEnabled();
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByTestId('blox-publish').click();
+  await confirmPublishImpact(page);
   await expectClean(page);
 
   expect(submitted.action).toBe('publish');

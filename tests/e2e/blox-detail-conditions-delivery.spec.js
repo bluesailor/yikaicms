@@ -1,7 +1,7 @@
 const { test, expect } = require('./site-diagnostics');
 const { execFileSync } = require('child_process');
 const path = require('path');
-const { waitPreviewSettled, addTemporaryHeading, frame } = require('./helpers');
+const { waitPreviewSettled, addTemporaryHeading, frame, confirmPublishImpact } = require('./helpers');
 const { requestForm } = require('./request-form');
 
 // 第五轮：交付闭环。条件 → 保存 → 发布 → 前台结果（含主题默认与不应用），产品、文章、非默认语言各走一遍；
@@ -75,7 +75,7 @@ async function closure(page, visitor, { kind, language, name }) {
   await expect(page.getByTestId('blox-diagnose-verdict')).toContainText('会命中本模板');
   expect((await api(page, 'save_draft', () => page.getByTestId('blox-save').click())).code).toBe(0);
   const link = await frontLink(page, contentId);
-  expect((await api(page, 'publish', () => page.getByTestId('blox-publish-template').click())).code).toBe(0);
+  expect((await api(page, 'publish', async () => { await page.getByTestId('blox-publish-template').click(); await confirmPublishImpact(page); })).code).toBe(0);
 
   await visitor.goto(link);
   await expect(visitor.locator(`${marker}[data-template-id="${id}"]`), '发布后前台命中本模板').toHaveCount(1);
@@ -103,7 +103,7 @@ async function closure(page, visitor, { kind, language, name }) {
   await expect(visitor.getByText(editedText, { exact: true })).toBeVisible();
   await reopen(page, id, kind);
   await page.getByTestId('blox-cond-remove-include-0').click();
-  expect((await api(page, 'publish', () => page.getByTestId('blox-publish-template').click())).code).toBe(0);
+  expect((await api(page, 'publish', async () => { await page.getByTestId('blox-publish-template').click(); await confirmPublishImpact(page); })).code).toBe(0);
   await visitor.goto(link);
   await expect(visitor.locator(marker), '不应用：没有自定义模板输出').toHaveCount(0);
   const unapplied = JSON.parse(JSON.parse(run('read', id)).published_data).settings.detail_template;

@@ -6,7 +6,7 @@
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { frame, observeConsole, observeUnsafeWrites, expectClean, undo, performPreviewUpdate, waitPreviewSettled } = require('./helpers');
+const { frame, observeConsole, observeUnsafeWrites, expectClean, undo, performPreviewUpdate, waitPreviewSettled, confirmPublishImpact } = require('./helpers');
 const { requestForm } = require('./request-form');
 
 const fixture = (action) => JSON.parse(execFileSync(process.env.PHP_BINARY || 'php',
@@ -78,6 +78,7 @@ test('homepage products are picked and ordered per language through draft, reope
     const published = page.waitForResponse(r => new URL(r.url()).pathname === '/admin/blox_home_api.php'
       && r.request().method() === 'POST' && requestForm(r.request()).get('action') === 'publish', { timeout: 15000 });
     await page.getByTestId('blox-publish').click();
+    await confirmPublishImpact(page);
     expect((await (await published).json()).code).toBe(0);
     await expectClean(page);
   };

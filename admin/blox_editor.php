@@ -329,8 +329,15 @@ if ($isHomeBlox) {
     }
     if ($templateType === 'product-detail') {
         $languages = availableLanguages();
-        $storedScope = BloxDocumentPipeline::decode($initBlocks)['settings']['product_template'] ?? [];
-        $requestedLanguage = get('product_lang', (string) ($storedScope['lang'] ?? config('site_lang', 'zh-CN')));
+        $storedSettings = BloxDocumentPipeline::decode($initBlocks)['settings'];
+        $storedScope = $storedSettings['product_template'] ?? [];
+        // 作用域语言：v2 的 detail_template 是权威条件，只有 v2 没指定语言时才看 v1 镜像；
+        // '' = 全部语言，此时默认用站点默认语言预览（编辑器顶栏可切换，2.4.0）
+        $productScopeLanguage = (string) ($storedSettings['detail_template']['lang'] ?? '');
+        if ($productScopeLanguage === '' && !array_key_exists('detail_template', $storedSettings)) {
+            $productScopeLanguage = (string) ($storedScope['lang'] ?? '');
+        }
+        $requestedLanguage = get('product_lang', $productScopeLanguage !== '' ? $productScopeLanguage : (string) config('site_lang', 'zh-CN'));
         $productPreviewLanguage = is_string($requestedLanguage) && isset($languages[$requestedLanguage])
             ? $requestedLanguage : (string) config('site_lang', 'zh-CN');
         $canReadDetailSamples = hasPermission('edit_product');
@@ -339,6 +346,18 @@ if ($isHomeBlox) {
             static fn(array $row): bool => ($row['lang'] ?? '') === $productPreviewLanguage
         )) : [];
         $productPreviewId = (int) ($productPreviewItems[0]['id'] ?? 0);
+        // 切换预览语言时带着原样品（?sample=）：换到这种语言里同一翻译组的那条产品，没有译文才退回第一条
+        $requestedSample = $canReadDetailSamples && getInt('sample') > 0 ? productModel()->find(getInt('sample')) : null;
+        if (is_array($requestedSample)) {
+            $requestedGroup = (int) ($requestedSample['translation_group_id'] ?? 0) ?: (int) $requestedSample['id'];
+            foreach ($productPreviewItems as $previewItem) {
+                $itemGroup = (int) ($previewItem['translation_group_id'] ?? 0) ?: (int) $previewItem['id'];
+                if ((int) $previewItem['id'] === (int) $requestedSample['id'] || $itemGroup === $requestedGroup) {
+                    $productPreviewId = (int) $previewItem['id'];
+                    break;
+                }
+            }
+        }
         $previewEndpoint = '/admin/blox_preview.php?product_template=1&_lang=' . rawurlencode($productPreviewLanguage) . '&template_id=' . (int) $templateId;
         // TASK-006：完整条件面板的"分类"目标（产品＝产品分类；一次查表，面板内不再查库）
         $conditionContentType = 'product';
@@ -1333,6 +1352,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
     <?php require __DIR__ . '/blox_editor/partials/workspace.php'; ?>
     <?php require __DIR__ . '/blox_editor/partials/overlays.php'; ?>
     <?php require __DIR__ . '/blox_editor/partials/command-palette.php'; ?>
+    <?php require __DIR__ . '/blox_editor/partials/publish-impact-dialog.php'; ?>
     <?php if (hasPermission('media')) { $imageEditScriptDefer = true; require __DIR__ . '/includes/image_edit_modal.php'; unset($imageEditScriptDefer); } ?>
 
     <script>
@@ -1354,6 +1374,12 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 'treeContainer' => __('blox_tree_container'), 'colWord' => __('blox_col_word'),
                 'loopChildInvalid' => __('blox_loop_child_invalid'), 'colFullWidth' => __('blox_col_full_width'),
                 'saveConflict' => __('blox_save_conflict'),
+                // 列在当前预览设备上的实际宽度从哪里来（column-span-methods effectiveColumnSpan）
+                'colSpanSource' => [
+                    'own' => __('blox_col_src_own'), 'desktop' => __('blox_inherit_desktop'),
+                    'stack' => __('blox_col_src_stack'), 'tablet_stack' => __('blox_col_src_tablet_stack'),
+                    'equal' => __('blox_col_src_equal'), 'full' => __('blox_col_src_full'),
+                ],
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             cmdText: <?php require __DIR__ . '/blox_editor/partials/command-palette-text.php'; ?>,
             sections: <?php echo $initBlocks; ?>,
@@ -1495,6 +1521,19 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             previewEndpoint: "<?php echo BasePath::url($previewEndpoint); ?>",
             productTemplateMode: <?= $templateId && $templateType === 'product-detail' ? 'true' : 'false' ?>,
             productPreviewId: <?= $productPreviewId ?>,
+            // 2.4.0 第 03/04 项：产品模板顶栏的预览语言、作用域摘要与前台草稿预览
+            productPreviewLanguage: <?= json_encode($productPreviewLanguage, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            productPreviewLanguageBase: <?= json_encode(BasePath::url(BloxAreaEditorTarget::withReturnTo('/admin/blox_editor.php?template=' . (int) $templateId, $editorReturnTo)), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            templateContextText: <?= json_encode([
+                'languages' => availableLanguages(),
+                'allProducts' => __('blox_scope_all_products'),
+                'products' => __('blox_scope_products_n'),
+                'categories' => __('blox_scope_categories_n'),
+                'excluded' => __('blox_scope_excluded_n'),
+                'noTargets' => __('blox_scope_no_targets'),
+                'notInScope' => __('blox_scope_not_in_scope'),
+                'previewOutOfScope' => __('blox_preview_out_of_scope'),
+            ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             articleTemplateMode: <?= $templateId && $templateType === 'article-detail' ? 'true' : 'false' ?>,
             articlePreviewId: <?= $articlePreviewId ?>,
             previewContext: <?php echo json_encode($initialPreviewContext, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
@@ -2434,6 +2473,40 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             impactKey: '',
             impactError: '',
             impactAbort: null,
+            // 2.4.0 第 03 项：首页与产品详情模板的发布确认框（publish-impact-dialog.php）
+            publishImpact: { open: false, loading: false, kind: '', summary: null, error: '' },
+            _publishImpactResolve: null,
+            _publishImpactSeq: 0,
+            publishImpactText: <?php echo json_encode([
+                'title' => __('blox_publish_impact_title'),
+                'homeNote' => __('blox_publish_impact_home_note'),
+                'templateNote' => __('blox_publish_impact_template_note'),
+                'loading' => __('blox_publish_impact_loading'),
+                'loadFailed' => __('blox_publish_impact_load_failed'),
+                'languagesHeading' => __('blox_publish_impact_languages'),
+                'sharedHeading' => __('blox_publish_impact_shared'),
+                'homeSharedNote' => __('blox_publish_impact_home_shared_note'),
+                'templateSharedNote' => __('blox_publish_impact_template_shared_note'),
+                'noLanguageChanges' => __('blox_publish_impact_no_language_changes'),
+                'noShared' => __('blox_publish_impact_no_shared'),
+                'firstPublish' => __('blox_publish_impact_first_publish'),
+                'firstPublishShared' => __('blox_publish_impact_first_publish_shared'),
+                'templateAllLanguages' => __('blox_publish_impact_template_all_languages'),
+                'templateOneLanguage' => __('blox_publish_impact_template_one_language'),
+                'countsPartial' => __('blox_publish_impact_counts_partial'),
+                'productsUsing' => __('blox_publish_impact_products_using'),
+                'componentShared' => __('blox_publish_impact_component_shared'),
+                'componentOnlyHere' => __('blox_publish_impact_component_only_here'),
+                'sharedMore' => __('blox_publish_impact_shared_more'),
+                'changes' => [
+                    'added' => __('blox_publish_impact_change_added'),
+                    'removed' => __('blox_publish_impact_change_removed'),
+                    'changed' => __('blox_publish_impact_change_changed'),
+                    'order' => __('blox_publish_impact_change_order'),
+                ],
+                'cancel' => __('admin_cancel'),
+                'confirm' => __('blox_publish_impact_confirm'),
+            ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
             impactTexts: <?php echo json_encode([
                 'failed' => __('blox_impact_failed'),
                 'timeout' => __('blox_impact_timeout'),
@@ -3249,9 +3322,24 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                     this.toast(this.homeText.publishRequiresSaved);
                     return;
                 }
-                var message = action === "publish" ? this.homeText.publishConfirm : this.homeText.rollbackConfirm;
-                if (!window.confirm(message)) return;
+                if (action === "publish") {
+                    // 2.4.0 第 03 项：发布前列出受影响的语言与共享改动（首页各语言共用一份文档）；取消不写任何东西
+                    var homeSelf = this;
+                    this.flushHistory(true);
+                    var summaryBody = new URLSearchParams();
+                    summaryBody.set("blocks_data", this.documentData());
+                    summaryBody.set("base_revision", this.baseRevision);
+                    this.confirmPublishImpact("home", this.endpoint, summaryBody).then(function (confirmed) {
+                        if (confirmed) homeSelf.runHomeAction(action);
+                    });
+                    return;
+                }
+                if (!window.confirm(this.homeText.rollbackConfirm)) return;
+                this.runHomeAction(action);
+            },
 
+            runHomeAction(action) {
+                if (!this.homeMode || this.homeActionBusy) return;
                 var self = this;
                 var savedData = null;
                 var payload = "";
@@ -3313,11 +3401,24 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                     this.blockForInvalidConditions();
                     return;
                 }
+                <?php if ($templateType === 'product-detail'): ?>
+                // 2.4.0 第 03 项：产品详情模板发布前列出作用域语言、各语言会用它的产品数与引用的共享组件
+                this.confirmPublishImpact("product-template", (window.YK_BASE || "") + "/admin/blox_template_api.php", this.publishCheckBody(payload, condition))
+                    .then(function (confirmed) {
+                        if (confirmed) self.startTemplatePublish(payload, savedData, condition);
+                    });
+                <?php else: ?>
                 var replaceThemeArea = "<?php echo e($replaceThemeAreaOnPublish); ?>";
                 var publishConfirm = replaceThemeArea
                     ? this.uiText.tplPublishReplaceConfirm
                     : (this.uiText.tplAreaLanguagePublishConfirm || this.uiText.tplPublishConfirm);
                 if (!confirm(publishConfirm)) return;
+                this.startTemplatePublish(payload, savedData, condition);
+                <?php endif; ?>
+            },
+
+            startTemplatePublish(payload, savedData, condition) {
+                var self = this;
                 this.saving = true;
                 // 发布是独立动作：按钮显示"发布中…"，不能和"保存中"共用同一个态
                 this.templateActionBusy = true;
@@ -3668,6 +3769,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 <?php endif; ?>
                 body.set("base_revision", this.baseRevision);
                 body.set("_token", this.csrf);
+                // 返回整条 Promise：产品模板「前台预览」要等保存落库后再打开（condition-methods openProductDraftPreview）
                 fetch(this.endpoint, { method: "POST", body: body })
                     .then(function(r) {
                         if (r.status === 409) return { code: 409 };

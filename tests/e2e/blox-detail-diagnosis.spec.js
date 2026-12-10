@@ -1,7 +1,7 @@
 const { test, expect } = require('./site-diagnostics');
 const { execFileSync } = require('child_process');
 const path = require('path');
-const { waitPreviewSettled } = require('./helpers');
+const { waitPreviewSettled, confirmPublishImpact } = require('./helpers');
 const { requestForm } = require('./request-form');
 
 const fixture = (action, id = '') => execFileSync(process.env.PHP_BINARY || 'php',
@@ -18,6 +18,7 @@ async function command(page, action, button) {
   const response = page.waitForResponse((r) => new URL(r.url()).pathname === '/admin/blox_template_api.php'
     && requestForm(r.request()).get('action') === action);
   await page.getByTestId(button).click();
+  if (action === 'publish') await confirmPublishImpact(page);
   expect((await (await response).json()).code).toBe(0);
 }
 

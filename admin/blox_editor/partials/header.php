@@ -838,6 +838,26 @@ declare(strict_types=1);
         <?php // 窄屏顶栏放不下类型徽标（会挤压按钮）：类型改在这里出现，保证小屏也知道在编辑哪种模板 ?>
         <span class="sm:hidden shrink-0 inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600" data-testid="blox-editor-type-badge-compact"><?= e($editorTypeBadge ?? __('blox_editor_type_product_detail')) ?></span>
         <span class="shrink-0 font-medium text-gray-900"><?= e(__('blox_preview_content')) ?></span>
+        <?php
+        // 2.4.0 执行单第 03 项：预览语言、样品与模板作用域一眼可见。
+        // 预览语言决定样品清单与画布语言；换语言 = 以该语言重开编辑器（带着同一翻译组的样品）。
+        // 不在模板作用域里的语言照样能预览，但标明「不在作用域」——发布后这种语言的产品不会用这份模板。
+        $productPreviewLanguages = enabledLanguages();
+        if (!isset($productPreviewLanguages[$productPreviewLanguage])) {
+            $productPreviewLanguages[$productPreviewLanguage] = availableLanguages()[$productPreviewLanguage] ?? $productPreviewLanguage;
+        }
+        ?>
+        <label class="shrink-0 inline-flex items-center gap-1.5">
+            <span class="text-gray-500"><?= e(__('blox_preview_language')) ?></span>
+            <select data-testid="product-template-preview-language" class="border border-gray-300 rounded px-2 py-1.5"
+                    :value="productPreviewLanguage"
+                    @change="switchProductPreviewLanguage($event.target.value); $event.target.value = productPreviewLanguage">
+                <?php foreach ($productPreviewLanguages as $previewLangCode => $previewLangLabel): ?>
+                <option value="<?= e((string) $previewLangCode) ?>" <?= $previewLangCode === $productPreviewLanguage ? 'selected' : '' ?>
+                        x-text="productPreviewLanguageOptionText(<?= e(json_encode((string) $previewLangCode)) ?>, <?= e(json_encode((string) $previewLangLabel, JSON_UNESCAPED_UNICODE)) ?>)"><?= e((string) $previewLangLabel) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
         <label class="min-w-0 flex-1 sm:max-w-md">
             <span class="sr-only"><?= e(__('blox_product_preview')) ?></span>
             <select x-model="productPreviewId" @change="schedulePreview()" data-testid="product-template-preview" class="w-full border border-gray-300 rounded px-2 py-1.5">
@@ -852,6 +872,14 @@ declare(strict_types=1);
                 </optgroup>
                 </select>
         </label>
+        <span class="min-w-0 inline-flex items-center gap-1 text-gray-500" data-testid="product-template-scope-summary"
+              :data-scope-lang="productTemplateScopeLang()" :data-in-scope="productPreviewLanguageInScope(productPreviewLanguage) ? '1' : '0'">
+            <i class="ti ti-target" aria-hidden="true"></i>
+            <span class="shrink-0"><?= e(__('blox_template_scope')) ?></span>
+            <span class="min-w-0 truncate font-medium text-gray-700" x-text="templateScopeSummary()"></span>
+            <span x-show="!productPreviewLanguageInScope(productPreviewLanguage)" x-cloak data-testid="product-template-preview-out-of-scope"
+                  class="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700" x-text="templateContextText.previewOutOfScope"></span>
+        </span>
         <span class="min-w-0 truncate text-gray-500"><?= e((string) ($page['name'] ?? '')) ?></span>
     </div>
     <details class="border-b border-gray-200 bg-white px-4 py-2 text-sm" data-testid="product-template-settings">

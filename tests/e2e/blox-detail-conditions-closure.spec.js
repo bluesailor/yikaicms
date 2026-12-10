@@ -96,6 +96,7 @@ test('unfinished condition edits stay unsaved, survive undo and recovery, and ne
     await page.waitForTimeout(800);
     expect(submits.map((item) => item.action), '非法条件不得发出保存或发布请求').toEqual([]);
     expect(dialogs, '非法条件不应先要求确认发布').toEqual([]);
+    await expect(page.getByTestId('blox-publish-impact-dialog'), '非法条件也不打开发布影响确认框').toHaveCount(0);
     expect(storedScope(id).priority).toBe(0);
 
     // 撤销/重做：非法中间态要原样回来，不能变成看似合法的值
