@@ -3182,6 +3182,47 @@
             },
 
             /** 前台草稿预览只对真实样品：合成样本（缺字段/零值等）没有前台地址 */
+            productDraftPreviewAvailable() {
+                var sample = parseInt(this.productPreviewId, 10);
+                return sample > 0 && String(sample) === String(this.productPreviewId);
+            },
+
+            productDraftPreviewUrl() {
+                return this.productDraftPreviewBase + '&product=' + parseInt(this.productPreviewId, 10);
+            },
+
+            /**
+             * 前台预览看的是**已保存的草稿**：有未保存改动先存一次，存成功再打开。
+             * 窗口先同步开出来（异步回调里再开会被拦截），存失败就关掉，不让作者误以为看到的是新改动。
+             */
+            openProductDraftPreview() {
+                if (!this.productDraftPreviewAvailable()) return;
+                var self = this;
+                var url = this.productDraftPreviewUrl();
+                var win = window.open('about:blank', '_blank');
+                if (win) {
+                    try { win.opener = null; } catch (error) { /* 跨源时不可写，忽略 */ }
+                }
+                var go = function () {
+                    if (win && !win.closed) win.location.href = url;
+                    else window.open(url, '_blank', 'noopener');
+                };
+                if (!this.dirty) { go(); return; }
+                var saving = this.save();
+                if (!saving || typeof saving.then !== 'function') {
+                    if (win) win.close();
+                    return;
+                }
+                saving.then(function () {
+                    if (self.dirty || self.saveOutcome === 'failed') {
+                        if (win) win.close();
+                        self.toast(self.templateContextText.frontPreviewSaveFirst);
+                        return;
+                    }
+                    go();
+                });
+            },
+
             /** 面板不编辑、但提交必须原样保留的字段（来自已保存基线，避免 source/lang 漂移）。 */
             conditionScopeBase() {
                 var base = this.conditionBase || {};

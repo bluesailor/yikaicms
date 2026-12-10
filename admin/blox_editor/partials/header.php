@@ -872,6 +872,14 @@ declare(strict_types=1);
                 </optgroup>
                 </select>
         </label>
+        <?php // 2.4.0 第 04 项：用选定样品在真实前台看这份草稿（登录态、只读询价、不进缓存）；合成样本没有前台页 ?>
+        <button type="button" data-testid="product-template-front-preview"
+                class="shrink-0 inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1.5 text-gray-700 hover:border-blue-400 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="!productDraftPreviewAvailable()"
+                :title="productDraftPreviewAvailable() ? templateContextText.frontPreviewTip : templateContextText.frontPreviewUnavailable"
+                @click="openProductDraftPreview()">
+            <i class="ti ti-external-link" aria-hidden="true"></i><?= e(__('blox_product_front_preview')) ?>
+        </button>
         <span class="min-w-0 inline-flex items-center gap-1 text-gray-500" data-testid="product-template-scope-summary"
               :data-scope-lang="productTemplateScopeLang()" :data-in-scope="productPreviewLanguageInScope(productPreviewLanguage) ? '1' : '0'">
             <i class="ti ti-target" aria-hidden="true"></i>

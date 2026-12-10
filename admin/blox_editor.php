@@ -1524,6 +1524,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             // 2.4.0 第 03/04 项：产品模板顶栏的预览语言、作用域摘要与前台草稿预览
             productPreviewLanguage: <?= json_encode($productPreviewLanguage, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             productPreviewLanguageBase: <?= json_encode(BasePath::url(BloxAreaEditorTarget::withReturnTo('/admin/blox_editor.php?template=' . (int) $templateId, $editorReturnTo)), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            productDraftPreviewBase: <?= json_encode(BasePath::url('/admin/product_template_preview.php?template=' . (int) $templateId), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             templateContextText: <?= json_encode([
                 'languages' => availableLanguages(),
                 'allProducts' => __('blox_scope_all_products'),
@@ -1533,6 +1534,9 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 'noTargets' => __('blox_scope_no_targets'),
                 'notInScope' => __('blox_scope_not_in_scope'),
                 'previewOutOfScope' => __('blox_preview_out_of_scope'),
+                'frontPreviewTip' => __('blox_product_front_preview_tip'),
+                'frontPreviewUnavailable' => __('blox_product_front_preview_unavailable'),
+                'frontPreviewSaveFirst' => __('blox_product_front_preview_save_first'),
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             articleTemplateMode: <?= $templateId && $templateType === 'article-detail' ? 'true' : 'false' ?>,
             articlePreviewId: <?= $articlePreviewId ?>,
@@ -3770,7 +3774,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 body.set("base_revision", this.baseRevision);
                 body.set("_token", this.csrf);
                 // 返回整条 Promise：产品模板「前台预览」要等保存落库后再打开（condition-methods openProductDraftPreview）
-                fetch(this.endpoint, { method: "POST", body: body })
+                return fetch(this.endpoint, { method: "POST", body: body })
                     .then(function(r) {
                         if (r.status === 409) return { code: 409 };
                         if (self.authExpiredResponse(r)) return { code: "auth" };

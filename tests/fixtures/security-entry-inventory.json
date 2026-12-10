@@ -570,6 +570,9 @@
                 "save"
             ]
         },
+        "admin/product_template_preview.php": {
+            "action_candidates": []
+        },
         "admin/profile.php": {
             "action_candidates": [
                 "change_password",

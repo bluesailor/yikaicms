@@ -9,7 +9,10 @@
  *   2. 实例上按语言覆盖（「产品详情」标题）；
  *   3. 直接写死在模板里的文字（交货说明）——它在英文、日文页上仍是中文，是要记录的例外。
  *
- * 只在一次性测试站点上运行。用法：php tests/e2e/product-template-sample-fixture.php seed|state
+ * 只在一次性测试站点上运行。用法：php tests/e2e/product-template-sample-fixture.php seed|state|draft|clear-draft|forms
+ *   draft        第 04 项：给样板模板存一份未发布的草稿（顶部多一段带标记的文字，副标题换成型号），已发布版本不动
+ *   clear-draft  草稿还原成已发布版本
+ *   forms        表单提交（询盘）总行数，用来证明预览里不会提交真实询盘
  */
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
@@ -279,6 +282,30 @@ switch ($action) {
         }
         echo $json($state + ['urls' => $urls, 'scope' => DetailTemplateResolver::normalizeScope($published['settings']['detail_template'] ?? null),
             'draft_scope' => BloxDocumentPipeline::decode((string) $row['draft_data'])['settings']['detail_template'] ?? null]);
+        break;
+
+    case 'draft':
+        if ($state === []) throw new RuntimeException('Seed first');
+        $row = bloxTemplateModel()->findForExport((int) $state['template']);
+        $document = BloxDocumentPipeline::decode((string) $row['published_data']);
+        $marker = 'S04 草稿标记：只有登录的编辑者能看到';
+        array_unshift($document['sections'][0]['columns'][0]['elements'],
+            ['id' => 'el_s04_marker', 'type' => 'text', 'data' => ['html' => '<p>' . $marker . '</p>']]);
+        $processed = BloxDocumentPipeline::process($json($document), 'template');
+        bloxTemplateModel()->updateDraft((int) $state['template'], $processed['json'], (array) ($processed['requirements'] ?? []));
+        HtmlCache::invalidate();
+        echo $json(['marker' => $marker]);
+        break;
+
+    case 'clear-draft':
+        if ($state === []) throw new RuntimeException('Seed first');
+        db()->execute('UPDATE ' . DB_PREFIX . 'blox_templates SET draft_data = published_data WHERE id = ?', [(int) $state['template']]);
+        HtmlCache::invalidate();
+        echo $json(['ok' => true]);
+        break;
+
+    case 'forms':
+        echo $json(['count' => (int) db()->fetchColumn('SELECT COUNT(*) FROM ' . DB_PREFIX . 'forms')]);
         break;
 
     default:

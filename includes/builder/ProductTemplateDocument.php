@@ -28,7 +28,74 @@ final class ProductTemplateDocument
     {
         // 前台「主题默认预览」走常量（product.php 已在那条路径上禁用交互），
         // 画布预览走标记：两者都是预览，都不许落真实数据。
-        return self::$preview || (defined('YK_PRODUCT_NATIVE_PREVIEW') && YK_PRODUCT_NATIVE_PREVIEW === true);
+        // 2.4.0 起还有登录态前台草稿预览（见 draftPreviewContext）：同样只读。
+        return self::$preview || (defined('YK_PRODUCT_NATIVE_PREVIEW') && YK_PRODUCT_NATIVE_PREVIEW === true)
+            || self::draftPreviewContext() !== null;
+    }
+
+    /**
+     * 登录态前台草稿预览（2.4.0 第 04 项）的上下文：只由 admin/product_template_preview.php 设常量，
+     * 且必须有后台会话——常量被别处误设、或会话已失效时一律当作不存在，前台照常走已发布模板。
+     *
+     * @return array{template_id:int,name:string,draft:string,scope:?array}|null
+     */
+    public static function draftPreviewContext(): ?array
+    {
+        if (!defined('YK_PRODUCT_TEMPLATE_DRAFT_PREVIEW') || empty($_SESSION['admin_id'])) {
+            return null;
+        }
+        $context = constant('YK_PRODUCT_TEMPLATE_DRAFT_PREVIEW');
+        if (!is_array($context) || (int) ($context['template_id'] ?? 0) <= 0 || !is_string($context['draft'] ?? null)) {
+            return null;
+        }
+        return [
+            'template_id' => (int) $context['template_id'],
+            'name' => (string) ($context['name'] ?? ''),
+            'draft' => $context['draft'],
+            'scope' => is_array($context['scope'] ?? null) ? $context['scope'] : null,
+        ];
+    }
+
+    /**
+     * 用模板草稿渲染这条产品（不经条件判定：作者点名要看这份草稿）。草稿没有可见输出时返回 ''，
+     * product.php 退回主题默认页面，与已发布模板同一约定。
+     *
+     * @param array<string,mixed> $input 控制器返回值（见 normalizeContext）
+     * @param array{template_id:int,name:string,draft:string,scope:?array} $preview
+     */
+    public static function renderDraftPreview(array $input, array $preview): string
+    {
+        $context = self::normalizeContext($input);
+        try {
+            $html = self::withProduct($context, static fn(): string => BlockRenderer::render($preview['draft']));
+            if (!BlockRenderer::hasMeaningfulOutput($html)) return '';
+            return '<div class="yk-blox-product-detail" data-template-id="' . $preview['template_id'] . '" data-template-draft="1">'
+                . $html . '</div>';
+        } catch (Throwable $e) {
+            error_log('[product-template] Draft preview render failed: ' . $e->getMessage());
+            return '';
+        }
+    }
+
+    /**
+     * 按草稿条件，发布后这条产品会怎样（预览横幅用）。判定交给 DetailTemplateProvider::diagnoseFor()，
+     * 与条件面板「诊断」同一引擎，不另写匹配。
+     *
+     * @param array<string,mixed> $product 产品行
+     * @param array{template_id:int,name:string,draft:string,scope:?array} $preview
+     * @return array{verdict:string,decided_template_id:int}
+     */
+    public static function draftPreviewVerdict(array $product, array $preview): array
+    {
+        if ($preview['scope'] === null) {
+            return ['verdict' => 'no_scope', 'decided_template_id' => 0];
+        }
+        $diagnosis = DetailTemplateProvider::diagnoseFor('product', $product, $preview['template_id'], $preview['scope']);
+        $winner = is_array($diagnosis['winner'] ?? null) ? $diagnosis['winner'] : [];
+        return [
+            'verdict' => (string) ($diagnosis['verdict'] ?? ''),
+            'decided_template_id' => (int) ($winner['decided_template_id'] ?? 0),
+        ];
     }
 
     public static function withProduct(array $product, callable $render): string

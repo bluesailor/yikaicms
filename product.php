@@ -10,7 +10,11 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/init.php';
 
 $isNativeProductPreview = defined('YK_PRODUCT_NATIVE_PREVIEW') && YK_PRODUCT_NATIVE_PREVIEW === true;
-if (!$isNativeProductPreview) HtmlCache::start(600);
+// 2.4.0 第 04 项：登录态前台草稿预览（admin/product_template_preview.php）。与主题默认预览一样：
+// 不进整页缓存、不跳登记网址、不加浏览量、询价只读；只是正文换成选定模板的草稿。
+$productTemplateDraftPreview = ProductTemplateDocument::draftPreviewContext();
+$isAdminProductPreview = $isNativeProductPreview || $productTemplateDraftPreview !== null;
+if (!$isAdminProductPreview) HtmlCache::start(600);
 
 $productId = getInt('id');
 $slug = trim((string) get('slug', ''));
@@ -30,12 +34,12 @@ if ($productId <= 0) {
 
 // 数据装配交给 ProductDetailController：产品载入、浏览量自增、分类/相关/上下篇、
 // 图片组与规格解析。与 detail.php / article.php 同款、逻辑由 ProductDetailControllerTest 守护。
-if (!$isNativeProductPreview) redirectToRegisteredUrl('product', $productId);   // 旧地址 301 到登记网址
+if (!$isAdminProductPreview) redirectToRegisteredUrl('product', $productId);   // 旧地址 301 到登记网址
 require_once __DIR__ . '/controllers/detail/ProductDetailController.php';
 require_once __DIR__ . '/includes/InquiryAttribution.php';
 require_once __DIR__ . '/includes/product_inquiry_cta.php';
 require_once __DIR__ . '/includes/product_highlights.php';
-$_vars = (new ProductDetailController())->prepare($productId, !$isNativeProductPreview);
+$_vars = (new ProductDetailController())->prepare($productId, !$isAdminProductPreview);
 if ($_vars === null) {
     header('HTTP/1.1 404 Not Found');
     render404(__('error_product_not_found'));
@@ -44,7 +48,7 @@ if ($_vars === null) {
 // 产品行本身没有这些；extract 后 $_vars 会销毁，故先留一份。
 $productTemplateVars = $_vars;
 // 记下本页条目（hreflang / 语言切换）；请求的语言没有这个产品的译文时 302 到它自己的语言版本
-LocalizedUrl::enter('product', $_vars['product'], $isNativeProductPreview || isset($_GET['preview']));
+LocalizedUrl::enter('product', $_vars['product'], $isAdminProductPreview || isset($_GET['preview']));
 extract($_vars, EXTR_OVERWRITE);
 unset($_vars);
 
@@ -121,13 +125,35 @@ if (!empty($product['price']) && $product['price'] > 0) {
 }
 
 // Native detail markup and its scripts remain an indivisible fallback.
-$productTemplateHtml = $isNativeProductPreview ? '' : ProductTemplateDocument::renderPublished($productTemplateVars);
+$productTemplateHtml = match (true) {
+    $isNativeProductPreview => '',
+    $productTemplateDraftPreview !== null => ProductTemplateDocument::renderDraftPreview($productTemplateVars, $productTemplateDraftPreview),
+    default => ProductTemplateDocument::renderPublished($productTemplateVars),
+};
 unset($productTemplateVars);
 // Collect template assets before the theme emits its head.
 require_once theme_path('layouts/header.php');
 if ($isNativeProductPreview) {
     echo '<div role="status" class="border-b bg-gray-50 px-4 py-3 text-sm text-gray-700" data-testid="product-native-preview">'
         . e(__('blox_product_native_preview_status')) . '</div>';
+}
+if ($productTemplateDraftPreview !== null) {
+    // 草稿预览横幅：说明这是哪份模板的未发布草稿、询价只读，以及按草稿条件发布后这条产品会怎样
+    $draftVerdict = ProductTemplateDocument::draftPreviewVerdict($product, $productTemplateDraftPreview);
+    $draftVerdictText = match ($draftVerdict['verdict']) {
+        'won' => __('blox_tpl_draft_verdict_won'),
+        'native' => __('blox_tpl_draft_verdict_native'),
+        'lost' => __('blox_tpl_draft_verdict_lost', ['id' => (string) $draftVerdict['decided_template_id']]),
+        'conflicted' => __('blox_tpl_draft_verdict_conflicted'),
+        default => __('blox_tpl_draft_verdict_not_used'),
+    };
+    echo '<div role="status" class="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="product-template-draft-preview"'
+        . ' data-template-id="' . (int) $productTemplateDraftPreview['template_id'] . '" data-verdict="' . e($draftVerdict['verdict']) . '"'
+        . ' data-lang="' . e(siteLang()) . '" data-product-id="' . (int) $product['id'] . '">'
+        . '<strong>' . e(__('blox_tpl_draft_title', ['name' => $productTemplateDraftPreview['name']])) . '</strong> '
+        . e(__('blox_tpl_draft_private')) . ' <span data-testid="product-template-draft-verdict">' . e($draftVerdictText) . '</span>'
+        . (trim($productTemplateHtml) === '' ? ' <span data-testid="product-template-draft-empty">' . e(__('blox_tpl_draft_empty')) . '</span>' : '')
+        . '</div>';
 }
 if (trim($productTemplateHtml) !== '') {
     echo $productTemplateHtml;
@@ -298,7 +324,7 @@ if (trim($productTemplateHtml) !== '') {
                             <?php echo __('product_inquiry'); ?>
                         </h3>
                         <form id="inquiryForm" class="space-y-3" enctype="multipart/form-data"
-                              <?php if (!$isNativeProductPreview): ?>method="post" action="/form_submit.php?_lang=<?= e(rawurlencode(siteLang())) ?>"<?php else: ?>data-yk-preview="1"<?php endif; ?>>
+                              <?php if (!$isAdminProductPreview): ?>method="post" action="/form_submit.php?_lang=<?= e(rawurlencode(siteLang())) ?>"<?php else: ?>data-yk-preview="1"<?php endif; ?>>
                             <?= renderFormSecurityFields('product-inquiry') ?>
                             <?php
                             $inquirySecret = defined('ENCRYPT_KEY') ? (string) ENCRYPT_KEY : '';
@@ -308,9 +334,9 @@ if (trim($productTemplateHtml) !== '') {
                             <input type="hidden" name="<?= InquiryAttribution::PAGE_LANG_FIELD ?>" value="<?= e(displayLang()) ?>">
                             <input type="hidden" name="product_sig" value="<?= e(InquiryAttribution::sign((int) $product['id'], displayLang(), $inquirySecret)) ?>">
                             <input type="hidden" name="product_title" value="<?php echo e($product['title']); ?>">
-                            <?php if ($isNativeProductPreview): ?><fieldset disabled class="space-y-3"><?php endif; ?>
+                            <?php if ($isAdminProductPreview): ?><fieldset disabled class="space-y-3"><?php endif; ?>
                             <?= $productInquiryFields ?>
-                            <?php if ($isNativeProductPreview): ?></fieldset><?php endif; ?>
+                            <?php if ($isAdminProductPreview): ?></fieldset><?php endif; ?>
                             <p id="inquiryMsg" class="text-sm text-center hidden" role="status" aria-live="polite"></p>
                         </form>
                         <?= renderFormNonceClientScript() ?>
@@ -582,4 +608,4 @@ echo renderProductInquiryBar($product, trim($productTemplateHtml) !== ''
     : (isset($productInquiryFields) && $productInquiryFields !== ''));
 ?>
 <?php require_once theme_path('layouts/footer.php'); ?>
-<?php if (!$isNativeProductPreview) HtmlCache::end(); ?>
+<?php if (!$isAdminProductPreview) HtmlCache::end(); ?>
