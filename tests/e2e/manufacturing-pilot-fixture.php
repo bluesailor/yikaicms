@@ -10,6 +10,8 @@
  *   worker <任务>            一个执行者把这个任务跑完
  *   undo <任务>              整批撤销
  *   snapshot                 这个包的产品与分类在库里的指纹（按导入键排序；去掉浏览量、更新时间这类计数列）
+ *   product <导入键>         这批导入里的一款：原文行（型号、参数）与英、日译文行（状态、标题、型号、参数、分类及其状态）、日文前台地址
+ *   category-enable <id>     启用分类批次建的某个非默认语言试点分类草稿（前台产品页要求分类启用；分类的审阅与发布见 translation-batches-content）
  *   content                  「试点新闻」栏目下 10 篇文章 + 3 个单页（中文），输出编号
  *   restore                  删掉本夹具建的全部数据与导入包（同一个一次性站点上可以重跑）
  */
@@ -126,6 +128,39 @@ if ($action === 'snapshot') {
     $out(['products' => count($rows), 'categories' => count($cats), 'hash' => hash('sha256', json_encode([$rows, $cats], JSON_UNESCAPED_UNICODE)),
         'models' => count(array_unique(array_column($rows, 'model'))), 'category_ids' => $categoryIds,
         'product_ids' => array_map('intval', array_column($rows, 'id'))]);
+}
+
+if ($action === 'product') {
+    $key = (string) ($argv[2] ?? '');
+    if (!preg_match('/^pilot-sb-[0-9]+$/D', $key)) throw new InvalidArgumentException('bad key');
+    $src = null;
+    foreach (db()->fetchAll("SELECT * FROM {$p}products WHERE lang = ? AND deleted_at IS NULL ORDER BY id", [$lang]) as $row) {
+        if ((string) getMeta('product', (int) $row['id'], 'import_key') === $key) { $src = $row; break; }
+    }
+    if ($src === null) throw new RuntimeException('not imported');
+    $view = static function (array $row): array {
+        $category = (array) productCategoryModel()->find((int) $row['category_id']);
+        return ['id' => (int) $row['id'], 'lang' => (string) $row['lang'], 'status' => (int) $row['status'], 'title' => (string) $row['title'],
+            'model' => (string) $row['model'], 'summary' => (string) $row['summary'], 'specs' => json_decode((string) $row['specs'], true),
+            'category_id' => (int) $row['category_id'], 'category_lang' => (string) ($category['lang'] ?? ''), 'category_status' => (int) ($category['status'] ?? -1)];
+    };
+    $translations = [];
+    $urls = [];
+    foreach (db()->fetchAll("SELECT * FROM {$p}products WHERE translation_group_id = ? AND id <> ? AND deleted_at IS NULL ORDER BY id", [(int) $src['id'], (int) $src['id']]) as $row) {
+        $translations[(string) $row['lang']] = $view($row);
+        // 前台正式地址带分类别名（与 product-template-sample-fixture 的 state 同一算法）
+        $row['category_slug'] = (string) (productCategoryModel()->find((int) $row['category_id'])['slug'] ?? '');
+        $urls[(string) $row['lang']] = productPrettyUrl($row);
+    }
+    $out(['key' => $key, 'src' => $view($src), 'translations' => $translations, 'urls' => $urls]);
+}
+
+if ($action === 'category-enable') {
+    $row = (array) productCategoryModel()->find((int) ($argv[2] ?? 0));
+    if ($row === [] || (string) $row['lang'] === $lang || (int) $row['translation_group_id'] === (int) $row['id']) throw new RuntimeException('not a pilot translation');
+    db()->execute("UPDATE {$p}product_categories SET status = 1 WHERE id = ?", [(int) $row['id']]);
+    HtmlCache::invalidate();
+    $out(['id' => (int) $row['id'], 'status' => 1]);
 }
 
 if ($action === 'content') {
