@@ -233,7 +233,7 @@ $finish = static function (array $worker): array {
 
 /**
  * Serial: each worker runs to completion before the next starts.
- * Overlap: the parent locks $lockIds FOR UPDATE, starts every worker, waits until information_schema shows each
+ * Overlap: the parent locks every template row FOR UPDATE, starts every worker, waits until information_schema shows each
  * worker connection in LOCK WAIT behind the parent's transaction, records that evidence, then commits.
  */
 $execute = static function (array $jobs, ?array $lockIds) use ($spawn, $readyConnection, $finish, $T, $parentConnection): array {
@@ -244,10 +244,16 @@ $execute = static function (array $jobs, ?array $lockIds) use ($spawn, $readyCon
     }
     $db = db();
     $db->beginTransaction();
+    // The barrier holds every template row through both access paths (the type index and the primary key), so a
+    // worker's first lock request waits on the parent whichever path its statement takes: the target rows'
+    // UPDATE (unlocked code) or a lock over all component rows (a publish that serialises).
+    $db->fetchAll("SELECT id FROM {$T} FORCE INDEX (idx_blox_templates_type) WHERE type = 'component' FOR UPDATE");
+    $db->fetchAll("SELECT id FROM {$T} FOR UPDATE");
     $in = implode(',', array_fill(0, count($lockIds), '?'));
     $locked = $db->fetchAll("SELECT id FROM {$T} WHERE id IN ({$in}) ORDER BY id FOR UPDATE", $lockIds);
     $running = [];
-    $overlap = ['parent_connection' => $parentConnection, 'locked_ids' => array_map('intval', array_column($locked, 'id')), 'observed' => false];
+    $overlap = ['parent_connection' => $parentConnection, 'locked_ids' => array_map('intval', array_column($locked, 'id')),
+        'locked_component_rows' => (int) $db->fetchColumn("SELECT COUNT(*) FROM {$T} WHERE type = 'component'"), 'observed' => false];
     try {
         foreach ($jobs as $job) $running[] = $spawn($job);
         $deadline = microtime(true) + 15;
