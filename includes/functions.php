@@ -2474,27 +2474,31 @@ function displayDate(int|string|null $time, string $style = 'date'): string
  * month_short_N / month_long_N（PHP 的 date('M') 永远是英文）。反斜杠后的字符原样输出；
  * 其余字符（含中文「年月日」、西语 de）原样保留。
  *
+ * 不逐字节拼接：PHP 8 的函数级 JIT（opcache.jit=1235，setup-php 与不少 Linux 主机的默认）在调用中途
+ * 编译这种逐字节循环时会多吐字节（2.4.0 CI 复现：日文「2026年4月19日」中「月」的后两个字节被重复，
+ * 访客页面出现非法 UTF-8）。一次正则替换只在格式字符处回调，其余字节由 PCRE 原样拷贝。
+ * 不加 /u：按字节匹配，与原先逐字节的语义一致（反斜杠转义下一个字节），格式里有非法 UTF-8 也不会失败。
+ *
  * @param array<string,string>|null $strings 指定语言的文案表（langDataFor()）；为空用当前语言
  */
 function formatDatePattern(string $format, int $time, ?array $strings = null): string
 {
-    $out = '';
-    $length = strlen($format);
-    for ($i = 0; $i < $length; $i++) {
-        $char = $format[$i];
-        if ($char === '\\' && $i + 1 < $length) {
-            $out .= $format[++$i];
-            continue;
-        }
-        if ($char === 'M' || $char === 'F') {
-            $key = ($char === 'M' ? 'month_short_' : 'month_long_') . date('n', $time);
-            $name = $strings !== null ? (string) ($strings[$key] ?? $key) : __($key);
-            $out .= $name !== $key && $name !== '' ? $name : date($char, $time);
-            continue;
-        }
-        $out .= str_contains('YymndjHGis', $char) ? date($char, $time) : $char;
-    }
-    return $out;
+    return (string) preg_replace_callback(
+        '/\\\\(.)|([YymndjHGisMF])/s',
+        static function (array $match) use ($time, $strings): string {
+            $char = $match[2] ?? '';
+            if ($char === '') {
+                return $match[1];
+            }
+            if ($char === 'M' || $char === 'F') {
+                $key = ($char === 'M' ? 'month_short_' : 'month_long_') . date('n', $time);
+                $name = $strings !== null ? (string) ($strings[$key] ?? $key) : __($key);
+                return $name !== $key && $name !== '' ? $name : date($char, $time);
+            }
+            return date($char, $time);
+        },
+        $format
+    );
 }
 
 /**
