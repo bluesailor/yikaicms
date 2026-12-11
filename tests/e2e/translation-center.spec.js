@@ -30,8 +30,9 @@ test('translation work center covers four content types and matches what visitor
     for (const kind of ['products', 'contents', 'pages', 'categories']) {
       await page.goto(`/admin/translation_status.php?kind=${kind}&q=WC`);
       await expect(page.locator(`nav a[data-kind="${kind}"]`)).toHaveAttribute('aria-current', 'page');
-      // 批量建任务：产品、文章、单页（2.4.0 起）；产品分类没有
-      await expect(page.locator('#tssMissing')).toHaveCount(kind === 'categories' ? 0 : 1);
+      // 批量建任务：2.4.0 起四种都有（产品分类自 e674c664 走同一条保护与审阅路径）；所有者每个页签都能建批，且有可勾选的行
+      await expect(page.locator('#tssMissing')).toHaveCount(1);
+      await expect(page.locator('#tssTable tbody tr').first()).toBeVisible();
 
       for (const variant of ['live', 'draft']) {
         const item = seeded[kind][variant];
@@ -78,7 +79,8 @@ test('translation work center covers four content types and matches what visitor
 
 // 所有者 2026-11-20：只有文章或单页权限的编辑也要有看得见的入口；批量翻译任务当时只有产品，链接只给 edit_product。
 // 2.4.0 批量翻译扩到文章与单页后按种类判权，与单条 AI 翻译同一规则：产品要 edit_product、文章要 edit_article、
-// 单页要 edit_page 且是超级管理员——所以文章编辑现在能建文章批次，只有单页权限的编辑仍然不能
+// 单页要 edit_page 且是超级管理员、产品分类同产品要 edit_product——所以文章编辑现在能建文章批次，产品编辑在分类页签
+// 也能建批，只有单页权限的编辑仍然不能
 test('restricted editors reach the work center and see batch tasks only for the kinds they may translate @ci', async ({ page, browser, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(120000);
@@ -119,6 +121,13 @@ test('restricted editors reach the work center and see batch tasks only for the 
         // 批量翻译任务：链接与建批按钮只给能批量翻译这一种内容的编辑
         await expect(editor.getByTestId('tss-batch-tasks')).toHaveCount(want.batch ? 1 : 0);
         await expect(editor.locator('#tssMissing')).toHaveCount(want.batch ? 1 : 0);
+        if (name === 'product') {
+          // 产品分类批次（2.4.0）与单条分类 AI 翻译同权：产品编辑在分类页签能补缺，也能更新过期译文
+          await editor.goto('/admin/translation_status.php?kind=categories');
+          await expect(editor.locator('nav a[data-kind="categories"]')).toHaveAttribute('aria-current', 'page');
+          await expect(editor.locator('#tssMissing')).toBeVisible();
+          await expect(editor.locator('#tssUpdate')).toBeVisible();
+        }
         // 地址里硬写别人的种类：落回自己能编辑的第一种，不泄露别的种类
         await editor.goto(`/admin/translation_status.php?kind=${name === 'product' ? 'contents' : 'products'}`);
         await expect(editor.locator(`nav a[data-kind="${want.kinds[0]}"]`)).toHaveAttribute('aria-current', 'page');
