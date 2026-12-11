@@ -39,6 +39,11 @@
         schedule(function () {
             var entry = top();
             if (!entry || entry.root !== root) return;
+            // The dialog may already have moved focus to a control of its own before this frame ran
+            // (e.g. the publish dialog focuses "Confirm" as soon as its summary loads). Keep that
+            // choice; only the dialog root itself, or focus still outside the dialog, gets the default.
+            var active = global.document ? global.document.activeElement : null;
+            if (active && active !== root && typeof root.contains === "function" && root.contains(active)) return;
             var initial = initialSelector && typeof root.querySelector === "function"
                 ? root.querySelector(initialSelector)
                 : null;

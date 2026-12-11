@@ -48,6 +48,42 @@ test("open focuses the preferred control and close restores the opener", functio
     assert.equal(global.document.activeElement, opener);
 });
 
+test("the deferred initial focus keeps a control the dialog already focused", function () {
+    // CI order seen on PR #38: the publish dialog's summary loads and focuses "Confirm"
+    // before the animation frame scheduled by open() runs. The frame must not move focus
+    // back to the first control (Cancel); closing still restores the opener.
+    const frames = [];
+    const previous = global.requestAnimationFrame;
+    global.requestAnimationFrame = function (callback) { frames.push(callback); };
+    try {
+        const opener = element("opener");
+        const cancel = element("cancel");
+        const confirm = element("confirm");
+        const dialog = root([cancel, confirm]);
+        dialog.contains = function (node) { return node === cancel || node === confirm; };
+        global.document.activeElement = opener;
+
+        global.BloxDialogFocus.open(dialog);
+        confirm.focus();
+        frames.shift()();
+        assert.equal(global.document.activeElement, confirm);
+        assert.equal(cancel.focused, 0);
+
+        global.BloxDialogFocus.close(dialog);
+        assert.equal(global.document.activeElement, opener);
+
+        // Focus still outside the dialog when the frame runs: the default target applies.
+        global.document.activeElement = opener;
+        global.BloxDialogFocus.open(dialog);
+        frames.shift()();
+        assert.equal(global.document.activeElement, cancel);
+        global.BloxDialogFocus.close(dialog);
+        assert.equal(global.document.activeElement, opener);
+    } finally {
+        global.requestAnimationFrame = previous;
+    }
+});
+
 test("tab and shift-tab remain inside the top dialog", function () {
     const first = element("first");
     const last = element("last");
