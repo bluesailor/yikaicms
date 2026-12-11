@@ -25,7 +25,7 @@ final class PublishImpactSummary
      * @param array<int,mixed> $draftSections 将要发布的 sections（已经过与发布相同的整理）
      * @param array<int,mixed>|null $publishedSections 线上发布版本；null = 从未发布
      * @param array<string,string> $languages 已启用语言 code => 名称
-     * @return array{first_publish:bool,languages:list<array{code:string,label:string}>,shared_changed:bool,shared:list<array{label:string,change:string,fields:list<string>}>,shared_more:int}
+     * @return array{first_publish:bool,scope:string,languages:list<array{code:string,label:string,own:bool}>,shared_changed:bool,shared:list<array{label:string,change:string,fields:list<string>}>,shared_more:int}
      * @psalm-api 调用方 admin/blox_home_api.php 不在 Psalm 检查范围内
      */
     public static function home(array $draftSections, ?array $publishedSections, array $languages): array
@@ -42,18 +42,6 @@ final class PublishImpactSummary
                 $changedLanguages[$code] = true;
             }
         }
-        $orderedLanguages = [];
-        foreach ($languages as $code => $label) {
-            if (isset($changedLanguages[$code])) {
-                $orderedLanguages[] = ['code' => (string) $code, 'label' => (string) $label];
-                unset($changedLanguages[$code]);
-            }
-        }
-        // 文档里还存着已停用语言的改动：照样列出，别让它悄悄上线
-        foreach (array_keys($changedLanguages) as $code) {
-            $orderedLanguages[] = ['code' => (string) $code, 'label' => (string) $code];
-        }
-
         $shared = $publishedSections === null ? [] : self::sharedChanges(
             is_array($draftShared) ? $draftShared : [],
             is_array($publishedShared) ? $publishedShared : []
@@ -61,9 +49,26 @@ final class PublishImpactSummary
         $sharedChanged = $publishedSections === null
             ? $draftSections !== []
             : self::canonical($draftShared) !== self::canonical($publishedShared);
+        // 首次发布（所有语言都改用构建器首页）或共享部分有改动时，每种已启用语言的访客都会看到变化，
+        // 没有自己文字的语言（例如只用默认文字的日文）也要列出；只改了某种语言自己的文字时只列那几种。
+        $allEnabled = $publishedSections === null || $sharedChanged;
+
+        $orderedLanguages = [];
+        foreach ($languages as $code => $label) {
+            $code = (string) $code;
+            if ($allEnabled || isset($changedLanguages[$code])) {
+                $orderedLanguages[] = ['code' => $code, 'label' => (string) $label, 'own' => isset($changedLanguages[$code])];
+            }
+            unset($changedLanguages[$code]);
+        }
+        // 文档里还存着已停用语言的改动：照样列出，别让它悄悄上线
+        foreach (array_keys($changedLanguages) as $code) {
+            $orderedLanguages[] = ['code' => (string) $code, 'label' => (string) $code, 'own' => true];
+        }
 
         return [
             'first_publish' => $publishedSections === null,
+            'scope' => $allEnabled ? 'all' : ($orderedLanguages === [] ? 'none' : 'languages'),
             'languages' => $orderedLanguages,
             'shared_changed' => $sharedChanged,
             'shared' => array_slice($shared, 0, self::MAX_SHARED_ITEMS),

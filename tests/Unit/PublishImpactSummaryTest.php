@@ -1,6 +1,7 @@
 <?php
 /**
- * 2.4.0 执行单第 03 项：首页发布确认框列出「有自己改动的语言」与「所有语言共用的改动」。
+ * 2.4.0 执行单第 03 项：首页发布确认框列出受影响的语言与「所有语言共用的改动」。首次发布或共享部分有改动时
+ * 列出全部已启用语言，只改了某种语言自己的文字时只列那几种（own 标出哪些语言改了自己的文字）。
  * 首页只有一份文档，各语言文字在元素 data 的按语言映射里（HomeBlockTextLocalization 等）。
  */
 
@@ -41,8 +42,11 @@ final class PublishImpactSummaryTest extends TestCase
         $summary = PublishImpactSummary::home($draft, $published, self::LANGUAGES);
 
         $this->assertFalse($summary['first_publish']);
-        $this->assertSame(['zh-CN', 'ja'], array_column($summary['languages'], 'code'), 'English text is unchanged');
-        $this->assertSame(['中文', '日本語'], array_column($summary['languages'], 'label'));
+        // 图片是共享的：三种已启用语言的访客都会看到变化；只有中文与日文改了自己的文字
+        $this->assertSame('all', $summary['scope']);
+        $this->assertSame(['zh-CN', 'en', 'ja'], array_column($summary['languages'], 'code'));
+        $this->assertSame(['中文', 'English', '日本語'], array_column($summary['languages'], 'label'));
+        $this->assertSame([true, false, true], array_column($summary['languages'], 'own'), 'English text is unchanged');
         $this->assertTrue($summary['shared_changed']);
         $this->assertCount(1, $summary['shared']);
         $this->assertSame('changed', $summary['shared'][0]['change']);
@@ -54,13 +58,18 @@ final class PublishImpactSummaryTest extends TestCase
         $published = $this->home([], '/a.jpg', ['en' => ['data' => ['title' => 'Old Q']]]);
         $englishOnly = $this->home([], '/a.jpg', ['en' => ['data' => ['title' => 'New Q']]]);
         $summary = PublishImpactSummary::home($englishOnly, $published, self::LANGUAGES);
+        $this->assertSame('languages', $summary['scope'], 'a language-only change reports only that language');
         $this->assertSame(['en'], array_column($summary['languages'], 'code'));
+        $this->assertSame([true], array_column($summary['languages'], 'own'));
         $this->assertFalse($summary['shared_changed']);
         $this->assertSame([], $summary['shared']);
 
         $sourceText = $this->home([], '/a.jpg', ['en' => ['data' => ['title' => 'Old Q']]], '新问题');
         $summary = PublishImpactSummary::home($sourceText, $published, self::LANGUAGES);
-        $this->assertSame([], $summary['languages']);
+        // 源语言文字是共享的：每种语言都受影响，但没有哪种语言改了自己的文字
+        $this->assertSame('all', $summary['scope']);
+        $this->assertSame(['zh-CN', 'en', 'ja'], array_column($summary['languages'], 'code'));
+        $this->assertSame([false, false, false], array_column($summary['languages'], 'own'));
         $this->assertTrue($summary['shared_changed']);
         $this->assertSame(['title'], $summary['shared'][0]['fields']);
     }
@@ -70,6 +79,7 @@ final class PublishImpactSummaryTest extends TestCase
         $published = $this->home(['zh-CN' => ['override_title' => 'A', 'override_description' => 'B']]);
         $reordered = $this->home(['zh-CN' => ['override_description' => 'B', 'override_title' => 'A']]);
         $summary = PublishImpactSummary::home($reordered, $published, self::LANGUAGES);
+        $this->assertSame('none', $summary['scope']);
         $this->assertSame([], $summary['languages']);
         $this->assertFalse($summary['shared_changed']);
     }
@@ -97,6 +107,7 @@ final class PublishImpactSummaryTest extends TestCase
         $summary = PublishImpactSummary::home($reordered, $published, self::LANGUAGES);
         $this->assertTrue($summary['shared_changed']);
         $this->assertContains('order', array_column($summary['shared'], 'change'));
+        $this->assertSame(['zh-CN', 'en', 'ja'], array_column($summary['languages'], 'code'), 'a shared layout change affects every enabled language');
 
         $removed = [$published[0]];
         $summary = PublishImpactSummary::home($removed, $published, self::LANGUAGES);
@@ -109,6 +120,22 @@ final class PublishImpactSummaryTest extends TestCase
         $summary = PublishImpactSummary::home($draft, null, self::LANGUAGES);
         $this->assertTrue($summary['first_publish']);
         $this->assertTrue($summary['shared_changed']);
-        $this->assertSame(['ja'], array_column($summary['languages'], 'code'));
+        $this->assertSame('all', $summary['scope']);
+        $this->assertSame(['zh-CN', 'en', 'ja'], array_column($summary['languages'], 'code'), 'every enabled language switches to the builder homepage');
+        $this->assertSame([false, false, true], array_column($summary['languages'], 'own'));
+
+        // 只启用了中文和英文：首发也只列这两种
+        $summary = PublishImpactSummary::home($this->home([]), null, ['zh-CN' => '中文', 'en' => 'English']);
+        $this->assertSame(['zh-CN', 'en'], array_column($summary['languages'], 'code'));
+    }
+
+    public function testAChangeStoredForADisabledLanguageIsStillListed(): void
+    {
+        $published = $this->home(['ko' => ['override_title' => '이전']]);
+        $draft = $this->home(['ko' => ['override_title' => '새']]);
+        $summary = PublishImpactSummary::home($draft, $published, self::LANGUAGES);
+        $this->assertSame('languages', $summary['scope']);
+        $this->assertSame(['ko'], array_column($summary['languages'], 'code'));
+        $this->assertSame('ko', $summary['languages'][0]['label']);
     }
 }

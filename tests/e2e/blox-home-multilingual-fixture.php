@@ -7,7 +7,10 @@
  *   advantage  优势区块的按语言标题与描述
  *   native-tw  只启用繁体的繁体默认站点（zh-TW 原生数据），关于标题故意写成简体字形，用来证明画布不再转换；
  *              也是「只有一种语言」的站点，用来验证旧的不带语言的恢复副本会被迁到当前语言
- *   impact     2.4.0 第 03 项：已发布首页 + 一份待发布草稿（中文、日文各改了自己的号召标题，英文没改，共享标题也改了）
+ *   impact [shared|language|first]  2.4.0 第 03 项：首页发布确认框的三种情形
+ *              shared   已发布首页 + 草稿：中文、日文各改了自己的号召标题，英文没改，共享标题也改了（默认）
+ *              language 已发布首页 + 草稿：只有日文改了自己的号召标题，共享部分不变
+ *              first    从未发布过构建器首页，只有一份草稿（访客仍看原生首页）
  *   restore    还原夹具改过的设置
  *   hash       首页文档存储的摘要（判断有没有写入）
  *   errors     PHP 错误日志
@@ -93,18 +96,27 @@ if ($action === 'impact') {
         ]]];
         return json_encode(['schema' => 1, 'sections' => [$headingSection, $ctaSection]], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     };
+    $variant = $argv[2] ?? 'shared';
+    if (!in_array($variant, ['shared', 'language', 'first'], true)) {
+        throw new RuntimeException('Unknown impact variant');
+    }
     $published = ['zh-CN' => 'S03 旧中文号召', 'en' => 'S03 English call', 'ja' => 'S03 古い日本語の呼びかけ'];
-    $draft = ['zh-CN' => 'S03 新中文号召', 'en' => 'S03 English call', 'ja' => 'S03 新しい日本語の呼びかけ'];
-    BloxFeaturePolicy::asTrustedWrite(static function () use ($document, $published, $draft): void {
-        HomeBloxDocument::saveDraft($document($published, 'S03 共享标题 A'));
-        HomeBloxDocument::publishDraft();
-        HomeBloxDocument::saveDraft($document($draft, 'S03 共享标题 B'));
+    $draft = $variant === 'language'
+        ? ['zh-CN' => 'S03 旧中文号召', 'en' => 'S03 English call', 'ja' => 'S03 新しい日本語の呼びかけ']
+        : ['zh-CN' => 'S03 新中文号召', 'en' => 'S03 English call', 'ja' => 'S03 新しい日本語の呼びかけ'];
+    $heading = $variant === 'shared' ? 'S03 共享标题 B' : 'S03 共享标题 A';
+    BloxFeaturePolicy::asTrustedWrite(static function () use ($document, $published, $draft, $heading, $variant): void {
+        if ($variant !== 'first') {
+            HomeBloxDocument::saveDraft($document($published, 'S03 共享标题 A'));
+            HomeBloxDocument::publishDraft();
+        }
+        HomeBloxDocument::saveDraft($document($draft, $heading));
     });
     require_once ROOT_PATH . '/includes/builder/PublishImpactSummary.php';
     $stored = json_decode((string) settingModel()->get(HomeBloxDocument::DATA_KEY), true, 512, JSON_THROW_ON_ERROR);
     $summary = PublishImpactSummary::home((array) ($stored['sections'] ?? []), HomeBloxDocument::publishedSections(),
         ['zh-CN' => '简体中文', 'en' => 'English', 'ja' => '日本語']);
-    echo json_encode(['published' => $published, 'draft' => $draft, 'summary' => $summary], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    echo json_encode(['variant' => $variant, 'published' => $published, 'draft' => $draft, 'heading' => $heading, 'summary' => $summary], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     exit;
 }
 if ($action === 'advantage') {
