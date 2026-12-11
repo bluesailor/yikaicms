@@ -3,6 +3,8 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/PagePublication.php';
+
 final class PageBloxDocument
 {
     /** @return array{page:array<string,mixed>,document_json:string,published_document_json:string,base_revision:string,has_draft:bool,has_published:bool,has_unpublished_changes:bool,uses_legacy_html:bool,published_at:int} */
@@ -159,6 +161,8 @@ final class PageBloxDocument
                 ]);
             }
             bloxPageDraftModel()->markPublished($pageId, $now);
+            // 新建单页的第一次发布：此刻才进导航、开放公开网址
+            PagePublication::publishFirstTime($pageId, $now);
             return $contentId;
         });
 

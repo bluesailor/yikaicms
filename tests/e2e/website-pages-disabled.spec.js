@@ -28,8 +28,15 @@ test('disabled pages group after active ones with clear state and inline restore
     return Number(data.data.id);
   });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
+  // 2.4.0 起新建页在第一次发布前是停用状态（PagePublication），排在停用组；就地「启用」即首次发布
+  const draftCard = page.getByTestId(`website-page-card-${id}`);
+  await expect(draftCard).toBeVisible();
+  await expect(draftCard).toHaveAttribute('data-page-disabled', '1');
+  await page.getByTestId(`page-restore-${id}`).click();
+  await reloadAfterToggle(page);
   const card = page.getByTestId(`website-page-card-${id}`);
   await expect(card).toBeVisible();
+  await expect(card).not.toHaveClass(/is-disabled/);
 
   // 启用卡：卡面没有删除入口；"…"菜单里是「停用」
   await expect(card.locator('[data-page-delete]')).toHaveCount(0);

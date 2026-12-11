@@ -12,6 +12,7 @@ require_once ROOT_PATH . '/config/config.php';
 require_once ROOT_PATH . '/includes/functions.php';
 require_once ROOT_PATH . '/admin/includes/auth.php';
 require_once ROOT_PATH . '/admin/includes/list_ui.php';   // 列表共享组件：行内操作 / 批量下拉 / 封面占位
+require_once ROOT_PATH . '/includes/PagePublication.php';
 
 checkLogin();
 requirePermission('edit_page');
@@ -36,12 +37,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'name' => $name,
             'slug' => $slug,
             'type' => 'page',
-            'status' => 1,
+            // 第一次明确发布前不进导航、不开公开网址（PagePublication）；is_nav 留着，发布后照常进导航
+            'status' => 0,
             'is_nav' => 1,
             'sort_order' => 0,
             'created_at' => time(),
             'updated_at' => time(),
         ]);
+        PagePublication::markNew((int) $id);
         adminLog('page', 'create', '创建单页：' . $name);
         success(['id' => $id]);
     }
@@ -55,6 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $newStatus = $channel['status'] ? 0 : 1;
         channelModel()->updateById($id, ['status' => $newStatus, 'updated_at' => time()]);
+        PagePublication::settle($id);
         adminLog('page', 'toggle', "切换单页状态ID: $id");
         success(['status' => $newStatus]);
     }

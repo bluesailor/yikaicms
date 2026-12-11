@@ -54,4 +54,35 @@ final class BloxPageSwitcherCreateTest extends TestCase
         self::assertStringContainsString("'lang' => adminLangView()['view'],", $create);
         self::assertStringContainsString("formData.append('view_lang', <?php echo json_encode(\$_viewLang); ?>);", $page);
     }
+
+    public function testANewPageStaysPrivateUntilItsFirstPublication(): void
+    {
+        $page = self::source('admin/page.php');
+        $create = substr($page, (int) strpos($page, "if (\$action === 'create') {"), 1200);
+        // 2.4.0: new pages are hidden (no nav entry, no public route) and marked as awaiting
+        // their first publication; is_nav stays on so the page joins the menu once published.
+        self::assertStringContainsString("'status' => 0,", $create);
+        self::assertStringContainsString("'is_nav' => 1,", $create);
+        self::assertStringContainsString('PagePublication::markNew((int) $id);', $create);
+        self::assertStringNotContainsString("'status' => 1,", $create);
+
+        // Enabling or disabling in the list is an explicit decision and ends the waiting state.
+        $toggle = substr($page, (int) strpos($page, "if (\$action === 'toggle_status') {"), 900);
+        self::assertStringContainsString('PagePublication::settle($id);', $toggle);
+
+        // The builder's publish makes only a page still awaiting its first publication visible,
+        // inside the same write lock that stores the published document.
+        $document = self::source('includes/builder/PageBloxDocument.php');
+        $publish = substr($document, (int) strpos($document, 'public static function saveAndPublish('), 4200);
+        self::assertStringContainsString('PagePublication::publishFirstTime($pageId, $now);', $publish);
+        self::assertLessThan(
+            strpos($publish, 'BloxDocumentIndexes::update('),
+            strpos($publish, 'PagePublication::publishFirstTime(')
+        );
+        $draft = substr($document, (int) strpos($document, 'public static function saveDraft('), 1600);
+        self::assertStringNotContainsString('PagePublication', $draft, 'saving a draft never publishes the page');
+
+        $publication = self::source('includes/PagePublication.php');
+        self::assertStringContainsString('if (!self::awaitingFirstPublication($pageId)) {', $publication);
+    }
 }
