@@ -33,19 +33,14 @@ final class PagePublication
             && (string) getMeta(self::OWNER, $pageId, self::META_KEY, '') === '1';
     }
 
-    /**
-     * 第一次发布：把仍在等待首次发布的单页设为可见。别的页面（含人为隐藏的老页面）不动。
-     *
-     * @return bool 这次是否是它的首次发布
-     */
-    public static function publishFirstTime(int $pageId, int $now): bool
+    /** 第一次发布：把仍在等待首次发布的单页设为可见。别的页面（含人为隐藏的老页面）不动。 */
+    public static function publishFirstTime(int $pageId, int $now): void
     {
         if (!self::awaitingFirstPublication($pageId)) {
-            return false;
+            return;
         }
         channelModel()->updateById($pageId, ['status' => 1, 'updated_at' => $now]);
         delMeta(self::OWNER, $pageId, self::META_KEY);
-        return true;
     }
 
     /** 在单页列表里明确启用或停用：之后由 status 本身决定可见性，不再等待首次发布 */
