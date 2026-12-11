@@ -547,33 +547,64 @@ final class ProductImportStructuredSpecsTest extends TestCase
 
     // ── v2 任务、导出 ──
 
-    /** 升级前（2.3.3）建的 v2 任务：照旧执行与撤销，包里即使有参数值也不碰参数表 */
-    public function testAV2JobKeepsItsOldPath(): void
+    /** 升级前（2.3.3）建的 v2 任务：没有参数列、定义与参数值快照 @return array<string,mixed> */
+    private function v2Job(): array
+    {
+        $job = $this->job();
+        $job['v'] = 2;
+        unset($job['spec_columns'], $job['spec_definitions'], $job['spec_defs_done'], $job['created']['spec_defs'], $job['created']['spec_after']);
+        return $job;
+    }
+
+    // 升级前（2.3.3）建的 v2 任务：照旧执行与撤销，包里即使有参数值也不碰参数表。新建和更新分开测：
+    // 撤销更新会把产品的 updated_at 写成当时的时间，撤销新建又把「updated_at 晚于新建时的时间」当成
+    // 导入后有人改过（有意的安全规则，2.3.6 也是如此）——同一款产品先后经过两者，断言就只在两步落在
+    // 同一秒时成立。所以更新用站上原有的产品，新建的两款单独撤销。
+
+    public function testAV2CreateJobKeepsItsOldPath(): void
     {
         $this->defineOnSite('material');
         $this->manifest([
             ['key' => 'A1', 'title' => 'Flat washer', 'category' => 'washer', 'cover' => 'flat.png', 'spec_values' => ['material' => 'ss304']],
             ['key' => 'A2', 'title' => 'Spring washer', 'category' => 'washer', 'cover' => 'spring.png', 'spec_values' => ['material' => 'steel']],
         ], ['material']);
-        $job = $this->job();
-        $job['v'] = 2;
-        unset($job['spec_columns'], $job['spec_definitions'], $job['spec_defs_done'], $job['created']['spec_defs'], $job['created']['spec_after']);
+        $job = $this->v2Job();
         $this->runner()->run($job);
         self::assertSame(['done', 2], [$job['status'], $job['counts']['created']]);
-        self::assertSame([0, 1], [$this->rows('product_spec_values'), $this->rows('product_spec_defs')]);
+        self::assertSame(2, $this->rows('products'));
+        self::assertArrayNotHasKey('spec_after', $job['created'], 'v2 任务不记参数值快照');
+        self::assertSame([0, 1], [$this->rows('product_spec_values'), $this->rows('product_spec_defs')], 'v2 不写参数值，也不建定义');
 
-        // 再来一个 v2 更新，撤销也照旧
+        // 两款都没人动过：撤销整批删掉，站上原有的定义不动
+        self::assertSame([], $this->runner()->undo($job));
+        self::assertSame([0, 0, 1], [$this->rows('products'), $this->rows('product_spec_values'), $this->rows('product_spec_defs')]);
+    }
+
+    public function testAV2UpdateJobKeepsItsOldPath(): void
+    {
+        $this->defineOnSite('material');
+        // 站上原有的产品（不是哪个导入任务建的），带导入编号与一条参数值
+        $now = time();
+        $flat = (int) db()->insert('products', ['title' => 'Flat washer', 'slug' => 'flat-washer', 'lang' => 'en', 'status' => 1, 'created_at' => $now, 'updated_at' => $now]);
+        metaModel()->set('product', $flat, 'import_key', 'A1');
+        ProductSpecValues::replace($flat, 'en', [ProductSpecValues::entry('material', '', 'ss304')]);
+        $values = ProductSpecValues::forProduct($flat, 'en');
+        self::assertSame(['material' => 'ss304'], $this->specs($flat));
+
         $this->manifest([['key' => 'A1', 'title' => 'Flat washer v2', 'cover' => 'flat.png', 'spec_values' => ['material' => 'steel']]], []);
-        $update = $this->job();
-        $update['v'] = 2;
-        unset($update['spec_columns'], $update['spec_definitions'], $update['spec_defs_done'], $update['created']['spec_defs'], $update['created']['spec_after']);
+        $update = $this->v2Job();
         $this->runner()->run($update);
-        $flat = $this->id('Flat washer v2');
-        self::assertArrayNotHasKey('spec_before', $update['updated'][$flat]);
+        self::assertSame(['done', 0, 1], [$update['status'], $update['counts']['created'], $update['counts']['updated']]);
+        self::assertSame('Flat washer v2', (string) db()->fetchColumn('SELECT title FROM products WHERE id = ?', [$flat]));
+        self::assertArrayNotHasKey('spec_before', $update['updated'][$flat], 'v2 更新不记参数值快照');
+        self::assertArrayNotHasKey('spec_after', $update['updated'][$flat]);
+        self::assertSame($values, ProductSpecValues::forProduct($flat, 'en'), 'v2 更新不碰参数值');
+
+        // 撤销：名称恢复，参数值照旧，产品留着
         self::assertSame([], $this->runner()->undo($update));
         self::assertSame('Flat washer', (string) db()->fetchColumn('SELECT title FROM products WHERE id = ?', [$flat]));
-        self::assertSame([], $this->runner()->undo($job));
-        self::assertSame(0, $this->rows('products'));
+        self::assertSame($values, ProductSpecValues::forProduct($flat, 'en'));
+        self::assertSame([1, 1], [$this->rows('products'), $this->rows('product_spec_values')]);
     }
 
     public function testAnExportedPackageCarriesDefinitionsAndValuesAndReimportsWithoutChanges(): void
