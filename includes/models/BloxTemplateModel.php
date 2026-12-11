@@ -295,16 +295,8 @@ final class BloxTemplateModel extends Model
             throw new RuntimeException(__('blox_tpl_draft_missing'));
         }
         if (($row['type'] ?? '') === 'component') {
-            // 组件套组件（2.1.0）：发布前确认不会绕回自己、层数不超限（所有发布入口都经过这里）
-            self::loadComponents();
-            if ((int) ($row['status'] ?? 0) !== 1) {
-                BloxComponents::assertCatalogRoom();   // 2.1.1：新进目录的母版先看有没有空位
-            }
-            $uuid = (string) (json_decode((string) ($row['metadata'] ?? ''), true)['component']['uuid'] ?? '');
-            $draft = json_decode((string) $row['draft_data'], true);
-            if (BloxComponents::validUuid($uuid) && is_array($draft)) {
-                BloxComponents::assertNoCycle($uuid, is_array($draft['sections'] ?? null) ? $draft['sections'] : $draft);
-            }
+            $this->publishComponent($id);
+            return;
         }
         $now = time();
         $this->updateById($id, [
@@ -313,12 +305,56 @@ final class BloxTemplateModel extends Model
             'updated_at' => $now,
             'published_at' => $now,
         ]);
-        if (($row['type'] ?? '') === 'component') {
-            self::loadComponents();
+    }
+
+    /**
+     * 组件母版发布（2.4.x 起串行）：先锁住全部母版行，再在锁内重读本行、检查目录容量与循环、写发布与修订。
+     * 两个管理员同时发布同一母版不会写出重号的修订；互相引用的两个母版同时发布，后到的一方会被循环检查拒绝。
+     * 调用方已开事务（编辑器发布接口）就并入它，否则自开一个；不提交就不放锁。
+     */
+    private function publishComponent(int $id): void
+    {
+        self::loadComponents();
+        $database = db();
+        $own = !$database->getPdo()->inTransaction();
+        if ($own) {
+            $database->beginTransaction();
+        }
+        try {
+            $published = BloxComponents::lockForPublish();
+            $row = $this->findForExport($id, true);   // 锁内重读：草稿、状态、版本号都以先提交的发布为准
+            if (!$row || ($row['type'] ?? '') !== 'component' || trim((string) ($row['draft_data'] ?? '')) === '') {
+                throw new RuntimeException(__('blox_tpl_draft_missing'));
+            }
+            // 组件套组件（2.1.0）：发布前确认不会绕回自己、层数不超限（所有发布入口都经过这里）
+            if ((int) ($row['status'] ?? 0) !== 1) {
+                BloxComponents::assertCatalogRoom($published);   // 2.1.1：新进目录的母版先看有没有空位
+            }
+            $uuid = (string) (json_decode((string) ($row['metadata'] ?? ''), true)['component']['uuid'] ?? '');
+            $draft = json_decode((string) $row['draft_data'], true);
+            if (BloxComponents::validUuid($uuid) && is_array($draft)) {
+                BloxComponents::assertNoCycle($uuid, is_array($draft['sections'] ?? null) ? $draft['sections'] : $draft);
+            }
+            $now = time();
+            $this->updateById($id, [
+                'published_data' => (string) $row['draft_data'],
+                'status' => 1,
+                'updated_at' => $now,
+                'published_at' => $now,
+            ]);
             BloxComponents::afterPublish(
                 ['published_data' => (string) $row['draft_data']] + $row,
                 (int) ($_SESSION['admin_id'] ?? 0)
             );
+            if ($own) {
+                $database->commit();
+            }
+        } catch (Throwable $e) {
+            BloxComponents::forgetCatalog();
+            if ($own) {
+                $database->rollback();
+            }
+            throw $e;
         }
     }
 

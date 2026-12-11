@@ -444,6 +444,53 @@ final class BloxComponentsTest extends TestCase
         self::assertNotNull(BloxComponents::find($component['uuid']));
     }
 
+    public function testNewVersionsSkipPastRevisionsEvenWhenMetadataCarriesAnOlderVersion(): void
+    {
+        $component = $this->publishComponent($this->masterJson('一'));
+        $model = bloxTemplateModel();
+        $model->updateDraft($component['id'], BloxComponents::processMaster($this->masterJson('二'), 'tpl0')['json'], []);
+        $model->publishDraft($component['id']);
+        // 导入包把母版元数据带回 v1（同 uuid 重新导入），修订表里还留着 v1、v2
+        $metadata = json_decode((string) $model->find($component['id'])['metadata'], true);
+        $metadata['component']['version'] = 1;
+        db()->execute('UPDATE blox_templates SET metadata = ? WHERE id = ?', [json_encode($metadata), $component['id']]);
+
+        $model->updateDraft($component['id'], BloxComponents::processMaster($this->masterJson('三'), 'tpl0')['json'], []);
+        $model->publishDraft($component['id']);
+        BloxComponents::resetForTests();
+
+        self::assertSame(3, BloxComponents::find($component['uuid'])['version'], '新版本号越过已有修订，不和 v2 重号');
+        self::assertSame([1, 2, 3], array_map('intval', array_column(db()->fetchAll(
+            'SELECT version FROM blox_component_revisions WHERE component_uuid = ? ORDER BY id',
+            [$component['uuid']]
+        ), 'version')));
+    }
+
+    public function testARefusedPublishRollsBackItsOwnTransactionAndJoinsACallersTransaction(): void
+    {
+        $a = $this->publishComponent($this->masterJson('A'));
+        $b = $this->publishComponent($this->outerMasterJson($a['uuid']));
+        $model = bloxTemplateModel();
+        $model->updateDraft($a['id'], BloxComponents::processMaster($this->outerMasterJson($b['uuid']), 'tpl' . $a['id'])['json'], []);
+        try {
+            $model->publishDraft($a['id']);
+            self::fail('成环的母版不能发布');
+        } catch (RuntimeException $e) {
+            self::assertSame(__('blox_component_cycle'), $e->getMessage());
+        }
+        self::assertFalse(db()->getPdo()->inTransaction(), '自开的事务在拒绝后回滚，不留着锁');
+
+        // 调用方（编辑器发布接口）已开事务：并入它，提交与否由调用方决定
+        $model->updateDraft($b['id'], BloxComponents::processMaster($this->masterJson('B 独立'), 'tpl' . $b['id'])['json'], []);
+        db()->beginTransaction();
+        $model->publishDraft($b['id']);
+        self::assertTrue(db()->getPdo()->inTransaction(), '发布不替调用方提交');
+        db()->rollback();
+        BloxComponents::resetForTests();
+        self::assertSame(1, BloxComponents::find($b['uuid'])['version'], '调用方回滚后发布与修订一起撤销');
+        self::assertSame(1, (int) db()->fetchColumn('SELECT COUNT(*) FROM blox_component_revisions WHERE component_uuid = ?', [$b['uuid']]));
+    }
+
     // ── 实例渲染：默认、覆盖、重置、母版更新 ─────────────────────────
 
     public function testInstanceRendersDefaultsOverridesAndFollowsMasterUpdates(): void

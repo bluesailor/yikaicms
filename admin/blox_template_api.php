@@ -341,6 +341,10 @@ try {
         $publishContentType = $type === 'product-detail' ? 'product' : ($type === 'article-detail' ? 'article' : '');
         db()->beginTransaction();
         try {
+            if ($type === BloxComponents::TYPE) {
+                // 先拿组件发布锁再写草稿：草稿写入会先锁住本行，两个母版带着未存改动同时发布时会互相等成死锁
+                BloxComponents::lockForPublish();
+            }
             if ($publishContentType !== '') {
                 // 第三轮：事务内先加锁再校验，两个并发发布不能都基于旧候选集通过；
                 // 只有会话里"已扫完、无新并列、指纹一致"的检查才可免扫，否则在上限内同步检查一次。
