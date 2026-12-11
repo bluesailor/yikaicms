@@ -289,7 +289,7 @@ CREATE TABLE "yikai_blox_component_revisions" (
   "admin_id" INTEGER NOT NULL DEFAULT 0,
   "created_at" INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX "idx_blox_component_rev_yikai_blox_component_revisions" ON "yikai_blox_component_revisions" ("component_uuid", "version");
+CREATE UNIQUE INDEX "uk_blox_component_rev_yikai_blox_component_revisions" ON "yikai_blox_component_revisions" ("component_uuid", "version");
 
 DROP TABLE IF EXISTS "yikai_blox_global_queries";
 CREATE TABLE "yikai_blox_global_queries" (

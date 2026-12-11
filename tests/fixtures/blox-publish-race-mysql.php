@@ -115,8 +115,56 @@ if ($action === 'provision') {
     exit(0);
 }
 
+if ($action === 'migration') {
+    // Replays the 20261212 unique-revision migration on this MySQL server against a 2.4.0-shaped revisions table
+    // (plain index) that holds the duplicate pair concurrent publishing used to leave. Exit 0 = every check held.
+    $migration = require ROOT_PATH . '/migrations/20261212_blox_component_revision_unique.php';
+    $indexes = static fn(): array => array_map(
+        static fn(array $r): array => ['key' => $r['Key_name'], 'column' => $r['Column_name'], 'non_unique' => (int) $r['Non_unique']],
+        db()->fetchAll('SHOW INDEX FROM ' . $R)
+    );
+    if (db()->fetchAll("SHOW INDEX FROM {$R} WHERE Key_name = 'uk_blox_component_rev'") !== []) {
+        db()->execute("ALTER TABLE {$R} DROP INDEX uk_blox_component_rev, ADD INDEX idx_blox_component_rev (component_uuid, version)");
+    }
+    $legacyIndexes = $indexes();
+    $uuid = 'cmp_' . bin2hex(random_bytes(8));
+    foreach ([[1, 'v1', 1], [2, 'v2-first', 101], [2, 'v2-second', 102], [3, 'v3', 1]] as [$version, $snapshot, $admin]) {
+        db()->insert('blox_component_revisions', ['component_uuid' => $uuid, 'version' => $version, 'snapshot' => $snapshot, 'admin_id' => $admin, 'created_at' => time()]);
+    }
+    $rowsBefore = (int) db()->fetchColumn("SELECT COUNT(*) FROM {$R}");
+    $checkBefore = ($migration['check'])();
+    $message = ($migration['php'])();
+    $rowsAfter = (int) db()->fetchColumn("SELECT COUNT(*) FROM {$R}");
+    $kept = db()->fetchAll("SELECT version, snapshot, admin_id FROM {$R} WHERE component_uuid = ? ORDER BY version", [$uuid]);
+    $duplicateGroups = (int) db()->fetchColumn("SELECT COUNT(*) FROM (SELECT 1 FROM {$R} GROUP BY component_uuid, version HAVING COUNT(*) > 1) d");
+    $afterIndexes = $indexes();
+    $refused = null;
+    try {
+        db()->insert('blox_component_revisions', ['component_uuid' => $uuid, 'version' => 2, 'snapshot' => 'again', 'admin_id' => 1, 'created_at' => time()]);
+    } catch (PDOException $e) {
+        $refused = (string) ($e->errorInfo[1] ?? $e->getCode());
+    }
+    $rerun = ($migration['php'])();
+    $checks = [];
+    $check = static function (bool $ok, string $label, array $detail = []) use (&$checks): void { $checks[] = ['ok' => $ok, 'label' => $label] + ($detail ? ['detail' => $detail] : []); };
+    $check($checkBefore === false, 'check() reports the 2.4.0 table as pending');
+    $check($message === '已清理 1 份同号重复修订并加唯一索引', 'migration removed exactly the one duplicate', ['message' => $message]);
+    $check($rowsAfter === $rowsBefore - 1, 'only the duplicate row was removed', ['before' => $rowsBefore, 'after' => $rowsAfter]);
+    $check(array_column($kept, 'snapshot') === ['v1', 'v2-second', 'v3'], 'the newest row of the duplicate pair survived', ['kept' => $kept]);
+    $check($duplicateGroups === 0, 'no duplicate (uuid, version) group remains', ['groups' => $duplicateGroups]);
+    $check(in_array(['key' => 'uk_blox_component_rev', 'column' => 'version', 'non_unique' => 0], $afterIndexes, true)
+        && !in_array('idx_blox_component_rev', array_column($afterIndexes, 'key'), true), 'unique index replaced the plain one', ['indexes' => $afterIndexes]);
+    $check(($migration['check'])() === true, 'check() reports the migration as applied');
+    $check($refused === '1062', 'a further duplicate insert is refused with ER_DUP_ENTRY', ['error' => $refused]);
+    $check($rerun === '唯一索引已存在', 'a second run is a no-op', ['message' => $rerun]);
+    $failed = array_filter($checks, static fn(array $c): bool => !$c['ok']);
+    echo json_encode(['server' => $server(), 'legacy_indexes' => $legacyIndexes, 'checks' => $checks, 'exit' => $failed === [] ? 0 : 1],
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    exit($failed === [] ? 0 : 1);
+}
+
 if ($action !== 'run') {
-    fwrite(STDERR, "usage: provision | run | worker <job.json>\n");
+    fwrite(STDERR, "usage: provision | run | migration | worker <job.json>\n");
     exit(2);
 }
 

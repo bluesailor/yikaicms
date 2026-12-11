@@ -346,7 +346,7 @@ CREATE TABLE `yikai_blox_component_revisions` (
   `admin_id` int(11) unsigned NOT NULL DEFAULT 0,
   `created_at` int(11) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  KEY `idx_blox_component_rev` (`component_uuid`, `version`)
+  UNIQUE KEY `uk_blox_component_rev` (`component_uuid`, `version`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 DROP TABLE IF EXISTS `yikai_blox_global_queries`;

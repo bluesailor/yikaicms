@@ -116,8 +116,16 @@ try {
   const parsed = JSON.parse(scenarios.stdout);
   report.verdict = parsed.verdict;
   report.server = parsed.server;
+  // Checkouts that carry the unique-revision migration also replay it on this server (after the scenarios).
+  if (fs.existsSync(path.join(site, 'migrations/20261212_blox_component_revision_unique.php'))) {
+    const migration = run('migration', '03-migration.json');
+    if (![0, 1].includes(migration.status)) throw new Error('migration replay failed: ' + (migration.stderr || migration.stdout).slice(-2000));
+    report.migration = { exit: migration.status, checks: JSON.parse(migration.stdout).checks };
+    if (report.exit === 0 && migration.status !== 0) report.exit = 1;
+  }
 } catch (error) {
   report.error = error.message;
+  report.exit = 3;
   console.error(error.message);
 } finally {
   if (site) { removeSite(site); report.siteRemoved = !fs.existsSync(site); }
