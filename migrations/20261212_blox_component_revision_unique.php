@@ -23,6 +23,9 @@ $revisionUniqueReady = static function (): bool {
             ['uk_blox_component_rev_' . $table]
         ) !== false;
     }
+    if (!db()->isMysql()) {
+        throw new RuntimeException('20261212_blox_component_revision_unique: unsupported database driver ' . db()->getDriver());
+    }
     return db()->fetchAll("SHOW INDEX FROM `{$table}` WHERE Key_name = 'uk_blox_component_rev'") !== [];
 };
 
@@ -52,7 +55,7 @@ return [
             db()->execute("CREATE UNIQUE INDEX IF NOT EXISTS \"uk_blox_component_rev_{$table}\" ON \"{$table}\" (\"component_uuid\", \"version\")");
             db()->execute("DROP INDEX IF EXISTS \"idx_blox_component_rev_{$table}\"");
         } else {
-            // MySQL 不允许 DELETE 的子查询引用目标表，改用自连接
+            // 只支持 MySQL（check 已拒绝其它驱动）。MySQL 不允许 DELETE 的子查询引用目标表，改用自连接
             $removed = db()->execute(
                 "DELETE older FROM `{$table}` older JOIN `{$table}` newer"
                 . ' ON newer.component_uuid = older.component_uuid AND newer.version = older.version AND newer.id > older.id'
