@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { SHARD_KEYS, shardForSpec, extraPhasesForShard } = require('./shards');
+const { SHARD_KEYS, shardForSpec, extraPhasesForShard, hasCiTestMarker } = require('./shards');
 
 const root = path.resolve(__dirname);
 const counts = Object.fromEntries(SHARD_KEYS.map((key) => [key, 0]));
@@ -10,7 +10,7 @@ const errors = [];
 
 for (const file of fs.readdirSync(root).filter((name) => name.endsWith('.spec.js')).sort()) {
   const source = fs.readFileSync(path.join(root, file), 'utf8');
-  if (!source.includes('@ci')) continue;
+  if (!hasCiTestMarker(source)) continue;
   const shard = shardForSpec(file);
   counts[shard]++;
 }

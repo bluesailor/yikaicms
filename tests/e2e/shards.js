@@ -66,8 +66,47 @@ function specsForShard(key, root = path.resolve(__dirname)) {
     .map((name) => path.join(root, name));
 }
 
+// A spec is a CI spec only when code carries the tag: a test title, a tag
+// option or a title assembled from strings. "@ci" in a comment (for example
+// "runs separately, no @ci") must not schedule a phase, because Playwright
+// would then select zero tests and the zero-test guard fails the whole shard.
+function stringLiterals(source) {
+  const text = String(source || '');
+  const literals = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === '/' && next === '/') {
+      const end = text.indexOf('\n', i + 2);
+      i = end === -1 ? text.length : end + 1;
+    } else if (ch === '/' && next === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 2;
+    } else if (ch === '\'' || ch === '"' || ch === '`') {
+      let j = i + 1;
+      let value = '';
+      while (j < text.length && text[j] !== ch) {
+        if (text[j] === '\\') { value += text.slice(j, j + 2); j += 2; continue; }
+        if (ch !== '`' && text[j] === '\n') break;
+        value += text[j];
+        j++;
+      }
+      literals.push(value);
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  return literals;
+}
+
+function hasCiTestMarker(source) {
+  return stringLiterals(source).some((value) => /(^|[^\w@])@ci(?![\w-])/.test(value));
+}
+
 function ciSpecsForShard(key, root = path.resolve(__dirname)) {
-  return specsForShard(key, root).filter((file) => fs.readFileSync(file, 'utf8').includes('@ci'));
+  return specsForShard(key, root).filter((file) => hasCiTestMarker(fs.readFileSync(file, 'utf8')));
 }
 
 function extraPhasesForShard(key, root = path.resolve(__dirname)) {
@@ -124,6 +163,7 @@ module.exports = {
   phasePort,
   shardForSpec,
   specsForShard,
+  hasCiTestMarker,
   ciSpecsForShard,
   extraPhasesForShard,
   phasesForShard,

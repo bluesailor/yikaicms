@@ -14,7 +14,7 @@ const path = require('path');
 // 英文版审过之后再重译：只生成待审，现有文字不动。
 // 模型请求打到本地模拟上游（tests/fixtures/ai-mock-router.php 的 /translate/ 路由，词典放在 AI_MOCK_LOG.dict）。
 //
-// 这个文件会给站点加栏目、文章和设置，不带 @ci 标记，单独跑：
+// 这个文件会给站点加栏目、文章和设置；CI 里每个规格文件有自己的一次性站点（@ci）。本地单独跑：
 //   node tests/e2e/run-local.js tests/e2e/translation-glossary.spec.js --project=desktop-1440
 const root = path.resolve(__dirname, '../..');
 const php = process.env.PHP_BINARY || 'php';
@@ -130,7 +130,7 @@ test.afterAll(async ({ browser }) => {
   try { await saveLanguages(await context.newPage(), ['zh-CN']); } finally { await context.close(); }
 });
 
-test('glossary: site terms for en/ja apply to single and batch translation, defaults yield, reviewed text is kept', async ({ page, baseURL }, info) => {
+test('glossary: site terms for en/ja apply to single and batch translation, defaults yield, reviewed text is kept @ci', async ({ page, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(240000);
   fixture(['seed']);
@@ -232,7 +232,7 @@ const categoryDict = {
   ja: { ...dict.ja, 回转支承的分类说明: '旋回輪軸受の製品カテゴリ' },
 };
 
-test('glossary: category name and description are reviewed field by field with site terms; no-change and failed runs leave rows alone', async ({ page }, info) => {
+test('glossary: category name and description are reviewed field by field with site terms; no-change and failed runs leave rows alone @ci', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(180000);
   await saveLanguages(page, ['zh-CN', 'en', 'ja']);

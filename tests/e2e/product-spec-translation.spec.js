@@ -12,7 +12,7 @@ const path = require('path');
 // 只采用扭矩后英文版成为已审；之后再重译已审英文版，只生成待审、不改现有参数值。
 // 模型请求打到本地模拟上游（tests/fixtures/ai-mock-router.php 的 /translate/ 路由，词典放在 AI_MOCK_LOG.dict）。
 //
-// 这个文件会给站点加参数定义与产品，不带 @ci 标记，单独跑：
+// 这个文件会给站点加参数定义与产品；CI 里每个规格文件有自己的一次性站点（@ci）。本地单独跑：
 //   node tests/e2e/run-local.js tests/e2e/product-spec-translation.spec.js --project=desktop-1440
 const root = path.resolve(__dirname, '../..');
 const php = process.env.PHP_BINARY || 'php';
@@ -102,7 +102,7 @@ test.afterAll(async ({ browser }) => {
   try { await saveLanguages(await context.newPage(), ['zh-CN']); } finally { await context.close(); }
 });
 
-test('product specs: per-definition rules, protected tokens held for review, reviewed translations kept', async ({ page }, info) => {
+test('product specs: per-definition rules, protected tokens held for review, reviewed translations kept @ci', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(180000);
   await saveLanguages(page, ['zh-CN', 'en', 'ja']);
@@ -226,7 +226,7 @@ test('product specs: per-definition rules, protected tokens held for review, rev
 // 草稿的基准指纹含参数值（specv）：草稿之后采用了新的译文参数值、中文编辑又改了共用值，
 // 旧标签页保存被拒（409）；重新打开后草稿还在、可以再存草稿，但不能发布（按钮禁用，强行提交 409）；
 // 新的本语言参数值与共用值都没被覆盖，草稿保留。
-test('product specs: a stale target draft cannot publish over newer translated or shared values', async ({ page, context }, info) => {
+test('product specs: a stale target draft cannot publish over newer translated or shared values @ci', async ({ page, context }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(180000);
   await saveLanguages(page, ['zh-CN', 'en', 'ja']);

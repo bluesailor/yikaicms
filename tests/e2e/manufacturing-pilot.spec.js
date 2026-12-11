@@ -18,7 +18,7 @@ const { requestForm } = require('./request-form');
 // → 日文询盘（本地假 SMTP 收信）→ 后台同一条询盘认出产品与型号。只发这一封，不给 100 款都发。
 // 每一步的机器用时打印成一行 PILOT-TIMING JSON。人员用时（收到表格到第一页可审、返工项数、收到询盘到认出型号）没有真人操作员，这里不测。
 //
-// 这个文件会给站点加 100 款产品与内容，所以不带 @ci 标记，单独跑：
+// 这个文件会给站点加 100 款产品与内容；CI 里每个规格文件有自己的一次性站点（@ci）。本地单独跑：
 //   node tests/e2e/run-local.js tests/e2e/manufacturing-pilot.spec.js --project=desktop-1440
 const root = path.resolve(__dirname, '../..');
 const php = process.env.PHP_BINARY || 'php';
@@ -120,7 +120,7 @@ test.afterAll(async ({ browser }) => {
   try { await saveLanguages(await context.newPage(), ['zh-CN']); } finally { await context.close(); }
 });
 
-test('import 100 products in 3 categories, reimport creates nothing, 10 changes are found, undo returns to each snapshot', async ({}, info) => {
+test('import 100 products in 3 categories, reimport creates nothing, 10 changes are found, undo returns to each snapshot @ci', async ({}, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(300000);
   const empty = pilot('snapshot');
@@ -172,7 +172,7 @@ test('import 100 products in 3 categories, reimport creates nothing, 10 changes 
   await info.attach('pilot-import-timings', { body: JSON.stringify(timings, null, 2), contentType: 'application/json' });
 });
 
-test('10 articles, 3 single pages and the 3 categories are translated to English and Japanese drafts by the scheduled worker', async ({ page, baseURL }, info) => {
+test('10 articles, 3 single pages and the 3 categories are translated to English and Japanese drafts by the scheduled worker @ci', async ({ page, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(300000);
   const seeded = pilot('content');
@@ -228,7 +228,7 @@ const DICT = {
     [SRC.body]: 'Details of pilot product 13 (sanitized sample, no real company data).', '外径 (mm)': 'Outer diameter (mm)', '材料': 'Material', '42CrMo': '42CrMo' },
 };
 
-test('one imported product end to end: product batch to en/ja, review and publish, ja draft preview, template publish, anonymous view, Japanese inquiry and the model in admin', async ({ page, browser, baseURL }, info) => {
+test('one imported product end to end: product batch to en/ja, review and publish, ja draft preview, template publish, anonymous view, Japanese inquiry and the model in admin @ci', async ({ page, browser, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(300000);
   const imported = pilot('snapshot');

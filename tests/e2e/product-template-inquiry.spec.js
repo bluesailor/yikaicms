@@ -6,7 +6,7 @@
 // 邮件只发到 tests/fixtures/fake-smtp-sink.js 起的本地假 SMTP（127.0.0.1，先拒收、后接收），不连外部服务器。
 // 权限与并发重试见 inquiry-attribution.spec.js 与 MySQL 第 12 步（inquiry-attribution-mysql.php）。
 //
-// 会改样板与邮件设置（结束时还原），不带 @ci，单独跑：
+// 会改样板与邮件设置（结束时还原）；CI 里每个规格文件有自己的一次性站点（@ci）。本地单独跑：
 //   node tests/e2e/run-local.js tests/e2e/product-template-inquiry.spec.js --project=desktop-1440
 const { test, expect } = require('./site-diagnostics');
 const { execFileSync, spawn } = require('node:child_process');
@@ -59,7 +59,7 @@ test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop-1440', 'o
 
 const blocked = (page) => page.locator(`[data-template-id="${sample.template}"] form[id^="blox-inquiry"]`);
 
-test('a Japanese inquiry from the sample page keeps product, model, source page and language through a failed send and a retry', async ({ page, browser, baseURL }, info) => {
+test('a Japanese inquiry from the sample page keeps product, model, source page and language through a failed send and a retry @ci', async ({ page, browser, baseURL }, info) => {
   test.setTimeout(180000);
   const productId = sample.products.complete.ja;
   const sourceUrl = sample.urls.complete.ja;
@@ -160,7 +160,7 @@ test('a Japanese inquiry from the sample page keeps product, model, source page 
   await info.attach('inquiry-row-after-retry.json', { body: JSON.stringify(after, null, 2), contentType: 'application/json' });
 });
 
-test('an inquiry from before 2.4.0 without attribution still opens and can be followed up', async ({ page }) => {
+test('an inquiry from before 2.4.0 without attribution still opens and can be followed up @ci', async ({ page }) => {
   await page.goto(`/admin/form.php?view=${setup.historical}`);
   const old = page.locator('#detailContent');
   await expect(old).toContainText('E2E historical buyer');
@@ -179,7 +179,7 @@ test('an inquiry from before 2.4.0 without attribution still opens and can be fo
   expect(JSON.parse(saved.historical.extra), '历史询盘的数据格式不被改写').toEqual({ name: 'E2E historical buyer', content: 'Inquiry from before 2.4.0' });
 });
 
-test('the signed-in draft preview cannot submit an inquiry, not even with its hidden fields replayed', async ({ page }) => {
+test('the signed-in draft preview cannot submit an inquiry, not even with its hidden fields replayed @ci', async ({ page }) => {
   const before = state().forms;
   const mailsBefore = sink.events().length;
   const posts = [];

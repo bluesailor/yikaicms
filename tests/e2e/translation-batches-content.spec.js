@@ -13,7 +13,7 @@ const path = require('path');
 // 另有两条评审回归：单页两行正文时写编辑页打开的那一行；产品分类重译后逐字段审阅（路线图 4.5 第 2 项）。
 // 模型请求打到本地模拟上游（tests/fixtures/ai-mock-router.php 的 /translate/ 路由）。
 //
-// 这个文件会给站点加栏目、文章、单页和账号，所以不带 @ci 标记（@ci 的用例共用一个站点），单独跑：
+// 这个文件会给站点加栏目、文章、单页和账号；CI 里每个规格文件有自己的一次性站点（@ci）。本地单独跑：
 //   node tests/e2e/run-local.js tests/e2e/translation-batches-content.spec.js --project=desktop-1440
 const root = path.resolve(__dirname, '../..');
 const php = process.env.PHP_BINARY || 'php';
@@ -123,7 +123,7 @@ test.afterAll(async ({ browser }) => {
   try { await saveLanguages(await context.newPage(), ['zh-CN']); } finally { await context.close(); }
 });
 
-test('articles: zh → en + ja from the article list, finished after the browser is closed', async ({ page }, info) => {
+test('articles: zh → en + ja from the article list, finished after the browser is closed @ci', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(180000);
   seed = fixture(['seed']);
@@ -184,7 +184,7 @@ test('articles: zh → en + ja from the article list, finished after the browser
   expect(mockCount()).toBe(sent);
 });
 
-test('pages: from the translation center; a sub-page waits for its parent channel and recovers after Retry', async ({ page }, info) => {
+test('pages: from the translation center; a sub-page waits for its parent channel and recovers after Retry @ci', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(180000);
   const before = mockCount();
@@ -268,7 +268,7 @@ test('pages: from the translation center; a sub-page waits for its parent channe
   await expect(page.locator('input[name="name"]')).toHaveValue(/^Translated \d+/);
 });
 
-test('pause, resume and retry are carried by the scheduled worker while no browser is open', async ({ page, baseURL }, info) => {
+test('pause, resume and retry are carried by the scheduled worker while no browser is open @ci', async ({ page, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(240000);
 
@@ -330,7 +330,7 @@ test('pause, resume and retry are carried by the scheduled worker while no brows
   expect(rows.map((row) => [row.lang, row.channel_id, row.status])).toEqual([['ja', seed.newsJa, 0]]);
 });
 
-test('a worker killed mid-request: nothing is duplicated and reviewed published translations stay live', async ({ page, baseURL }, info) => {
+test('a worker killed mid-request: nothing is duplicated and reviewed published translations stay live @ci', async ({ page, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(240000);
   const front = async (url, text) => {
@@ -409,7 +409,7 @@ test('a worker killed mid-request: nothing is duplicated and reviewed published 
   await info.attach('page-proposal-panel', { body: await page.locator('#lseProposal').screenshot(), contentType: 'image/png' });
 });
 
-test('each account sees and starts only the kinds it may edit; product batches still run on the same site', async ({ page, browser, baseURL }, info) => {
+test('each account sees and starts only the kinds it may edit; product batches still run on the same site @ci', async ({ page, browser, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(180000);
 
@@ -498,7 +498,7 @@ test('each account sees and starts only the kinds it may edit; product batches s
   expect(state(pageBatch).batch.status, '被拒绝的取消请求没有生效').not.toBe('cancelled');
 });
 
-test('a page with two body rows: the update reads and writes the body the page editor opens', async ({ page, baseURL }, info) => {
+test('a page with two body rows: the update reads and writes the body the page editor opens @ci', async ({ page, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(180000);
   if (!seed) seed = fixture(['seed']);
@@ -560,7 +560,7 @@ test('a page with two body rows: the update reads and writes the body the page e
   await expect(editorBody(page)).toContainText(/Translated \d+/);
 });
 
-test('product categories: a regenerated live translation waits for field-by-field review', async ({ page, browser, baseURL }, info) => {
+test('product categories: a regenerated live translation waits for field-by-field review @ci', async ({ page, browser, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(120000);
   if (!seed) seed = fixture(['seed']);
@@ -625,7 +625,7 @@ test('product categories: a regenerated live translation waits for field-by-fiel
 // 2.4.0 执行单第 07 项：分类批次与单条 AI 翻译同一套保护。人改过的、已审已上线的、机器译已上线的英文分类在后台任务跑完后
 // 一个字不动、前台照旧，新译文存为待审；只有没人动过的机器草稿直接更新。审阅时只采用说明，名称不变。
 // 旧的产品分类翻译页（仅超级管理员、无菜单入口）也不再直接改受保护分类的名称，改为存待审。
-test('product categories: a batch from the work centre keeps protected translations live and unchanged; the legacy page no longer overwrites them', async ({ page, browser, baseURL }, info) => {
+test('product categories: a batch from the work centre keeps protected translations live and unchanged; the legacy page no longer overwrites them @ci', async ({ page, browser, baseURL }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(180000);
   if (!seed) seed = fixture(['seed']);
@@ -722,7 +722,7 @@ test('product categories: a batch from the work centre keeps protected translati
 
 // 所有者 12-11 复核：旧产品分类翻译页在保存开始时读快照，写入前必须锁行重读。别人恰好在两者之间发布或改了名，
 // 就不按旧快照写，报单条翻译同一句冲突提示；没有并发时照常（受保护的存待审）。
-test('legacy category page: a category published or renamed by someone else during the save is not overwritten', async ({ page }, info) => {
+test('legacy category page: a category published or renamed by someone else during the save is not overwritten @ci', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'one viewport is enough');
   test.setTimeout(120000);
   if (!seed) seed = fixture(['seed']);

@@ -7,7 +7,7 @@ const path = require('path');
 // 数据由 product-template-sample-fixture.php 写入（三个虚构的回转支承：参数齐全 / 缺字段 / 有一项参数是 0）。
 // 这里只看访客看到的页面：用的是哪套模板、产品字段、参数表、按语言的固定文案、询价入口。
 //
-// 会给站点加分类、产品、组件和一套已发布的模板，所以不带 @ci 标记，单独跑：
+// 会给站点加分类、产品、组件和一套已发布的模板；CI 里每个规格文件有自己的一次性站点（@ci）。本地单独跑：
 //   node tests/e2e/run-local.js tests/e2e/product-template-sample.spec.js --project=desktop-1440
 // 设了 S02_EVIDENCE_DIR 时，把每个页面的整页截图存到那个目录。
 const root = path.resolve(__dirname, '../..');
@@ -85,12 +85,12 @@ async function open(page, name, lang, info) {
   }
 }
 
-test('模板的作用域是全部语言、全部产品', () => {
+test('模板的作用域是全部语言、全部产品 @ci', () => {
   expect(sample.scope).toMatchObject({ content_type: 'product', lang: '', include: [{ kind: 'all' }], exclude: [] });
 });
 
 for (const lang of LANGS) {
-  test(`参数齐全的产品：${lang} 页面的字段、参数和固定文案都是这种语言`, async ({ page, baseURL }, info) => {
+  test(`参数齐全的产品：${lang} 页面的字段、参数和固定文案都是这种语言 @ci`, async ({ page, baseURL }, info) => {
     const t = TEXT[lang];
     await open(page, 'complete', lang, info);
     const tpl = template(page);
@@ -128,7 +128,7 @@ for (const lang of LANGS) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), '没有横向溢出').toBe(true);
   });
 
-  test(`缺字段的产品：${lang} 页面不留空行，只少没填的那几项`, async ({ page }, info) => {
+  test(`缺字段的产品：${lang} 页面不留空行，只少没填的那几项 @ci`, async ({ page }, info) => {
     const t = TEXT[lang];
     await open(page, 'missing', lang, info);
     const tpl = template(page);
@@ -140,7 +140,7 @@ for (const lang of LANGS) {
     await expect(tpl.locator(`a[href="#${sample.anchor}"]`)).toHaveText(t.quote);
   });
 
-  test(`参数值是 0 的产品：${lang} 页面照常显示 0 和「否」`, async ({ page }, info) => {
+  test(`参数值是 0 的产品：${lang} 页面照常显示 0 和「否」 @ci`, async ({ page }, info) => {
     const t = TEXT[lang];
     await open(page, 'zero', lang, info);
     await expect(template(page).locator('h1')).toHaveText(t.zero);

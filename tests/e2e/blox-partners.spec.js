@@ -1,7 +1,7 @@
 const { test, expect } = require('./site-diagnostics');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { openEditor, frame, performPreviewUpdate, expectClean, waitPreviewSettled } = require('./helpers');
+const { openEditor, frame, performPreviewUpdate, expectClean, waitPreviewSettled, confirmPublishImpact } = require('./helpers');
 const { requestForm } = require('./request-form');
 const fixture = action => execFileSync(process.env.PHP_BINARY || 'php', [path.join(__dirname, 'partners-fixture.php'), action], { cwd: path.resolve(__dirname, '../..') });
 
@@ -29,8 +29,16 @@ async function save(page, publish = false) {
   const pending = page.waitForResponse(response => new URL(response.url()).pathname === '/admin/blox_home_api.php'
     && response.request().method() === 'POST'
     && (requestForm(response.request()).get('action') || 'save') === (publish ? 'publish' : 'save'));
-  if (publish) page.once('dialog', dialog => dialog.accept());
   await clickAction(page, publish ? 'publish' : 'save');
+  if (publish) {
+    // 2.4.0 起首页发布先出页内影响确认框（不再是 window.confirm）。合作伙伴列表各语言共用，
+    // 三种已启用语言都要列出；确认后才发出发布请求
+    const dialog = page.getByTestId('blox-publish-impact-dialog');
+    await expect(dialog).toHaveAttribute('data-state', 'ready', { timeout: 15000 });
+    expect(await page.getByTestId('blox-publish-impact-languages').locator('li')
+      .evaluateAll(rows => rows.map(row => row.dataset.lang))).toEqual(['zh-CN', 'en', 'ja']);
+    await confirmPublishImpact(page);
+  }
   expect((await (await pending).json()).code).toBe(0);
   await expectClean(page);
 }

@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { plan } = require('../../tools/ci-e2e-plan');
 const {
-  SHARDS, shardMatrix, ciSpecsForShard, extraPhasesForShard, phasePort, phasesForShard,
+  SHARDS, shardMatrix, ciSpecsForShard, hasCiTestMarker, extraPhasesForShard, phasePort, phasesForShard,
   SHARD_KEYS, SHARD_PORT_WINDOW, PHASE_PORT_STEP, shardForSpec,
 } = require('../e2e/shards');
 
@@ -46,7 +46,7 @@ test('core split keeps all CI specs in exactly one shard', () => {
   const specRoot = path.join(root, 'tests/e2e');
   const expected = fs.readdirSync(specRoot)
     .filter((name) => name.endsWith('.spec.js'))
-    .filter((name) => fs.readFileSync(path.join(specRoot, name), 'utf8').includes('@ci'))
+    .filter((name) => hasCiTestMarker(fs.readFileSync(path.join(specRoot, name), 'utf8')))
     .sort();
   const actual = SHARD_KEYS.flatMap((key) => phasesForShard(key, specRoot)
     .filter((phase) => !phase.name)
@@ -70,6 +70,17 @@ test('each shard owns a distinct fixed port and matrix row', () => {
   assert.notEqual(phasePort('core-a', 0, 1), phasePort('media', 0, 0));
   assert.notEqual(phasePort('core-b', 50, 0), phasePort('media', 0, 0));
   assert.equal(phasePort('media', 2, 1), 19120);
+});
+
+test('a comment that mentions @ci does not schedule a browser phase', () => {
+  assert.equal(hasCiTestMarker("// runs separately, no @ci tag\ntest('stays out', async () => {});"), false);
+  assert.equal(hasCiTestMarker('/* not @ci here */\ntest("stays out", async () => {});'), false);
+  assert.equal(hasCiTestMarker("const url = 'http://x/'; // @ci\ntest('stays out', async () => {});"), false);
+  assert.equal(hasCiTestMarker("test('runs in CI @ci', async () => {});"), true);
+  assert.equal(hasCiTestMarker('test(`${slug} runs in CI @ci`, async () => {});'), true);
+  assert.equal(hasCiTestMarker("test(slug + ' runs in CI @ci', async () => {});"), true);
+  assert.equal(hasCiTestMarker("test('t', { tag: '@ci' }, async () => {});"), true);
+  assert.equal(hasCiTestMarker("test('not a tag @cinema or me@ci.example', async () => {});"), false);
 });
 
 test('every executable shard owns at least one tracked CI spec', () => {

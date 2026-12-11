@@ -7,7 +7,7 @@
 // 翻译规则（原样保留 / 只翻名称 / 翻译值）与数字符号单位变动待审由 ProductSpecTranslationTest 与
 // product-spec-translation.spec.js 覆盖；本用例只在样板上验收显示。
 //
-// 会改样板模板的草稿与 product_key_specs 设置（结束时还原），不带 @ci，单独跑：
+// 会改样板模板的草稿与 product_key_specs 设置（结束时还原）；CI 里每个规格文件有自己的一次性站点（@ci）。本地单独跑：
 //   node tests/e2e/run-local.js tests/e2e/product-template-key-specs.spec.js --project=desktop-1440 --project=mobile-390
 const { test, expect } = require('./site-diagnostics');
 const { execFileSync } = require('child_process');
@@ -91,7 +91,7 @@ async function openPreview(page, name, lang) {
 }
 
 for (const lang of LANGS) {
-  test(`${lang}: key specifications follow the sample — complete, missing values hidden, zero shown`, async ({ page }) => {
+  test(`${lang}: key specifications follow the sample — complete, missing values hidden, zero shown @ci`, async ({ page }) => {
     for (const name of ['complete', 'missing', 'zero']) {
       await openPreview(page, name, lang);
       await expect(highlights(page)).toHaveCount(1);
@@ -113,7 +113,7 @@ for (const lang of LANGS) {
   });
 }
 
-test('specifications and the inquiry form are reachable on desktop and at 390 px', async ({ page }, info) => {
+test('specifications and the inquiry form are reachable on desktop and at 390 px @ci', async ({ page }, info) => {
   const mobile = info.project.name === 'mobile-390';
   if (mobile) expect(page.viewportSize().width).toBe(390);
   for (const lang of LANGS) {
@@ -159,7 +159,7 @@ test('specifications and the inquiry form are reachable on desktop and at 390 px
   }
 });
 
-test('the public product page keeps the published template without the draft key specifications', async ({ browser, baseURL }) => {
+test('the public product page keeps the published template without the draft key specifications @ci', async ({ browser, baseURL }) => {
   const guest = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
   try {
     const page = await guest.newPage();

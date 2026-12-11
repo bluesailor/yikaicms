@@ -3,7 +3,7 @@
 // 仍是已发布版本；预览里的询价表单只读，不会写入任何表单提交。
 //
 // 用第 02 项的三语言样板（product-template-sample-fixture.php），会改样板模板的草稿（结束时还原），
-// 不带 @ci，单独跑：
+// CI 里每个规格文件有自己的一次性站点（@ci）。本地单独跑：
 //   node tests/e2e/run-local.js tests/e2e/product-template-draft-preview.spec.js --project=desktop-1440
 const { test, expect } = require('./site-diagnostics');
 const { execFileSync } = require('child_process');
@@ -59,7 +59,7 @@ async function openFrontPreview(page) {
   return front;
 }
 
-test('the toolbar shows the preview language, the sample and the template scope; switching language keeps the sample', async ({ page }) => {
+test('the toolbar shows the preview language, the sample and the template scope; switching language keeps the sample @ci', async ({ page }) => {
   await openTemplateEditor(page, 'en', sample.products.complete['zh-CN']);
   await expect(page.getByTestId('product-template-preview-language')).toHaveValue('en');
   await expect(page.getByTestId('product-template-preview'), 'the same product in English').toHaveValue(String(sample.products.complete.en));
@@ -81,7 +81,7 @@ test('the toolbar shows the preview language, the sample and the template scope;
   await expect(page.getByTestId('product-template-front-preview')).toBeDisabled();
 });
 
-test('an authorized editor sees the saved draft on the real product page in the chosen language and sample', async ({ page }) => {
+test('an authorized editor sees the saved draft on the real product page in the chosen language and sample @ci', async ({ page }) => {
   const formsBefore = fixture('forms').count;
   await openTemplateEditor(page, 'ja', sample.products.complete.ja);
   const front = await openFrontPreview(page);
@@ -124,7 +124,7 @@ test('an authorized editor sees the saved draft on the real product page in the 
   await front.close();
 });
 
-test('the public page keeps the published template; visitors and accounts without product access cannot open the draft', async ({ page, browser }) => {
+test('the public page keeps the published template; visitors and accounts without product access cannot open the draft @ci', async ({ page, browser }) => {
   // 同一会话里先开过草稿预览：正式地址照样是已发布版本（预览不进整页缓存，也不改模板状态）
   const own = await page.goto(previewUrl(sample.products.complete.en));
   expect(own.status()).toBe(200);
