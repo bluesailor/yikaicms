@@ -197,12 +197,18 @@ final class TemplateReviewLinks
 
     private static function keyed(): bool
     {
-        return defined('ENCRYPT_KEY') && strlen((string) ENCRYPT_KEY) >= 16;
+        return strlen(self::siteKey()) >= 16;
+    }
+
+    /** 站点密钥；没有定义（安装不完整）时是空串，keyed() 据此拒绝建链接与验令牌。 */
+    private static function siteKey(): string
+    {
+        return defined('ENCRYPT_KEY') ? (string) constant('ENCRYPT_KEY') : '';
     }
 
     private static function verifier(string $secret): string
     {
-        return hash_hmac('sha256', 'tpl-review-v1|' . $secret, (string) ENCRYPT_KEY);
+        return hash_hmac('sha256', 'tpl-review-v1|' . $secret, self::siteKey());
     }
 
     /** @param array{v:string,p:int,exp:int,rev:int,note:string} $meta */
