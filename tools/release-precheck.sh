@@ -221,22 +221,24 @@ for sql in install/sql/mysql.sql install/sql/sqlite.sql; do
     [ "$v" = "$VERSION" ] && pass "$sql  cms_version 种子 = '$v'" || fail "$sql  cms_version 种子 = '${v:-未找到}'  (期望: '$VERSION')"
 done
 
-# README.md 顶部
-v=$(head -1 README.md 2>/dev/null | grep -oE "v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?" | head -1 | tr -d v)
-if [ "$v" = "$VERSION" ]; then
-    pass "README.md  第 1 行 = 'v$v'"
-else
-    fail "README.md  第 1 行版本 = '${v:-未找到}'  (期望: 'v$VERSION')"
-fi
+# README 顶部与正文链接：中文 README 和英文、日文译本逐个检查
+for readme in README.md README.en.md README.ja.md; do
+    v=$(head -1 "$readme" 2>/dev/null | grep -oE "v?[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?" | head -1 | tr -d v)
+    if [ "$v" = "$VERSION" ]; then
+        pass "$readme  第 1 行 = 'v$v'"
+    else
+        fail "$readme  第 1 行版本 = '${v:-未找到}'  (期望: 'v$VERSION')"
+    fi
 
-# README.md 正文里的下载 / 发布说明链接（只改标题不改链接，下载按钮会一直指向旧包）
-readme_link_bad=$(grep -oE "(releases/(download|tag)/v|yikaicms-v)[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?" README.md 2>/dev/null \
-    | grep -oE "[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?" | sort -u | grep -vxF "$VERSION" | tr '\n' ' ' || true)
-if [ -z "$readme_link_bad" ]; then
-    pass "README.md  下载/发布链接均为 v$VERSION"
-else
-    fail "README.md  下载/发布链接里有旧版本：${readme_link_bad}(期望: v$VERSION)"
-fi
+    # 正文里的下载 / 发布说明链接（只改标题不改链接，下载按钮会一直指向旧包）
+    readme_link_bad=$(grep -oE "(releases/(download|tag)/v|yikaicms-v)[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?" "$readme" 2>/dev/null \
+        | grep -oE "[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?" | sort -u | grep -vxF "$VERSION" | tr '\n' ' ' || true)
+    if [ -z "$readme_link_bad" ]; then
+        pass "$readme  下载/发布链接均为 v$VERSION"
+    else
+        fail "$readme  下载/发布链接里有旧版本：${readme_link_bad}(期望: v$VERSION)"
+    fi
+done
 
 # composer.json：不要硬编码 version 字段（Packagist 靠 git tag）
 if grep -qE '"version"\s*:\s*"' composer.json 2>/dev/null; then
