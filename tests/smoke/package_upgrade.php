@@ -122,8 +122,23 @@ function upgradeAssert(bool $condition, string $message): void
 
 $options = getopt('', [
     'from-package:', 'to-package:', 'from:', 'to:', 'db::',
-    'db-host::', 'db-port::', 'db-user::', 'db-pass::', 'keep', 'verify-preservation',
+    'db-host::', 'db-port::', 'db-user::', 'db-pass::', 'keep', 'verify-preservation', 'fixture::',
 ]);
+// 可选夹具脚本：装好 N-1 后以 seed、换完文件后以 check、迁移跑完后以 verify 各调一次
+// （php <脚本> <阶段> <站点根> <站点地址>），任一次非 0 退出即失败。
+$fixture = array_key_exists('fixture', $options) ? realpath((string) $options['fixture']) : null;
+if ($fixture === false) {
+    fwrite(STDERR, "Fixture script not found.\n");
+    exit(2);
+}
+$runFixture = static function (string $phase, string $siteRoot, string $base) use ($fixture): void {
+    if ($fixture === null) {
+        return;
+    }
+    $result = upgradeRunCommand([PHP_BINARY, $fixture, $phase, $siteRoot, $base], $siteRoot);
+    echo $result['output'];
+    upgradeAssert($result['code'] === 0, 'fixture ' . basename($fixture) . ' ' . $phase . ' passes');
+};
 $fromPackage = realpath((string) ($options['from-package'] ?? ''));
 $toPackage = realpath((string) ($options['to-package'] ?? ''));
 $fromVersion = trim((string) ($options['from'] ?? ''));
@@ -254,6 +269,8 @@ try {
         upgradeAssert($preservedId > 0, 'pre-upgrade draft with utf8mb4 and SEO is persisted');
     }
 
+    $runFixture('seed', $siteRoot, $base);
+
     $loginPage = upgradeRequest($base . '/admin/login.php', $cookieJar);
     if (!preg_match('/name="csrf-token"\s+content="([a-f0-9]+)"/', $loginPage['body'], $csrfMatch)
         && !preg_match('/name="_token"[^>]*value="([a-f0-9]+)"/', $loginPage['body'], $csrfMatch)) {
@@ -314,6 +331,7 @@ try {
     $finalize = upgradeJsonAction($base, $cookieJar, $csrf, 'apply_finalize', ['note' => 'N-1 package upgrade gate']);
     upgradeAssert(($finalize['code'] ?? 1) === 0, 'online upgrade finalization and health check succeed');
     upgradeAssert(($finalize['new_version'] ?? '') === $toVersion, 'online upgrader reports target version v' . $toVersion);
+    $runFixture('check', $siteRoot, $base);
 
     $migration = upgradeRunCommand([PHP_BINARY, $siteRoot . '/bin/yikai.php', 'migrate:run', '--yes'], $siteRoot);
     upgradeAssert($migration['code'] === 0, 'post-upgrade migrations complete under PHP ' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION);
@@ -341,6 +359,7 @@ PHP
     $verifyData = json_decode(trim($verify['output']), true);
     upgradeAssert($verify['code'] === 0 && is_array($verifyData), 'upgraded package boots from CLI');
     upgradeAssert(($verifyData['version'] ?? '') === $toVersion && ($verifyData['pending'] ?? -1) === 0, 'target version has zero pending migrations');
+    $runFixture('verify', $siteRoot, $base);
     if ($preserved !== null) {
         $read = $pdo->prepare('SELECT title,summary,content,seo_title,seo_keywords,seo_description,status FROM yikai_contents WHERE id=?');
         $read->execute([$preservedId]);
