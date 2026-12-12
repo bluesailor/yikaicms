@@ -884,6 +884,52 @@ declare(strict_types=1);
                 @click="openProductDraftPreview()">
             <i class="ti ti-external-link" aria-hidden="true"></i><?= e(__('blox_product_front_preview')) ?>
         </button>
+        <?php // 2.4.x 第 11 项：发布历史——每次发布留一条，可用当前样品在前台看，或恢复到草稿（线上不变，重新发布才生效） ?>
+        <div class="relative shrink-0" data-testid="product-template-history" @keydown.escape="templateHistory.open = false"
+             @click.outside="templateHistory.open = false">
+            <button type="button" data-testid="product-template-history-open"
+                    class="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1.5 text-gray-700 hover:border-blue-400 hover:text-blue-700"
+                    :aria-expanded="templateHistory.open ? 'true' : 'false'" aria-controls="product-template-history-panel"
+                    @click="toggleTemplateHistory()">
+                <i class="ti ti-history" aria-hidden="true"></i><?= e(__('blox_tpl_history')) ?>
+            </button>
+            <div x-show="templateHistory.open" x-cloak id="product-template-history-panel" data-testid="product-template-history-panel"
+                 :data-state="templateHistory.loading ? 'loading' : (templateHistory.failed ? 'failed' : 'ready')"
+                 class="absolute left-0 top-full z-40 mt-1 w-96 max-w-[90vw] rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-lg">
+                <p class="text-xs text-gray-500"><?= e(__('blox_tpl_history_note')) ?></p>
+                <p x-show="templateHistory.loading" class="py-4 text-center text-xs text-gray-400"><?= e(__('loading')) ?></p>
+                <p x-show="templateHistory.failed" role="alert" class="py-4 text-center text-xs text-red-600"><?= e(__('blox_tpl_history_load_failed')) ?></p>
+                <p x-show="!templateHistory.loading && !templateHistory.failed && templateHistory.entries.length === 0"
+                   data-testid="product-template-history-empty" class="py-4 text-center text-xs text-gray-400"><?= e(__('blox_tpl_history_empty')) ?></p>
+                <ul x-show="!templateHistory.loading && templateHistory.entries.length > 0" class="mt-2 max-h-80 space-y-2 overflow-y-auto">
+                    <template x-for="entry in templateHistory.entries" :key="entry.id">
+                        <li class="rounded border border-gray-200 px-3 py-2" data-testid="product-template-history-entry"
+                            :data-entry="entry.id" :data-current="entry.current ? '1' : '0'" :data-draft="entry.draft ? '1' : '0'">
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span class="text-gray-800" x-text="templateHistoryMeta(entry)"></span>
+                                <span x-show="entry.current" class="rounded bg-green-50 px-1.5 py-0.5 text-[11px] text-green-700"><?= e(__('blox_tpl_history_live')) ?></span>
+                                <span x-show="entry.draft" class="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-700"><?= e(__('blox_tpl_history_in_draft')) ?></span>
+                            </div>
+                            <div class="mt-1.5 flex flex-wrap gap-2">
+                                <button type="button" data-testid="product-template-history-preview"
+                                        class="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:border-blue-400 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                        :disabled="!productDraftPreviewAvailable()"
+                                        :title="productDraftPreviewAvailable() ? '' : templateContextText.frontPreviewUnavailable"
+                                        @click="openTemplateHistoryPreview(entry)">
+                                    <i class="ti ti-external-link" aria-hidden="true"></i><?= e(__('blox_tpl_history_preview')) ?>
+                                </button>
+                                <button type="button" data-testid="product-template-history-restore"
+                                        class="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:border-blue-400 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                        :disabled="entry.draft || templateHistory.restoring > 0"
+                                        @click="restoreTemplateHistory(entry)">
+                                    <i class="ti" :class="templateHistory.restoring === entry.id ? 'ti-loader-2 animate-spin' : 'ti-restore'" aria-hidden="true"></i><?= e(__('blox_tpl_history_restore')) ?>
+                                </button>
+                            </div>
+                        </li>
+                    </template>
+                </ul>
+            </div>
+        </div>
         <span class="min-w-0 inline-flex items-center gap-1 text-gray-500" data-testid="product-template-scope-summary"
               :data-scope-lang="productTemplateScopeLang()" :data-in-scope="productPreviewLanguageInScope(productPreviewLanguage) ? '1' : '0'">
             <i class="ti ti-target" aria-hidden="true"></i>

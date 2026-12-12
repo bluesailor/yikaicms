@@ -1524,6 +1524,14 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             // 2.4.0 第 03/04 项：产品模板顶栏的预览语言、作用域摘要与前台草稿预览
             productPreviewLanguage: <?= json_encode($productPreviewLanguage, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             productPreviewLanguageBase: <?= json_encode(BasePath::url(BloxAreaEditorTarget::withReturnTo('/admin/blox_editor.php?template=' . (int) $templateId, $editorReturnTo)), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            // 2.4.x 第 11 项：发布历史面板
+            templateHistory: { template: <?= (int) $templateId ?>, open: false, loading: false, failed: false, restoring: 0, entries: [] },
+            templateHistoryText: <?= json_encode([
+                'restoreConfirm' => __('blox_tpl_history_restore_confirm'),
+                'restoreConfirmDirty' => __('blox_tpl_history_restore_confirm_dirty'),
+                'restored' => __('blox_tpl_history_restored'),
+                'restoreFailed' => __('blox_tpl_history_restore_failed'),
+            ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             productDraftPreviewBase: <?= json_encode(BasePath::url('/admin/product_template_preview.php?template=' . (int) $templateId), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             templateContextText: <?= json_encode([
                 'languages' => availableLanguages(),

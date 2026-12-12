@@ -37,7 +37,9 @@ final class ProductTemplateDocument
      * 登录态前台草稿预览（2.4.0 第 04 项）的上下文：只由 admin/product_template_preview.php 设常量，
      * 且必须有后台会话——常量被别处误设、或会话已失效时一律当作不存在，前台照常走已发布模板。
      *
-     * @return array{template_id:int,name:string,draft:string,scope:?array}|null
+     * history：大于 0 表示看的是某一次发布记录（2.4.x 发布历史），不是当前草稿。
+     *
+     * @return array{template_id:int,name:string,draft:string,scope:?array,history:int}|null
      */
     public static function draftPreviewContext(): ?array
     {
@@ -53,6 +55,7 @@ final class ProductTemplateDocument
             'name' => (string) ($context['name'] ?? ''),
             'draft' => $context['draft'],
             'scope' => is_array($context['scope'] ?? null) ? $context['scope'] : null,
+            'history' => max(0, (int) ($context['history'] ?? 0)),
         ];
     }
 

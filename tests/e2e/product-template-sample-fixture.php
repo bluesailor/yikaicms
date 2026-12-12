@@ -334,6 +334,61 @@ switch ($action) {
         echo $json(['count' => (int) db()->fetchColumn('SELECT COUNT(*) FROM ' . DB_PREFIX . 'forms')]);
         break;
 
+    case 'history-publish':
+        // 2.4.x 第 11 项：在已发布文档顶部换上一句标记并发布（每次发布留一条发布历史）。参数：标记文字
+        if ($state === []) throw new RuntimeException('Seed first');
+        $marker = (string) ($argv[2] ?? '');
+        if ($marker === '') throw new RuntimeException('marker required');
+        $row = bloxTemplateModel()->findForExport((int) $state['template']);
+        if (!isset($state['history_original'])) {
+            $state['history_original'] = (string) $row['published_data'];
+            file_put_contents($stateFile, $json($state));
+        }
+        $document = BloxDocumentPipeline::decode((string) $row['published_data']);
+        $document['sections'][0]['columns'][0]['elements'] = array_values(array_filter(
+            $document['sections'][0]['columns'][0]['elements'],
+            static fn (array $element): bool => ($element['id'] ?? '') !== 'el_s11_marker'
+        ));
+        array_unshift($document['sections'][0]['columns'][0]['elements'],
+            ['id' => 'el_s11_marker', 'type' => 'text', 'data' => ['html' => '<p>' . $marker . '</p>']]);
+        $processed = BloxDocumentPipeline::process($json($document), 'template');
+        bloxTemplateModel()->updateDraft((int) $state['template'], $processed['json'], (array) ($processed['requirements'] ?? []));
+        bloxTemplateModel()->publishDraft((int) $state['template']);
+        HtmlCache::invalidate();
+        echo $json(['marker' => $marker]);
+        break;
+
+    case 'history':
+        // 发布历史的条目，以及草稿 / 线上各自带着哪一句标记
+        if ($state === []) throw new RuntimeException('Seed first');
+        $row = bloxTemplateModel()->findForExport((int) $state['template']);
+        $markerOf = static function (string $document): string {
+            foreach (BloxDocumentPipeline::decode($document)['sections'][0]['columns'][0]['elements'] ?? [] as $element) {
+                if (($element['id'] ?? '') === 'el_s11_marker') return trim(strip_tags((string) ($element['data']['html'] ?? '')));
+            }
+            return '';
+        };
+        echo $json([
+            'entries' => DetailTemplateHistory::entries((array) $row),
+            'draft' => $markerOf((string) $row['draft_data']),
+            'published' => $markerOf((string) $row['published_data']),
+        ]);
+        break;
+
+    case 'history-reset':
+        // 还原样板：线上与草稿回到做历史之前的文档，清掉这份模板的发布历史
+        if ($state === []) throw new RuntimeException('Seed first');
+        if (isset($state['history_original'])) {
+            db()->execute('UPDATE ' . DB_PREFIX . 'blox_templates SET draft_data = ?, published_data = ? WHERE id = ?',
+                [$state['history_original'], $state['history_original'], (int) $state['template']]);
+            unset($state['history_original']);
+            file_put_contents($stateFile, $json($state));
+        }
+        DetailTemplateHistory::forget((int) $state['template']);
+        HtmlCache::invalidate();
+        echo $json(['ok' => true]);
+        break;
+
     default:
         fwrite(STDERR, "unknown action\n");
         exit(2);

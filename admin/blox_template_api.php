@@ -442,6 +442,61 @@ try {
         }
         success($response);
     }
+    // 2.4.x 第 11 项：产品详情模板的发布历史。history 只读；restore_history 把某一条写回草稿——
+    // 线上版本不动，作者看过（前台预览）再发布。两者都要与发布相同的模板权限。
+    if (in_array($action, ['history', 'restore_history'], true) && $method === 'POST') {
+        verifyCsrf();
+        $id = (int) post('id', '0');
+        $row = bloxTemplateModel()->findForExport($id);
+        if (!$row || !DetailTemplateHistory::supports((string) ($row['type'] ?? ''))) {
+            error(__('blox_tpl_not_found'));
+        }
+        $type = (string) $row['type'];
+        $requireTemplateLicense($type);
+        requireBloxTemplateTypePermission($type);
+        $historyEntries = static fn (array $templateRow): array => array_map(static fn (array $entry): array => $entry + [
+            'time_text' => date('Y-m-d H:i', $entry['created_at']),
+            'lang_name' => (string) (availableLanguages()[$entry['lang']] ?? $entry['lang']),
+        ], DetailTemplateHistory::entries($templateRow));
+        if ($action === 'history') {
+            success(['entries' => $historyEntries($row)]);
+        }
+
+        $entryId = (int) post('entry', '0');
+        $snapshot = DetailTemplateHistory::snapshot($id, $entryId);
+        if ($snapshot === null) {
+            error(__('blox_tpl_history_missing'), 404);
+        }
+        $currentDraftRaw = (string) ($row['draft_data'] ?? '');
+        $currentDraft = trim($currentDraftRaw) !== '' ? $currentDraftRaw : '[]';
+        // 编辑器里打开着的草稿若已被别处改过，先让作者重新载入，别悄悄盖掉
+        $assertTemplateRevision($type, $currentDraft, trim((string) post('base_revision', '')));
+        // 原样写回：这份文档当初就是经保存管线处理后在本站发布的，恢复出来要与那次发布逐字节相同
+        //（再过一遍管线会重新归一，也会按现在的授权拒掉当时合法发布的内容）。
+        $restoredSections = BloxDocumentPipeline::decode($snapshot)['sections'];
+        try {
+            bloxTemplateModel()->updateDraft(
+                $id,
+                $snapshot,
+                BloxTemplateImporter::deriveRequirements($restoredSections),
+                $currentDraftRaw
+            );
+        } catch (RuntimeException $e) {
+            if ($e->getMessage() === __('blox_save_conflict')) {
+                error($e->getMessage(), 409);
+            }
+            throw $e;
+        }
+        BloxDocumentIndexes::update('template:' . $id, $restoredSections);
+        // 草稿换了：上一轮发布冲突检查的结论作废
+        unset($_SESSION['blox_detail_publish_check'][$id]);
+        adminLog('blox_template', 'restore_history', '恢复 Blox 模板 #' . $id . ' 的发布记录 #' . $entryId . ' 到草稿');
+        success([
+            'id' => $id,
+            'base_revision' => $templateFingerprint($type, $snapshot),
+            'entries' => $historyEntries(bloxTemplateModel()->findForExport($id) ?? $row),
+        ]);
+    }
     // 第三轮：发布冲突检查（只读、分页、可续查）。请求体与发布相同（blocks_data + 条件字段），
     // 进度记在会话里；指纹（草稿条件/已发布候选/相关内容）一变就从头开始，未扫完绝不报通过。
     if ($action === 'check_publish_conflicts' && $method === 'POST') {

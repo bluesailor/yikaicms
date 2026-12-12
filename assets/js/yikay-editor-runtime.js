@@ -3223,6 +3223,65 @@
                 });
             },
 
+            // ── 2.4.x 第 11 项：产品详情模板的发布历史 ─────────────────────────
+
+            templateHistoryRequest(action, fields) {
+                var body = new URLSearchParams();
+                body.set('action', action);
+                body.set('id', String(this.templateHistory.template));
+                body.set('_token', this.csrf);
+                Object.keys(fields || {}).forEach(function (key) { body.set(key, String(fields[key])); });
+                return fetch((window.YK_BASE || '') + '/admin/blox_template_api.php', { method: 'POST', body: body, headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (response) { return response.json(); });
+            },
+
+            toggleTemplateHistory() {
+                this.templateHistory.open = !this.templateHistory.open;
+                if (this.templateHistory.open) this.loadTemplateHistory();
+            },
+
+            loadTemplateHistory() {
+                var history = this.templateHistory;
+                history.loading = true;
+                history.failed = false;
+                this.templateHistoryRequest('history').then(function (res) {
+                    if (res.code === 0) history.entries = res.data.entries || [];
+                    else history.failed = true;
+                }).catch(function () { history.failed = true; })
+                    .finally(function () { history.loading = false; });
+            },
+
+            templateHistoryMeta(entry) {
+                return [entry.time_text, entry.admin_name, entry.lang_name].filter(function (part) { return part; }).join(' · ');
+            },
+
+            /** 用当前样品在真实前台看某一次发布的内容（登录态、只读、不进缓存；同第 04 项的入口） */
+            openTemplateHistoryPreview(entry) {
+                if (!entry || !this.productDraftPreviewAvailable()) return;
+                window.open(this.productDraftPreviewUrl() + '&history=' + encodeURIComponent(entry.id), '_blank', 'noopener');
+            },
+
+            /** 恢复 = 把这一次发布的内容写回草稿；线上不变，重新发布后才生效 */
+            restoreTemplateHistory(entry) {
+                var self = this;
+                var history = this.templateHistory;
+                if (!entry || entry.draft || history.restoring) return;
+                var text = this.templateHistoryText;
+                if (!confirm(this.dirty ? text.restoreConfirmDirty : text.restoreConfirm)) return;
+                history.restoring = entry.id;
+                this.templateHistoryRequest('restore_history', { entry: entry.id, base_revision: this.baseRevision }).then(function (res) {
+                    if (res.code !== 0) {
+                        self.toast(res.msg || text.restoreFailed);
+                        return;
+                    }
+                    self.toast(text.restored);
+                    // 画布换成恢复出来的草稿：未保存的改动已在确认框里说明会丢弃
+                    self.dirty = false;
+                    setTimeout(function () { location.reload(); }, 400);
+                }).catch(function () { self.toast(text.restoreFailed); })
+                    .finally(function () { history.restoring = 0; });
+            },
+
             /** 面板不编辑、但提交必须原样保留的字段（来自已保存基线，避免 source/lang 漂移）。 */
             conditionScopeBase() {
                 var base = this.conditionBase || {};

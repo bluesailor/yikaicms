@@ -309,6 +309,9 @@ final class BloxTemplateModel extends Model
             'updated_at' => $now,
             'published_at' => $now,
         ]);
+        // 产品详情模板：刚发布的这份留一条发布历史（可恢复到草稿）
+        self::loadHistory();
+        DetailTemplateHistory::recordPublish($row, (string) $row['draft_data'], $now);
     }
 
     /**
@@ -417,6 +420,9 @@ final class BloxTemplateModel extends Model
             [$next, $nextDraft, time(), $id, $type, $previous, $draftBefore, $draftBefore]
         );
         if ($affected !== 1) throw new RuntimeException(__('blox_save_conflict'));
+        // 切换输出源也改了线上文档：同样留一条发布历史
+        self::loadHistory();
+        DetailTemplateHistory::recordPublish($row, $next, time());
     }
 
     /** @param array{elements?:list<string>,plugins?:list<string>,design_tokens?:list<string>,design_styles?:list<string>} $requirements
@@ -462,6 +468,13 @@ final class BloxTemplateModel extends Model
             }
         }
         return $normalized;
+    }
+
+    private static function loadHistory(): void
+    {
+        if (!class_exists('DetailTemplateHistory', false)) {
+            require_once ROOT_PATH . '/includes/builder/DetailTemplateHistory.php';
+        }
     }
 
     private static function loadComponents(): void

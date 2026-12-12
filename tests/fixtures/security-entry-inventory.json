@@ -219,6 +219,7 @@
                 "confirm_insert",
                 "diagnose_conditions",
                 "get",
+                "history",
                 "list",
                 "prepare_insert",
                 "preview_impact",

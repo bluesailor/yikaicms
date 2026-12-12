@@ -149,9 +149,11 @@ if ($productTemplateDraftPreview !== null) {
     };
     echo '<div role="status" class="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="product-template-draft-preview"'
         . ' data-template-id="' . (int) $productTemplateDraftPreview['template_id'] . '" data-verdict="' . e($draftVerdict['verdict']) . '"'
-        . ' data-lang="' . e(siteLang()) . '" data-product-id="' . (int) $product['id'] . '">'
-        . '<strong>' . e(__('blox_tpl_draft_title', ['name' => $productTemplateDraftPreview['name']])) . '</strong> '
-        . e(__('blox_tpl_draft_private')) . ' <span data-testid="product-template-draft-verdict">' . e($draftVerdictText) . '</span>'
+        . ' data-lang="' . e(siteLang()) . '" data-product-id="' . (int) $product['id'] . '"'
+        . ' data-history="' . $productTemplateDraftPreview['history'] . '">'
+        . '<strong>' . e(__($productTemplateDraftPreview['history'] > 0 ? 'blox_tpl_history_preview_title' : 'blox_tpl_draft_title', ['name' => $productTemplateDraftPreview['name']])) . '</strong> '
+        . e(__($productTemplateDraftPreview['history'] > 0 ? 'blox_tpl_history_preview_private' : 'blox_tpl_draft_private'))
+        . ' <span data-testid="product-template-draft-verdict">' . e($draftVerdictText) . '</span>'
         . (trim($productTemplateHtml) === '' ? ' <span data-testid="product-template-draft-empty">' . e(__('blox_tpl_draft_empty')) . '</span>' : '')
         . '</div>';
 }

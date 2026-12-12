@@ -40,6 +40,15 @@ if (!$previewTemplate || (string) ($previewTemplate['type'] ?? '') !== 'product-
 // 草稿为空（从未单独保存过草稿）时就是已发布内容本身
 $previewDraft = trim((string) ($previewTemplate['draft_data'] ?? ''));
 if ($previewDraft === '') $previewDraft = trim((string) ($previewTemplate['published_data'] ?? ''));
+// 2.4.x 第 11 项：带 history=<发布记录编号> 时看的是那一次发布的内容（恢复之前先看一眼），同样只读、不进缓存
+$previewHistoryId = getInt('history');
+if ($previewHistoryId > 0) {
+    $previewDraft = (string) DetailTemplateHistory::snapshot((int) $previewTemplate['id'], $previewHistoryId);
+    if ($previewDraft === '') {
+        http_response_code(404);
+        exit(e(__('blox_tpl_history_missing')));
+    }
+}
 try {
     $previewDocument = BloxDocumentPipeline::decode($previewDraft);
 } catch (Throwable) {
@@ -61,6 +70,7 @@ define('YK_PRODUCT_TEMPLATE_DRAFT_PREVIEW', [
     'name' => (string) ($previewTemplate['name'] ?? ''),
     'draft' => $previewDraft,
     'scope' => DetailTemplateProvider::scopeFromSettings('product', $previewDocument['settings']),
+    'history' => $previewHistoryId,
 ]);
 // 与 admin/draft_preview.php 相同：product.php 在控制器之前只认地址里的 id/slug。把查询参数换成已校验样品行的编号，
 // 正文、预览上下文与横幅必然是同一个产品——不会因缺 id 而 404，也不会被另带的 id/slug 带到别的产品。
