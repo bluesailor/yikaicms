@@ -2478,7 +2478,9 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             impactError: '',
             impactAbort: null,
             // 2.4.0 第 03 项：首页与产品详情模板的发布确认框（publish-impact-dialog.php）
-            publishImpact: { open: false, loading: false, kind: '', summary: null, error: '' },
+            publishImpact: { open: false, loading: false, kind: '', summary: null, error: '', acknowledged: false },
+            // 2.4.x 第 10 项：组件母版发布时带回对「会失效的实例值」清单的确认
+            componentOverrideAck: '',
             _publishImpactResolve: null,
             _publishImpactSeq: 0,
             publishImpactText: <?php echo json_encode([
@@ -2502,6 +2504,19 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 'componentShared' => __('blox_publish_impact_component_shared'),
                 'componentOnlyHere' => __('blox_publish_impact_component_only_here'),
                 'sharedMore' => __('blox_publish_impact_shared_more'),
+                'componentNote' => __('blox_publish_impact_component_note'),
+                'componentPlaces' => __('blox_publish_impact_component_places'),
+                'componentNoPlaces' => __('blox_publish_impact_component_no_places'),
+                'componentPlace' => __('blox_publish_impact_component_place'),
+                'componentPlaceMixed' => __('blox_publish_impact_component_place_mixed'),
+                'componentPlacesMore' => __('blox_publish_impact_component_places_more'),
+                'componentOverrides' => __('blox_publish_impact_component_overrides'),
+                'componentOverridesKept' => __('blox_publish_impact_component_overrides_kept'),
+                'componentPropRemoved' => __('blox_publish_impact_component_prop_removed'),
+                'componentPropRetyped' => __('blox_publish_impact_component_prop_retyped'),
+                'componentPropOptions' => __('blox_publish_impact_component_prop_options'),
+                'componentPropLanguage' => __('blox_publish_impact_component_prop_language'),
+                'componentAck' => __('blox_publish_impact_component_ack'),
                 'changes' => [
                     'added' => __('blox_publish_impact_change_added'),
                     'removed' => __('blox_publish_impact_change_removed'),
@@ -3411,6 +3426,15 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                     .then(function (confirmed) {
                         if (confirmed) self.startTemplatePublish(payload, savedData, condition);
                     });
+                <?php elseif ($templateType === 'component'): ?>
+                // 2.4.x 第 10 项：组件母版发布前列出使用位置（跟随 / 固定版本）与发布后会失效的实例值
+                var impactBody = new URLSearchParams();
+                impactBody.set("id", "<?php echo (int) $templateId; ?>");
+                impactBody.set("blocks_data", payload);
+                this.confirmPublishImpact("component", (window.YK_BASE || "") + "/admin/blox_template_api.php", impactBody)
+                    .then(function (confirmed) {
+                        if (confirmed) self.startTemplatePublish(payload, savedData, condition);
+                    });
                 <?php else: ?>
                 var replaceThemeArea = "<?php echo e($replaceThemeAreaOnPublish); ?>";
                 var publishConfirm = replaceThemeArea
@@ -3455,6 +3479,8 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 <?php endif; ?>
                 body.set("base_revision", this.baseRevision);
                 body.set("_token", this.csrf);
+                <?php if ($templateType === 'component'): ?>body.set("override_ack", this.componentOverrideAck || "");<?php endif; ?>
+
                 var replaceThemeArea = "<?php echo e($replaceThemeAreaOnPublish); ?>";
                 if (replaceThemeArea) body.set("replace_theme_area", replaceThemeArea);
                 if (confirmConflict) body.set("confirm_conflict", "1");
@@ -3483,6 +3509,14 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                                         self.failedAction = "publish";
                                     });
                                 }
+                                self.saveOutcome = "failed";
+                                self.failedAction = "publish";
+                                self.toast(res.msg || "");
+                                return;
+                            }
+                            if (res.data && res.data.component_impact) {
+                                // 确认之后影响清单变了（别人又给实例填了值）：什么都没写，再点发布会重新列出并确认
+                                self.componentOverrideAck = "";
                                 self.saveOutcome = "failed";
                                 self.failedAction = "publish";
                                 self.toast(res.msg || "");

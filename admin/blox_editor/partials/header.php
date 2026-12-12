@@ -462,8 +462,12 @@ declare(strict_types=1);
                                        aria-label="<?php echo e(__('blox_component_prop_label')); ?>"
                                        class="border border-gray-600 bg-gray-800 px-2 py-1 text-white">
                                 <input type="text" :value="prop.key" @change="renameMasterProp(prop, 'key', $event.target.value)"
+                                       :readonly="masterPropKeyLocked(prop)" :title="masterPropKeyLocked(prop) ? componentText.keyLocked : ''"
+                                       :data-locked="masterPropKeyLocked(prop) ? '1' : '0'"
+                                       :data-testid="'blox-master-prop-key-' + prop.key"
                                        aria-label="<?php echo e(__('blox_component_prop_key')); ?>"
-                                       class="border border-gray-600 bg-gray-800 px-2 py-1 font-mono text-gray-300">
+                                       class="border border-gray-600 bg-gray-800 px-2 py-1 font-mono text-gray-300"
+                                       :class="masterPropKeyLocked(prop) ? 'cursor-not-allowed opacity-60' : ''">
                                 <div class="flex items-center gap-0.5 text-gray-400">
                                     <span class="w-14 truncate text-[10px]" x-text="prop.type"></span>
                                     <button type="button" @click="moveMasterProp(index, -1)" class="hover:text-white" aria-label="<?php echo e(__('blox_ctx_move_up')); ?>"><i class="ti ti-arrow-up"></i></button>

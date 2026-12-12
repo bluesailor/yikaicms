@@ -288,14 +288,18 @@ final class BloxTemplateModel extends Model
         if (function_exists('do_action')) do_action('data_changed', $this->table, $id);
     }
 
-    public function publishDraft(int $id): void
+    /**
+     * @param string|null $overrideAck 组件母版：对「发布后会失效的实例值」清单的确认（发布确认框给出）；
+     *                                 没有这类值时不需要。见 BloxComponentPublishImpact。
+     */
+    public function publishDraft(int $id, ?string $overrideAck = null): void
     {
         $row = $this->find($id);
         if (!$row || trim((string) ($row['draft_data'] ?? '')) === '') {
             throw new RuntimeException(__('blox_tpl_draft_missing'));
         }
         if (($row['type'] ?? '') === 'component') {
-            $this->publishComponent($id);
+            $this->publishComponent($id, $overrideAck);
             return;
         }
         $now = time();
@@ -311,8 +315,9 @@ final class BloxTemplateModel extends Model
      * 组件母版发布（2.4.x 起串行）：先锁住全部母版行，再在锁内重读本行、检查目录容量与循环、写发布与修订。
      * 两个管理员同时发布同一母版不会写出重号的修订；互相引用的两个母版同时发布，后到的一方会被循环检查拒绝。
      * 调用方已开事务（编辑器发布接口）就并入它，否则自开一个；不提交就不放锁。
+     * 属性定义的变化会让实例已填的值失效、而 $overrideAck 对不上当前清单时抛 BloxComponentOverrideRisk，什么都不写。
      */
-    private function publishComponent(int $id): void
+    private function publishComponent(int $id, ?string $overrideAck = null): void
     {
         self::loadComponents();
         $database = db();
@@ -335,6 +340,9 @@ final class BloxTemplateModel extends Model
             if (BloxComponents::validUuid($uuid) && is_array($draft)) {
                 BloxComponents::assertNoCycle($uuid, is_array($draft['sections'] ?? null) ? $draft['sections'] : $draft);
             }
+            // 2.4.x：会让实例已填的值失效的属性变化要先确认；线上这一版没有修订快照就先补上（固定在它上面的实例靠这份快照）
+            BloxComponentPublishImpact::assertAcknowledged($row, $overrideAck);
+            BloxComponents::backfillCurrentRevision($row);
             $now = time();
             $this->updateById($id, [
                 'published_data' => (string) $row['draft_data'],

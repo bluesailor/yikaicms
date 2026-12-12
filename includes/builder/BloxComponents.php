@@ -16,6 +16,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/BloxComponentPublishImpact.php';   // 发布影响与实例覆盖值保护（2.4.x）
+
 final class BloxComponents
 {
     /** @var list<string> 本请求正在渲染的组件链（组件套组件的成环兜底） */
@@ -1494,6 +1496,38 @@ final class BloxComponents
             }
         }
         self::$catalog = null;
+        self::$pinned = [];
+    }
+
+    /**
+     * 发布前（锁内）给线上这一版补修订快照（2.4.x）：整站模板导入的母版带着版本号却没有修订，
+     * 修订表后建的老站也一样。不补的话，固定在这一版的实例在下一次发布后找不到快照，会悄悄换成最新版。
+     *
+     * @param array<string,mixed> $row 锁内重读、尚未写入新发布内容的母版行
+     */
+    public static function backfillCurrentRevision(array $row): void
+    {
+        $metadata = json_decode((string) ($row['metadata'] ?? ''), true);
+        $meta = self::normalizeMeta(is_array($metadata) ? ($metadata['component'] ?? null) : null);
+        $snapshot = trim((string) ($row['published_data'] ?? ''));
+        if ($meta === null || $meta['version'] < 1 || $snapshot === '' || !db()->tableExists('blox_component_revisions')) {
+            return;
+        }
+        $exists = db()->fetchColumn(
+            'SELECT 1 FROM ' . DB_PREFIX . 'blox_component_revisions WHERE component_uuid = ? AND version = ? LIMIT 1'
+            . (db()->isSqlite() ? '' : ' FOR UPDATE'),
+            [$meta['uuid'], $meta['version']]
+        );
+        if ($exists !== false && $exists !== null) {
+            return;
+        }
+        db()->insert('blox_component_revisions', [
+            'component_uuid' => $meta['uuid'],
+            'version' => $meta['version'],
+            'snapshot' => (string) $row['published_data'],
+            'admin_id' => 0,
+            'created_at' => max(0, (int) ($row['published_at'] ?? 0)) ?: time(),
+        ]);
         self::$pinned = [];
     }
 

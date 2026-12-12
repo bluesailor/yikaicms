@@ -3541,7 +3541,7 @@
             confirmPublishImpact(kind, endpoint, body) {
                 var self = this;
                 if (this._publishImpactResolve) this._publishImpactResolve(false);
-                this.publishImpact = { open: true, loading: true, kind: kind, summary: null, error: '' };
+                this.publishImpact = { open: true, loading: true, kind: kind, summary: null, error: '', acknowledged: false };
                 var answer = new Promise(function (resolve) { self._publishImpactResolve = resolve; });
                 body.set('action', 'publish_summary');
                 body.set('_token', this.csrf);
@@ -3573,9 +3573,13 @@
                 var root = document.querySelector('[data-testid="blox-publish-impact-dialog"]');
                 if (root) this.releaseDialog(root);
                 var resolve = this._publishImpactResolve;
+                // 组件母版：确认的是当前这份「会失效的实例值」清单，随发布请求带回，服务端在锁内核对
+                if (this.publishImpact.kind === 'component') {
+                    this.componentOverrideAck = confirmed === true && this.publishImpact.summary ? (this.publishImpact.summary.ack || '') : '';
+                }
                 this._publishImpactResolve = null;
                 this._publishImpactSeq++;
-                this.publishImpact = { open: false, loading: false, kind: '', summary: null, error: '' };
+                this.publishImpact = { open: false, loading: false, kind: '', summary: null, error: '', acknowledged: false };
                 if (resolve) resolve(confirmed === true);
             },
 
@@ -3602,6 +3606,44 @@
                         text += ' · ' + self.publishImpactFormat('productsUsing', { n: row.products });
                     }
                     return { code: row.code, text: text };
+                });
+            },
+
+            /** 组件母版：有会失效的实例值时，先勾选「已了解」才能发布 */
+            publishImpactNeedsAck() {
+                var summary = this.publishImpact.summary;
+                return this.publishImpact.kind === 'component' && !!summary && !!summary.ack && !this.publishImpact.acknowledged;
+            },
+
+            /** 组件母版：使用位置，各有几个实例跟随最新版、几个固定版本 */
+            publishImpactPlaceRows() {
+                var self = this;
+                var summary = this.publishImpact.summary || {};
+                var rows = (Array.isArray(summary.documents) ? summary.documents : []).map(function (place) {
+                    return {
+                        key: place.doc_key,
+                        text: self.publishImpactFormat(place.pinned > 0 ? 'componentPlaceMixed' : 'componentPlace',
+                            { name: place.label, follow: place.following, pinned: place.pinned })
+                    };
+                });
+                if (summary.documents_more > 0) {
+                    rows.push({ key: '+', text: this.publishImpactFormat('componentPlacesMore', { count: summary.documents_more }) });
+                }
+                return rows;
+            },
+
+            /** 组件母版：发布后会失效的实例值（属性被删、换了类型、删了选项、不再按语言） */
+            publishImpactOverrideRows() {
+                var self = this;
+                var summary = this.publishImpact.summary || {};
+                var keys = { removed: 'componentPropRemoved', retyped: 'componentPropRetyped', options: 'componentPropOptions', language: 'componentPropLanguage' };
+                return (Array.isArray(summary.overrides) ? summary.overrides : []).map(function (item) {
+                    return {
+                        key: item.key,
+                        change: item.change,
+                        text: self.publishImpactFormat(keys[item.change] || 'componentPropRemoved',
+                            { label: item.label, docs: item.documents, count: item.instances })
+                    };
                 });
             },
 

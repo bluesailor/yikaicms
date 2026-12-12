@@ -13,6 +13,10 @@ echo json_encode([
                     ? (string) (json_decode((string) (bloxTemplateModel()->find($templateId)['metadata'] ?? ''), true)['component']['uuid'] ?? '')
                     : '',
                 'canManage' => hasPermission('blox_global') && BloxFeaturePolicy::allows('components'),
+                // 2.4.x：线上版本里已有的属性键。实例按键存自己的值，所以这些键在母版编辑器里不能改（显示名称可以改）
+                'publishedKeys' => $templateId > 0 && $templateType === BloxComponents::TYPE
+                    ? array_column(BloxComponents::definitionFromRow(bloxTemplateModel()->find($templateId) ?: [])['props'] ?? [], 'key')
+                    : [],
                 // 多语言首页是共享文档：非默认语言下编辑时，可多语言属性写进 props_i18n[该语言]
                 'instanceLang' => ($isHomeBlox && $homeEditorLangQuery !== '') ? $homeEditorLanguage : '',
                 // 母版里按语言填默认值：默认语言之外的已启用语言
@@ -41,5 +45,6 @@ echo json_encode([
                     'urlPlaceholder' => __('blox_component_url_placeholder'), 'failed' => __('admin_failed'),
                     'exposeTitle' => __('blox_component_expose_title'),
                     'byLanguage' => __('blox_component_by_language'), 'langValue' => __('blox_component_lang_value'),
+                    'keyLocked' => __('blox_component_prop_key_locked'),
                 ],
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT);

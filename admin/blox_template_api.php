@@ -393,7 +393,8 @@ try {
                     bloxTemplateModel()->unpublish($replacementId);
                 }
             }
-            bloxTemplateModel()->publishDraft($id);
+            // 组件母版：带上发布确认框里对「会失效的实例值」清单的确认，锁内核对（BloxComponentPublishImpact）
+            bloxTemplateModel()->publishDraft($id, $type === BloxComponents::TYPE ? (string) post('override_ack', '') : null);
             if ($replaceTheme) {
                 settingModel()->saveBatch([
                     $type === 'header' ? 'blox_custom_header_enabled' : 'blox_custom_footer_enabled' => '1',
@@ -402,6 +403,10 @@ try {
             db()->commit();
         } catch (Throwable $e) {
             db()->rollback();
+            if ($e instanceof BloxComponentOverrideRisk) {
+                // 草稿与线上版本都没动：把最新的影响清单交回编辑器，重新确认后再发布
+                json(['code' => 409, 'msg' => $e->getMessage(), 'data' => ['component_impact' => $e->summary]], 409);
+            }
             if ($e instanceof RuntimeException && $e->getMessage() === __('blox_save_conflict')) {
                 error($e->getMessage(), 409);
             }
@@ -523,6 +528,11 @@ try {
         $type = (string) ($row['type'] ?? '');
         $requireTemplateLicense($type);
         requireBloxTemplateTypePermission($type);
+        if ($type === BloxComponents::TYPE) {
+            // 2.4.x 第 10 项：组件母版——使用位置（跟随 / 固定版本各几个实例）与发布后会失效的实例值
+            $processed = $processTemplateDocument($type, $id, (string) post('blocks_data', '[]'), $templateDraft($row));
+            success(['summary' => BloxComponentPublishImpact::summary($row, $processed['json'])]);
+        }
         if ($type !== 'product-detail') {
             error(__('blox_diag_not_detail_template'), 400);
         }

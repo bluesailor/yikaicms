@@ -378,7 +378,15 @@
                     this.masterProps().splice(index, 1);
                     this.markDocumentSettingsChanged();
                 },
+                // 线上版本里已有的键不能改：实例按键存自己填的值，改了键这些值就对不上了（显示名称随时可改）
+                masterPropKeyLocked: function (prop) {
+                    return (initial.publishedKeys || []).indexOf(prop.key) !== -1;
+                },
                 renameMasterProp: function (prop, field, value) {
+                    if (field === "key" && this.masterPropKeyLocked(prop)) {
+                        this.toast(this.componentText.keyLocked);
+                        return;
+                    }
                     if (field === "key") {
                         var others = this.masterProps().filter(function (p) { return p !== prop; }).map(function (p) { return p.key; });
                         value = slugKey(value, others);
