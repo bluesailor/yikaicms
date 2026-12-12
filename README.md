@@ -2,6 +2,8 @@
 
 > **面向企业官网与外贸网站的轻量 PHP CMS** · 源码公开，免费商用
 
+**简体中文** · [English](./README.en.md) · [日本語](./README.ja.md)
+
 [![Release](https://img.shields.io/github/v/release/bluesailor/yikaicms?label=release)](https://github.com/bluesailor/yikaicms/releases/latest)
 [![CI](https://github.com/bluesailor/yikaicms/actions/workflows/ci.yml/badge.svg)](https://github.com/bluesailor/yikaicms/actions/workflows/ci.yml)
 [![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg?logo=php)](https://www.php.net/)

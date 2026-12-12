@@ -133,11 +133,14 @@ check_ver() {  # $1=说明  $2=实际值
     fi
 }
 verpat='[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?'
-check_ver "README.md 第1行"                 "$(head -1 README.md 2>/dev/null | grep -oE "$verpat" | head -1)"
-# README 正文里的下载 / 发布说明链接也带版本号：只改标题不改链接，下载按钮就一直指向旧包
-# （2.0.1、2.0.2 两版 README 链接停在 v2.0.0 就是这么来的）
-for readme_link_ver in $(grep -oE "(releases/(download|tag)/v|yikaicms-v)$verpat" README.md 2>/dev/null | grep -oE "$verpat" | sort -u); do
-    check_ver "README.md 下载/发布链接" "$readme_link_ver"
+# 中文 README 与英文、日文译本（README.en.md / README.ja.md）同样检查，译本不能落在旧版本上
+for readme in README.md README.en.md README.ja.md; do
+    check_ver "$readme 第1行"                 "$(head -1 "$readme" 2>/dev/null | grep -oE "$verpat" | head -1)"
+    # README 正文里的下载 / 发布说明链接也带版本号：只改标题不改链接，下载按钮就一直指向旧包
+    # （2.0.1、2.0.2 两版 README 链接停在 v2.0.0 就是这么来的）
+    for readme_link_ver in $(grep -oE "(releases/(download|tag)/v|yikaicms-v)$verpat" "$readme" 2>/dev/null | grep -oE "$verpat" | sort -u); do
+        check_ver "$readme 下载/发布链接" "$readme_link_ver"
+    done
 done
 check_ver "install/sql/mysql.sql  -- Version" "$(grep -E '^-- Version:' install/sql/mysql.sql 2>/dev/null | grep -oE "$verpat" | head -1)"
 check_ver "install/sql/mysql.sql  cms_version" "$(grep -E 'cms_version' install/sql/mysql.sql 2>/dev/null | grep -oE "$verpat" | head -1)"
@@ -516,7 +519,7 @@ done
 # playwright.config.js 就是这么发出去的）。这里反过来断言——包根只允许出现
 # 已知文件，多一个就构建失败，逼开发者显式决定它该不该随包。
 ROOT_ALLOWED=(
-    ".htaccess" "LICENSE" "LICENSE-MIT-HISTORICAL" "README.md" "THIRD-PARTY-NOTICES.md"
+    ".htaccess" "LICENSE" "LICENSE-MIT-HISTORICAL" "README.md" "README.en.md" "README.ja.md" "THIRD-PARTY-NOTICES.md"
     "favicon.ico" "robots.txt"
     "index.php" "article.php" "captcha.php" "contact.php" "cron.php" "detail.php"
     "download.php" "form_submit.php" "form_nonce.php" "history.php" "job_detail.php" "list.php"
