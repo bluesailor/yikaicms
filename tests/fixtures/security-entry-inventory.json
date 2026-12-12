@@ -217,6 +217,7 @@
             "action_candidates": [
                 "check_publish_conflicts",
                 "confirm_insert",
+                "create_review_link",
                 "diagnose_conditions",
                 "get",
                 "history",
@@ -225,6 +226,7 @@
                 "preview_impact",
                 "publish",
                 "publish_summary",
+                "revoke_review_link",
                 "save_area_copy",
                 "save_draft",
                 "save_section"
@@ -929,6 +931,9 @@
             "action_candidates": []
         },
         "product.php": {
+            "action_candidates": []
+        },
+        "review.php": {
             "action_candidates": []
         },
         "search.php": {

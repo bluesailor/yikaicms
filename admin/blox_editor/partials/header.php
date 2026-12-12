@@ -930,6 +930,75 @@ declare(strict_types=1);
                 </ul>
             </div>
         </div>
+        <?php // 2.4.x 第 12 项：给客户的只读审阅链接——固定当前已保存的草稿、当前样品和它的语言；可到期、可撤销 ?>
+        <?php if (hasPermission('edit_product')): ?>
+        <div class="relative shrink-0" data-testid="product-template-review" @keydown.escape="customerReview.open = false"
+             @click.outside="customerReview.open = false">
+            <button type="button" data-testid="product-template-review-open"
+                    class="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1.5 text-gray-700 hover:border-blue-400 hover:text-blue-700"
+                    :aria-expanded="customerReview.open ? 'true' : 'false'" aria-controls="product-template-review-panel"
+                    @click="toggleCustomerReview()">
+                <i class="ti ti-share" aria-hidden="true"></i><?= e(__('blox_tpl_review')) ?>
+            </button>
+            <div x-show="customerReview.open" x-cloak id="product-template-review-panel" data-testid="product-template-review-panel"
+                 :data-state="customerReview.busy ? 'busy' : (customerReview.failed ? 'failed' : 'ready')"
+                 class="absolute left-0 top-full z-40 mt-1 w-[28rem] max-w-[92vw] rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-lg">
+                <p class="text-xs text-gray-500"><?= e(__('blox_tpl_review_note')) ?></p>
+                <div class="mt-2 flex flex-wrap items-end gap-2">
+                    <label class="text-xs text-gray-600">
+                        <span class="block mb-1"><?= e(__('blox_tpl_review_days')) ?></span>
+                        <select x-model.number="customerReview.days" data-testid="product-template-review-days" class="rounded border border-gray-300 px-2 py-1.5 text-sm">
+                            <?php foreach (TemplateReviewLinks::DAYS as $reviewDays): ?>
+                            <option value="<?= (int) $reviewDays ?>"><?= e(__('blox_tpl_review_days_n', ['n' => (string) $reviewDays])) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label class="min-w-0 flex-1 text-xs text-gray-600">
+                        <span class="block mb-1"><?= e(__('blox_tpl_review_note_label')) ?></span>
+                        <input type="text" x-model="customerReview.note" maxlength="40" data-testid="product-template-review-note"
+                               class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm">
+                    </label>
+                    <button type="button" data-testid="product-template-review-create"
+                            class="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            :disabled="customerReview.busy || !productDraftPreviewAvailable()"
+                            :title="productDraftPreviewAvailable() ? '' : templateContextText.frontPreviewUnavailable"
+                            @click="createCustomerReviewLink()">
+                        <i class="ti ti-link-plus" aria-hidden="true"></i><?= e(__('blox_tpl_review_create')) ?>
+                    </button>
+                </div>
+                <div x-show="customerReview.url" x-cloak class="mt-2 rounded border border-green-200 bg-green-50 p-2" data-testid="product-template-review-created">
+                    <p class="text-xs text-green-800"><?= e(__('blox_tpl_review_created')) ?></p>
+                    <div class="mt-1 flex gap-2">
+                        <input type="text" readonly :value="customerReview.url" data-testid="product-template-review-url" aria-label="<?= e(__('blox_tpl_review')) ?>"
+                               class="min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs" @focus="$event.target.select()">
+                        <button type="button" class="shrink-0 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 hover:border-blue-400"
+                                @click="copyCustomerReviewLink()"><?= e(__('blox_tpl_review_copy')) ?></button>
+                    </div>
+                </div>
+                <p x-show="customerReview.failed" role="alert" class="py-3 text-center text-xs text-red-600"><?= e(__('blox_tpl_review_failed')) ?></p>
+                <p x-show="!customerReview.failed && !customerReview.busy && customerReview.links.length === 0"
+                   data-testid="product-template-review-empty" class="py-3 text-center text-xs text-gray-400"><?= e(__('blox_tpl_review_empty')) ?></p>
+                <ul x-show="customerReview.links.length > 0" class="mt-2 max-h-72 space-y-2 overflow-y-auto">
+                    <template x-for="link in customerReview.links" :key="link.id">
+                        <li class="rounded border border-gray-200 px-3 py-2" data-testid="product-template-review-link"
+                            :data-link="link.id" :data-active="link.active ? '1' : '0'" :data-current="link.current ? '1' : '0'">
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span class="rounded px-1.5 py-0.5 text-[11px]" :class="link.active ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600'"
+                                      x-text="customerReviewLinkState(link)"></span>
+                                <span x-show="link.active && !link.current" class="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700"><?= e(__('blox_tpl_review_older_draft')) ?></span>
+                            </div>
+                            <div class="mt-1 flex items-start justify-between gap-2">
+                                <span class="min-w-0 text-xs text-gray-600" x-text="customerReviewLinkMeta(link)"></span>
+                                <button type="button" x-show="link.active" data-testid="product-template-review-revoke"
+                                        class="shrink-0 rounded border border-gray-300 px-2 py-1 text-xs text-red-700 hover:border-red-400 disabled:opacity-50"
+                                        :disabled="customerReview.busy" @click="revokeCustomerReviewLink(link)"><?= e(__('blox_tpl_review_revoke')) ?></button>
+                            </div>
+                        </li>
+                    </template>
+                </ul>
+            </div>
+        </div>
+        <?php endif; ?>
         <span class="min-w-0 inline-flex items-center gap-1 text-gray-500" data-testid="product-template-scope-summary"
               :data-scope-lang="productTemplateScopeLang()" :data-in-scope="productPreviewLanguageInScope(productPreviewLanguage) ? '1' : '0'">
             <i class="ti ti-target" aria-hidden="true"></i>

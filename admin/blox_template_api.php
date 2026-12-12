@@ -497,6 +497,53 @@ try {
             'entries' => $historyEntries(bloxTemplateModel()->findForExport($id) ?? $row),
         ]);
     }
+    // 2.4.x 第 12 项：产品详情模板的客户只读审阅链接。固定当前已保存的草稿、一个已上架的样品和它的语言；
+    // 可到期、可撤销。权限与前台草稿预览相同：能编辑这类模板，且能编辑产品（样品是产品内容）。
+    if (in_array($action, ['review_links', 'create_review_link', 'revoke_review_link'], true) && $method === 'POST') {
+        verifyCsrf();
+        $id = (int) post('id', '0');
+        $row = bloxTemplateModel()->findForExport($id);
+        if (!$row || (string) ($row['type'] ?? '') !== 'product-detail') {
+            error(__('blox_tpl_not_found'));
+        }
+        $requireTemplateLicense('product-detail');
+        requireBloxTemplateTypePermission('product-detail');
+        requirePermission('edit_product');
+        $reviewLinks = static function () use ($id, $row): array {
+            $draft = trim((string) ($row['draft_data'] ?? '')) !== '' ? (string) $row['draft_data'] : (string) ($row['published_data'] ?? '');
+            return array_map(static function (array $link): array {
+                $product = productModel()->find($link['product_id']);
+                return $link + [
+                    'product_title' => (string) ($product['title'] ?? ''),
+                    'lang_name' => (string) (availableLanguages()[$link['lang']] ?? $link['lang']),
+                    'created_text' => date('Y-m-d H:i', $link['created_at']),
+                    'expires_text' => date('Y-m-d H:i', $link['expires_at']),
+                ];
+            }, TemplateReviewLinks::listFor($id, null, $draft));
+        };
+        if ($action === 'create_review_link') {
+            $product = productModel()->find((int) post('product', '0'));
+            if (!$product) {
+                error(__('error_product_not_found'));
+            }
+            try {
+                $created = TemplateReviewLinks::create($row, $product, (int) post('days', '7'), (string) post('note', ''));
+            } catch (RuntimeException $e) {
+                error($e->getMessage());
+            }
+            adminLog('blox_template', 'create_review_link', '为 Blox 模板 #' . $id . ' 建审阅链接 #' . $created['id'] . '（样品 #' . (int) $product['id'] . '）');
+            // 完整地址（含令牌）只在这一次响应里给出；库里只有令牌的校验值
+            success(['url' => siteBaseUrl() . '/review.php?t=' . $created['token'], 'links' => $reviewLinks()]);
+        }
+        if ($action === 'revoke_review_link') {
+            $linkId = (int) post('link', '0');
+            if (!TemplateReviewLinks::revoke($id, $linkId)) {
+                error(__('blox_tpl_review_missing'), 404);
+            }
+            adminLog('blox_template', 'revoke_review_link', '撤销 Blox 模板 #' . $id . ' 的审阅链接 #' . $linkId);
+        }
+        success(['links' => $reviewLinks()]);
+    }
     // 第三轮：发布冲突检查（只读、分页、可续查）。请求体与发布相同（blocks_data + 条件字段），
     // 进度记在会话里；指纹（草稿条件/已发布候选/相关内容）一变就从头开始，未扫完绝不报通过。
     if ($action === 'check_publish_conflicts' && $method === 'POST') {

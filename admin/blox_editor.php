@@ -1532,6 +1532,17 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 'restored' => __('blox_tpl_history_restored'),
                 'restoreFailed' => __('blox_tpl_history_restore_failed'),
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            // 2.4.x 第 12 项：客户只读审阅链接面板
+            customerReview: { open: false, busy: false, failed: false, days: 7, note: '', url: '', links: [] },
+            customerReviewText: <?= json_encode([
+                'active' => __('blox_tpl_review_state_active'),
+                'expired' => __('blox_tpl_review_state_expired'),
+                'revoked' => __('blox_tpl_review_state_revoked'),
+                'revokeConfirm' => __('blox_tpl_review_revoke_confirm'),
+                'saveFirst' => __('blox_tpl_review_save_first'),
+                'copied' => __('blox_tpl_review_copied'),
+                'failed' => __('blox_tpl_review_failed'),
+            ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             productDraftPreviewBase: <?= json_encode(BasePath::url('/admin/product_template_preview.php?template=' . (int) $templateId), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
             templateContextText: <?= json_encode([
                 'languages' => availableLanguages(),

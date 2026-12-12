@@ -635,6 +635,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 bloxTemplateModel()->deleteById($id);
                 DetailTemplateHistory::forget($id);
+                TemplateReviewLinks::forget($id);
                 db()->commit();
             } catch (Throwable $e) {
                 db()->rollback();

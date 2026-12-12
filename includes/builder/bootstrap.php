@@ -29,6 +29,7 @@ require_once __DIR__ . '/ProductTemplateDocument.php';
 require_once __DIR__ . '/DetailTemplateResolver.php';   // 详情模板条件判定（v2 纯判定层，自包含无依赖）
 require_once __DIR__ . '/DetailTemplateProvider.php';   // 候选模板 + 内容上下文准备（唯一取数处）
 require_once __DIR__ . '/DetailTemplateHistory.php';    // 产品详情模板的发布历史与恢复（2.4.x）
+require_once __DIR__ . '/TemplateReviewLinks.php';      // 产品详情模板的客户只读审阅链接（2.4.x）
 require_once __DIR__ . '/DetailScopeSummary.php';       // 作用域只读摘要（后台展示用，不参与判定）
 require_once __DIR__ . '/ArticleTemplateDocument.php';  // 文章详情模板渲染/起始布局
 require_once __DIR__ . '/BloxQueryLoopPolicy.php';

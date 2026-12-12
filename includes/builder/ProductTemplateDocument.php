@@ -30,7 +30,34 @@ final class ProductTemplateDocument
         // 画布预览走标记：两者都是预览，都不许落真实数据。
         // 2.4.0 起还有登录态前台草稿预览（见 draftPreviewContext）：同样只读。
         return self::$preview || (defined('YK_PRODUCT_NATIVE_PREVIEW') && YK_PRODUCT_NATIVE_PREVIEW === true)
-            || self::draftPreviewContext() !== null;
+            || self::draftPreviewContext() !== null || self::reviewContext() !== null;
+    }
+
+    /**
+     * 客户只读审阅（2.4.x 第 12 项）的上下文：只由 review.php 在核对过审阅链接的令牌之后设常量。
+     * 不需要后台会话——访客凭链接看固定的那份模板草稿；与草稿预览一样只读、不进缓存、不加浏览量。
+     *
+     * @return array{template_id:int,name:string,draft:string,scope:?array,history:int,review_id:int,expires_at:int}|null
+     */
+    public static function reviewContext(): ?array
+    {
+        if (!defined('YK_PRODUCT_TEMPLATE_REVIEW')) {
+            return null;
+        }
+        $context = constant('YK_PRODUCT_TEMPLATE_REVIEW');
+        if (!is_array($context) || (int) ($context['template_id'] ?? 0) <= 0 || (int) ($context['review_id'] ?? 0) <= 0
+            || !is_string($context['draft'] ?? null)) {
+            return null;
+        }
+        return [
+            'template_id' => (int) $context['template_id'],
+            'name' => '',
+            'draft' => $context['draft'],
+            'scope' => null,
+            'history' => 0,
+            'review_id' => (int) $context['review_id'],
+            'expires_at' => (int) ($context['expires_at'] ?? 0),
+        ];
     }
 
     /**

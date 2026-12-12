@@ -13,7 +13,10 @@ $isNativeProductPreview = defined('YK_PRODUCT_NATIVE_PREVIEW') && YK_PRODUCT_NAT
 // 2.4.0 第 04 项：登录态前台草稿预览（admin/product_template_preview.php）。与主题默认预览一样：
 // 不进整页缓存、不跳登记网址、不加浏览量、询价只读；只是正文换成选定模板的草稿。
 $productTemplateDraftPreview = ProductTemplateDocument::draftPreviewContext();
-$isAdminProductPreview = $isNativeProductPreview || $productTemplateDraftPreview !== null;
+// 2.4.x 第 12 项：客户只读审阅（review.php 核对过令牌）。同样不进缓存、不跳转、不加浏览量、询价只读，
+// 正文是审阅链接固定的那份模板草稿；访客没有后台会话。
+$productTemplateReview = ProductTemplateDocument::reviewContext();
+$isAdminProductPreview = $isNativeProductPreview || $productTemplateDraftPreview !== null || $productTemplateReview !== null;
 if (!$isAdminProductPreview) HtmlCache::start(600);
 
 $productId = getInt('id');
@@ -128,6 +131,7 @@ if (!empty($product['price']) && $product['price'] > 0) {
 $productTemplateHtml = match (true) {
     $isNativeProductPreview => '',
     $productTemplateDraftPreview !== null => ProductTemplateDocument::renderDraftPreview($productTemplateVars, $productTemplateDraftPreview),
+    $productTemplateReview !== null => ProductTemplateDocument::renderDraftPreview($productTemplateVars, $productTemplateReview),
     default => ProductTemplateDocument::renderPublished($productTemplateVars),
 };
 unset($productTemplateVars);
@@ -136,6 +140,14 @@ require_once theme_path('layouts/header.php');
 if ($isNativeProductPreview) {
     echo '<div role="status" class="border-b bg-gray-50 px-4 py-3 text-sm text-gray-700" data-testid="product-native-preview">'
         . e(__('blox_product_native_preview_status')) . '</div>';
+}
+if ($productTemplateReview !== null) {
+    // 审阅横幅：告诉客户这是待审的设计、到什么时候为止能看、询价表单不能提交；不带后台信息
+    echo '<div role="status" class="border-b border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900" data-testid="product-template-review"'
+        . ' data-review-id="' . $productTemplateReview['review_id'] . '" data-lang="' . e(siteLang()) . '" data-product-id="' . (int) $product['id'] . '">'
+        . '<strong>' . e(__('blox_tpl_review_banner_title')) . '</strong> '
+        . e(__('blox_tpl_review_banner_note', ['date' => date('Y-m-d H:i', $productTemplateReview['expires_at'])]))
+        . '</div>';
 }
 if ($productTemplateDraftPreview !== null) {
     // 草稿预览横幅：说明这是哪份模板的未发布草稿、询价只读，以及按草稿条件发布后这条产品会怎样
