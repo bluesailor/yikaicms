@@ -66,9 +66,20 @@ final class BloxPageSwitcherCreateTest extends TestCase
         self::assertStringContainsString('PagePublication::markNew((int) $id);', $create);
         self::assertStringNotContainsString("'status' => 1,", $create);
 
-        // Enabling or disabling in the list is an explicit decision and ends the waiting state.
+        // Enabling or disabling in the list is an explicit decision and ends the waiting state,
+        // atomically with the status write and under the builder's row lock (2.4.x).
         $toggle = substr($page, (int) strpos($page, "if (\$action === 'toggle_status') {"), 900);
-        self::assertStringContainsString('PagePublication::settle($id);', $toggle);
+        self::assertStringContainsString('PagePublication::decide($id, static fn (): int => channelModel()->updateById($id, [\'status\' => $newStatus', $toggle);
+
+        // The channel manager's status toggle and settings form are the same kind of decision;
+        // nav and home toggles are not.
+        $channel = self::source('admin/channel.php');
+        $channelToggle = substr($channel, (int) strpos($channel, "if (\$action === 'toggle') {"), 1600);
+        self::assertStringContainsString("if (\$field === 'status') {", $channelToggle);
+        self::assertStringContainsString('PagePublication::decide($id,', $channelToggle);
+        $channelSave = substr($channel, (int) strpos($channel, "if (\$action === 'save') {"), 12000);
+        self::assertStringContainsString('$pageDecision = ', $channelSave);
+        self::assertStringContainsString('PagePublication::decide($id, static fn (): int => channelModel()->updateById($id, $data));', $channelSave);
 
         // The builder's publish makes only a page still awaiting its first publication visible,
         // inside the same write lock that stores the published document.
