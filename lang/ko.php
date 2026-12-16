@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => '이번 게시로 일부 인스턴스에 입력된 속성 값이 무효가 됩니다. 편집기에서 게시하고 확인 창의 내용을 확인한 뒤 계속하세요.',
     'blox_component_prop_key_locked' => '게시된 속성 키는 변경할 수 없습니다. 인스턴스가 이 키로 자신의 값을 저장합니다. 표시 이름은 언제든 바꿀 수 있습니다.',
     'inq_field_source_page' => '출처 페이지',
+    'ai_assistant_request_timeout' => 'AI 어시스턴트 요청 시간이 초과되었습니다. 잠시 후 다시 시도하세요.',
+    'ai_prompt_seo_input' => '이 게시글 제목 또는 ID로 SEO 요약 생성:',
 ];

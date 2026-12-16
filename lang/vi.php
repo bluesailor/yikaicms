@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => 'Lần xuất bản này sẽ làm mất hiệu lực giá trị thuộc tính đã nhập trong một số bản thể. Hãy xuất bản từ trình chỉnh sửa và kiểm tra hộp xác nhận trước.',
     'blox_component_prop_key_locked' => 'Không thể đổi khóa của thuộc tính đã xuất bản: các bản thể lưu giá trị riêng theo khóa này. Tên hiển thị có thể đổi bất cứ lúc nào.',
     'inq_field_source_page' => 'Trang nguồn',
+    'ai_assistant_request_timeout' => 'Yêu cầu tới Trợ lý AI đã hết thời gian chờ. Vui lòng thử lại sau ít phút.',
+    'ai_prompt_seo_input' => 'Tạo tóm tắt SEO cho bài viết có tiêu đề hoặc ID này:',
 ];

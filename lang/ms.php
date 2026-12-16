@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => 'Penerbitan ini akan membatalkan nilai sifat yang diisi pada sesetengah instans. Terbitkan dari editor dan semak dahulu dialog pengesahan.',
     'blox_component_prop_key_locked' => 'Kunci sifat yang telah diterbitkan tidak boleh diubah: instans menyimpan nilainya dengan kunci ini. Nama paparan boleh diubah pada bila-bila masa.',
     'inq_field_source_page' => 'Halaman sumber',
+    'ai_assistant_request_timeout' => 'Permintaan Pembantu AI tamat masa. Cuba lagi sebentar lagi.',
+    'ai_prompt_seo_input' => 'Jana ringkasan SEO untuk tajuk atau ID artikel ini:',
 ];

@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => 'Publikasi ini akan membatalkan nilai properti yang diisi pada sebagian instans. Publikasikan dari editor dan periksa dulu dialog konfirmasinya.',
     'blox_component_prop_key_locked' => 'Kunci properti yang sudah dipublikasikan tidak dapat diubah: instans menyimpan nilainya dengan kunci ini. Nama tampilan dapat diubah kapan saja.',
     'inq_field_source_page' => 'Halaman sumber',
+    'ai_assistant_request_timeout' => 'Permintaan ke asisten AI melewati batas waktu. Coba lagi sebentar lagi.',
+    'ai_prompt_seo_input' => 'Buat ringkasan SEO untuk judul atau ID artikel ini:',
 ];
