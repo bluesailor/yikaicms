@@ -188,7 +188,10 @@ if ($action === 'check') {
 
 // ── verify: after migrations ──────────────────────────────────────────────
 $table = DB_PREFIX . 'blox_component_revisions';
-$check(db()->fetchAll("SHOW INDEX FROM `{$table}` WHERE Key_name = 'uk_blox_component_rev'") !== [], 'unique key on component + version exists after migration');
+$uniqueKey = db()->isSqlite()
+    ? db()->fetchAll("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?", ['uk_blox_component_rev_' . $table])
+    : db()->fetchAll("SHOW INDEX FROM `{$table}` WHERE Key_name = 'uk_blox_component_rev'");
+$check($uniqueKey !== [], 'unique key on component + version exists after migration');
 $rows = $revisions($uuid);
 $check(array_column($rows, 0) === [1, 2], 'one revision row per version after migration', array_column($rows, 0));
 $check(($rows[1][1] ?? '') === ($state['revisions'][2][1] ?? '-'), 'the v2 row that survived is the newest one (the one pinned pages were reading)');
