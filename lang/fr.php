@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => 'Cette publication invaliderait des valeurs de propriétés renseignées dans certaines instances. Publiez depuis l’éditeur et vérifiez d’abord la boîte de confirmation.',
     'blox_component_prop_key_locked' => 'La clé d’une propriété publiée ne peut pas être modifiée : les instances enregistrent leurs valeurs sous cette clé. Le libellé peut être modifié à tout moment.',
     'inq_field_source_page' => 'Page d\'origine',
+    'ai_assistant_request_timeout' => 'La requête à l’assistant IA a expiré. Réessayez dans quelques instants.',
+    'ai_prompt_seo_input' => 'Génère un résumé SEO pour ce titre ou cet ID d’article :',
 ];

@@ -52,14 +52,6 @@ final class PagePublication
         delMeta(self::OWNER, $pageId, self::META_KEY);
     }
 
-    /** 在单页列表里明确启用或停用：之后由 status 本身决定可见性，不再等待首次发布 */
-    public static function settle(int $pageId): void
-    {
-        if ($pageId > 0) {
-            delMeta(self::OWNER, $pageId, self::META_KEY);
-        }
-    }
-
     /**
      * 一次明确的可见性决定：锁住栏目行，执行 $write（写 status），再清掉标记，三者同一事务。
      *
@@ -67,11 +59,9 @@ final class PagePublication
      * 两者因此串行：先停用后发布，发布在锁内读到的已是「没有标记」，不会把页面重新打开；先发布后停用，停用是最后的决定。
      * $write 抛错时整体回滚，标记保留。调用方已开事务时并入（PDO 不支持嵌套事务）。
      *
-     * @template T
-     * @param callable():T $write
-     * @return T
+     * @param callable():mixed $write
      */
-    public static function decide(int $pageId, callable $write): mixed
+    public static function decide(int $pageId, callable $write): void
     {
         $database = db();
         $own = !$database->getPdo()->inTransaction();
@@ -80,7 +70,7 @@ final class PagePublication
         }
         try {
             self::lockChannel($pageId);
-            $result = $write();
+            $write();
             // 不走 delMeta()：它吞掉异常，清标记失败时这里必须回滚，不能留下「状态已改、标记还在」
             if ($pageId > 0 && $database->tableExists('metas')) {
                 metaModel()->del(self::OWNER, $pageId, self::META_KEY);
@@ -88,7 +78,6 @@ final class PagePublication
             if ($own) {
                 $database->commit();
             }
-            return $result;
         } catch (Throwable $error) {
             if ($own && $database->getPdo()->inTransaction()) {
                 $database->rollback();

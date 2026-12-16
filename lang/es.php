@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => 'Esta publicación invalidaría valores de propiedades rellenados en algunas instancias. Publica desde el editor y revisa antes el cuadro de confirmación.',
     'blox_component_prop_key_locked' => 'La clave de una propiedad publicada no se puede cambiar: las instancias guardan sus valores con ella. El nombre visible se puede cambiar en cualquier momento.',
     'inq_field_source_page' => 'Página de origen',
+    'ai_assistant_request_timeout' => 'La solicitud al asistente de IA ha superado el tiempo de espera. Inténtelo de nuevo en unos momentos.',
+    'ai_prompt_seo_input' => 'Genere un resumen SEO para este título o ID de artículo:',
 ];

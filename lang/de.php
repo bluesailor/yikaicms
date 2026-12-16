@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => 'Diese Veröffentlichung würde in einigen Instanzen eingetragene Eigenschaftswerte ungültig machen. Veröffentlichen Sie im Editor und prüfen Sie zuerst den Bestätigungsdialog.',
     'blox_component_prop_key_locked' => 'Der Schlüssel einer veröffentlichten Eigenschaft kann nicht geändert werden: Instanzen speichern ihre Werte unter diesem Schlüssel. Die Bezeichnung lässt sich jederzeit ändern.',
     'inq_field_source_page' => 'Herkunftsseite',
+    'ai_assistant_request_timeout' => 'Die Anfrage an den KI-Assistenten hat zu lange gedauert. Versuchen Sie es gleich noch einmal.',
+    'ai_prompt_seo_input' => 'Erstelle eine SEO-Zusammenfassung für diesen Artikeltitel oder diese ID:',
 ];

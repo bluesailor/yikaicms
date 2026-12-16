@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => 'Questa pubblicazione invaliderebbe valori di proprietà compilati in alcune istanze. Pubblica dall’editor e controlla prima la finestra di conferma.',
     'blox_component_prop_key_locked' => 'La chiave di una proprietà pubblicata non può essere modificata: le istanze salvano i propri valori con questa chiave. L’etichetta può essere modificata in qualsiasi momento.',
     'inq_field_source_page' => 'Pagina di origine',
+    'ai_assistant_request_timeout' => 'La richiesta all\'assistente AI è scaduta. Riprova tra poco.',
+    'ai_prompt_seo_input' => 'Genera un riepilogo SEO per questo titolo o ID di articolo:',
 ];

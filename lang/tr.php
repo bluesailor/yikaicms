@@ -10466,4 +10466,6 @@ return [
     'blox_component_override_risk' => 'Bu yayın, bazı örneklere girilmiş özellik değerlerini geçersiz kılar. Düzenleyiciden yayımlayın ve önce onay penceresini inceleyin.',
     'blox_component_prop_key_locked' => 'Yayımlanmış bir özelliğin anahtarı değiştirilemez: örnekler kendi değerlerini bu anahtarla saklar. Görünen ad her zaman değiştirilebilir.',
     'inq_field_source_page' => 'Kaynak sayfa',
+    'ai_assistant_request_timeout' => 'AI asistanı isteği zaman aşımına uğradı. Biraz sonra yeniden deneyin.',
+    'ai_prompt_seo_input' => 'Bu yazı başlığı veya ID için SEO özeti oluştur:',
 ];
