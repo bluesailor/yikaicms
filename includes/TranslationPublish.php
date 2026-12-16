@@ -117,6 +117,12 @@ final class TranslationPublish
             contentModel()->updateById($id, $data);
         } elseif ($kind === 'pages' || $kind === 'channels') {
             channelModel()->updateById($id, ['status' => 1, 'updated_at' => $now]);
+            // 发布审过的单页译文是明确的可见性决定：这一行若还在等第一次发布（PagePublication），标记一并清掉，
+            // 之后人为停用不会被构建器的第一次发布推翻。只动这一行；已在 publishReviewed() 的行锁与事务里。
+            if (($row['type'] ?? '') === 'page') {
+                require_once __DIR__ . '/PagePublication.php';
+                PagePublication::decide($id, static fn (): null => null);
+            }
         } else {
             productCategoryModel()->updateById($id, ['status' => 1]);
         }

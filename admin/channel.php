@@ -16,6 +16,8 @@ require_once ROOT_PATH . '/admin/includes/auth.php';
 checkLogin();
 requirePermission('*');
 
+require_once ROOT_PATH . '/includes/PagePublication.php';
+
 // 多语言翻译创建器：拦截 action=create_translation 的 POST，插入目标语言镜像行
 $langSwitcher = [
     'table'         => 'channels',
@@ -73,10 +75,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'seo_description' => post('seo_description'),
             'is_nav' => postInt('is_nav'),
             'is_home' => postInt('is_home'),
-            'status' => postInt('status', 1),
             'sort_order' => postInt('sort_order'),
             'updated_at' => time(),
         ];
+
+        // 状态：只认 0 / 1。新建时缺省为显示（与以前一样）；编辑时没提交状态就保留原值——
+        // 以前缺省也按「显示」写，会把仍在等第一次发布的单页悄悄打开。
+        $existingChannel = $id > 0 ? channelModel()->find($id) : null;
+        $statusInput = $_POST['status'] ?? null;
+        if ($statusInput === null || $statusInput === '') {
+            if (!$existingChannel) {
+                $data['status'] = 1;
+            }
+        } elseif (!in_array((string) $statusInput, ['0', '1'], true)) {
+            error(__('admin_invalid_operation'));
+        } else {
+            $data['status'] = (int) $statusInput;
+        }
 
         // 旧版栏目可能保存了 image，但当前编辑表单没有这个字段。字段缺席时必须
         // 保留原值；只有调用方明确提交 image（包括主动清空）时才更新。
@@ -171,7 +186,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($id > 0) {
-            channelModel()->updateById($id, $data);
+            // 单页的可见性决定（PagePublication）：状态真的改了，或把单页改成别的类型。只改名、改 SEO 等不算，
+            // 仍在等第一次发布的新页面继续等；表单如实提交的「停用」没有变化，也不算。
+            $pageDecision = $existingChannel && ($existingChannel['type'] ?? '') === 'page'
+                && ((array_key_exists('status', $data) && (int) $data['status'] !== (int) $existingChannel['status'])
+                    || ($data['type'] ?? '') !== 'page');
+            if ($pageDecision) {
+                PagePublication::decide($id, static fn (): int => channelModel()->updateById($id, $data));
+            } else {
+                channelModel()->updateById($id, $data);
+            }
             adminLog('channel', 'update', __('admin_edit') . '：' . $data['name']);
         } else {
             $data['created_at'] = time();
@@ -234,6 +258,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!in_array($field, ['status', 'is_nav', 'is_home'])) {
             error(__('admin_invalid_operation'));
+        }
+
+        if ($field === 'status') {
+            // 状态只认 0 / 1（以前任何整数都照写）
+            if (!in_array((string) ($_POST['value'] ?? ''), ['0', '1'], true)) {
+                error(__('admin_invalid_operation'));
+            }
+            // 单页的启用 / 停用是明确的可见性决定：清掉「等待首次发布」标记，与构建器发布同一行锁。
+            // 对仍在等待的页面再点一次「停用」（值没变）同样算决定。导航、首页开关不算。
+            $toggled = channelModel()->find($id);
+            if ($toggled && ($toggled['type'] ?? '') === 'page') {
+                PagePublication::decide($id, static fn (): int => channelModel()->updateById($id, ['status' => $value]));
+                success();
+            }
         }
 
         channelModel()->updateById($id, [$field => $value]);

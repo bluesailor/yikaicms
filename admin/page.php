@@ -57,8 +57,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             error(__('pg_channel_missing'));
         }
         $newStatus = $channel['status'] ? 0 : 1;
-        channelModel()->updateById($id, ['status' => $newStatus, 'updated_at' => time()]);
-        PagePublication::settle($id);
+        // 明确的可见性决定：与构建器发布同一行锁，写状态与清「等待首次发布」标记同一事务
+        PagePublication::decide($id, static fn (): int => channelModel()->updateById($id, ['status' => $newStatus, 'updated_at' => time()]));
         adminLog('page', 'toggle', "切换单页状态ID: $id");
         success(['status' => $newStatus]);
     }
