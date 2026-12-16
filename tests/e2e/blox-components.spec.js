@@ -216,3 +216,114 @@ test('master props can carry defaults per language @ci', async ({ page }) => {
     fixture('languages', 'off');
   }
 });
+
+// 2.4.x 执行单第 10 项：母版发布前列出使用位置（跟随 / 固定版本），改显示名称与顺序不动实例已填的值，
+// 会让已填的值失效的变化要先勾选确认；固定版本的实例不受影响。已发布的属性键在母版编辑器里不能改。
+test('master publish shows where it is used, keeps filled-in values and asks before invalidating them @ci', async ({ page, browser }) => {
+  fixture('republish', 'Impact title');
+  const seeded = JSON.parse(fixture('impact').trim().split('\n').pop());
+  const form = (request) => new URLSearchParams(request.postData() || '');
+  const apiCall = (action) => page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/admin/blox_template_api.php')
+    && form(r.request()).get('action') === action);
+  const master = () => JSON.parse(fixture('master').trim().split('\n').pop());
+  const places = (summary) => Object.fromEntries(summary.documents.map((place) => [place.doc_key, [place.following, place.pinned]]));
+  const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const front = async (url) => {
+    const tab = await visitor.newPage();
+    try {
+      await tab.goto(url);
+      return await tab.locator(`[data-yk-component="${state.uuid}"]`).innerText();
+    } finally {
+      await tab.close();
+    }
+  };
+  try {
+    expect(await front(state.url)).toContain('First button');
+    expect(await front(seeded.second_url)).toContain('Second button');
+
+    await page.goto(`/admin/blox_editor.php?template=${state.template}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('blox-canvas')).toBeVisible();
+    await page.getByTestId('blox-component-props').locator('summary').click();
+    // 线上已有的键锁住，显示名称照常可改
+    const keyInput = page.getByTestId('blox-master-prop-key-cta');
+    await expect(keyInput).toHaveAttribute('data-locked', '1');
+    await expect(keyInput).not.toBeEditable();
+    await app(page, (a) => a.renameMasterProp(a.masterProps()[1], 'key', 'button_text'));
+    expect(await app(page, (a) => a.masterProps().map((p) => p.key))).toEqual(['title', 'cta']);
+    const label = page.getByTestId('blox-master-prop-cta').locator('input').first();
+    await label.fill('Button text');
+    await label.press('Tab');
+    await app(page, (a) => a.moveMasterProp(1, -1));
+    expect(await app(page, (a) => a.masterProps().map((p) => [p.key, p.label]))).toEqual([['cta', 'Button text'], ['title', 'Title']]);
+
+    // 发布确认框：两处使用位置，一处跟随、一处固定；没有会失效的值，不用勾选
+    let summarized = apiCall('publish_summary');
+    await page.getByTestId('blox-publish-template').click();
+    let summary = (await (await summarized).json()).data.summary;
+    expect(places(summary)).toEqual({ [`page:${state.page}`]: [1, 0], [`page:${seeded.second}`]: [0, 1] });
+    expect(summary.overrides).toEqual([]);
+    expect(summary.ack).toBe('');
+    const dialog = page.getByTestId('blox-publish-impact-dialog');
+    await expect(dialog).toHaveAttribute('data-kind', 'component');
+    await expect(dialog).toHaveAttribute('data-state', 'ready');
+    await expect(page.getByTestId('blox-publish-impact-places').locator('li')).toHaveCount(2);
+    await expect(page.getByTestId('blox-publish-impact-overrides-kept')).toBeVisible();
+    await expect(page.getByTestId('blox-publish-impact-ack')).toBeHidden();
+    // 取消：什么都不写
+    await page.getByTestId('blox-publish-impact-cancel').click();
+    await expect(dialog).toHaveCount(0);
+    expect(master()).toEqual({ version: seeded.version, keys: ['title', 'cta'], labels: ['Title', 'Button'] });
+
+    summarized = apiCall('publish_summary');
+    await page.getByTestId('blox-publish-template').click();
+    await summarized;
+    let published = apiCall('publish');
+    await page.getByTestId('blox-publish-impact-confirm').click();
+    expect((await (await published).json()).code).toBe(0);
+    await expect(dialog).toHaveCount(0);
+    expect(master()).toEqual({ version: seeded.version + 1, keys: ['cta', 'title'], labels: ['Button text', 'Title'] });
+    expect(await front(state.url), '改显示名称、调顺序后第一页填的值还在').toContain('First button');
+    expect(await front(seeded.second_url)).toContain('Second button');
+
+    // 删掉 cta：第一页（跟随）填的值会失效，第二页（固定版本）不算
+    await app(page, (a) => a.removeMasterProp(a.masterProps().findIndex((p) => p.key === 'cta')));
+    // 不经确认框直接发请求（从测试进程发，页面控制台不记这次预期中的 409）
+    const editorState = await app(page, (a) => ({ blocks_data: a.documentData(), base_revision: a.baseRevision, _token: a.csrf }));
+    const refused = await page.request.post('/admin/blox_template_api.php', {
+      form: { action: 'publish', id: String(state.template), ...editorState },
+    });
+    expect(refused.status()).toBe(409);
+    const direct = await refused.json();
+    expect(direct.code, '不带确认的发布请求被拒绝').toBe(409);
+    expect(direct.data.component_impact.overrides).toEqual([{ key: 'cta', label: 'Button text', change: 'removed', instances: 1, documents: 1 }]);
+    expect(master().version, '被拒绝的发布什么都没写').toBe(seeded.version + 1);
+
+    summarized = apiCall('publish_summary');
+    await page.getByTestId('blox-publish-template').click();
+    summary = (await (await summarized).json()).data.summary;
+    expect(summary.ack).toMatch(/^[a-f0-9]{16}$/);
+    const risk = page.getByTestId('blox-publish-impact-overrides').locator('li');
+    await expect(risk).toHaveCount(1);
+    await expect(risk.first()).toHaveAttribute('data-prop', 'cta');
+    await expect(risk.first()).toHaveAttribute('data-change', 'removed');
+    await expect(risk.first()).toContainText('Button text');
+    const confirm = page.getByTestId('blox-publish-impact-confirm');
+    await expect(confirm).toBeDisabled();
+    await page.getByTestId('blox-publish-impact-ack').check();
+    await expect(confirm).toBeEnabled();
+    published = apiCall('publish');
+    await confirm.click();
+    const response = await published;
+    expect(form(response.request()).get('override_ack')).toBe(summary.ack);
+    expect((await response.json()).code).toBe(0);
+    expect(master()).toEqual({ version: seeded.version + 2, keys: ['title'], labels: ['Title'] });
+    const first = await front(state.url);
+    expect(first, '确认发布后被删属性的值不再生效').not.toContain('First button');
+    expect(first).toContain('Learn more');
+    const second = await front(seeded.second_url);
+    expect(second, '固定版本的实例保持原样').toContain('Second button');
+    expect(second).toContain('Impact title');
+  } finally {
+    await visitor.close();
+  }
+});

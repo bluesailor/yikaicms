@@ -288,23 +288,19 @@ final class BloxTemplateModel extends Model
         if (function_exists('do_action')) do_action('data_changed', $this->table, $id);
     }
 
-    public function publishDraft(int $id): void
+    /**
+     * @param string|null $overrideAck 组件母版：对「发布后会失效的实例值」清单的确认（发布确认框给出）；
+     *                                 没有这类值时不需要。见 BloxComponentPublishImpact。
+     */
+    public function publishDraft(int $id, ?string $overrideAck = null): void
     {
         $row = $this->find($id);
         if (!$row || trim((string) ($row['draft_data'] ?? '')) === '') {
             throw new RuntimeException(__('blox_tpl_draft_missing'));
         }
         if (($row['type'] ?? '') === 'component') {
-            // 组件套组件（2.1.0）：发布前确认不会绕回自己、层数不超限（所有发布入口都经过这里）
-            self::loadComponents();
-            if ((int) ($row['status'] ?? 0) !== 1) {
-                BloxComponents::assertCatalogRoom();   // 2.1.1：新进目录的母版先看有没有空位
-            }
-            $uuid = (string) (json_decode((string) ($row['metadata'] ?? ''), true)['component']['uuid'] ?? '');
-            $draft = json_decode((string) $row['draft_data'], true);
-            if (BloxComponents::validUuid($uuid) && is_array($draft)) {
-                BloxComponents::assertNoCycle($uuid, is_array($draft['sections'] ?? null) ? $draft['sections'] : $draft);
-            }
+            $this->publishComponent($id, $overrideAck);
+            return;
         }
         $now = time();
         $this->updateById($id, [
@@ -313,12 +309,63 @@ final class BloxTemplateModel extends Model
             'updated_at' => $now,
             'published_at' => $now,
         ]);
-        if (($row['type'] ?? '') === 'component') {
-            self::loadComponents();
+        // 产品详情模板：刚发布的这份留一条发布历史（可恢复到草稿）
+        self::loadHistory();
+        DetailTemplateHistory::recordPublish($row, (string) $row['draft_data'], $now);
+    }
+
+    /**
+     * 组件母版发布（2.4.x 起串行）：先锁住全部母版行，再在锁内重读本行、检查目录容量与循环、写发布与修订。
+     * 两个管理员同时发布同一母版不会写出重号的修订；互相引用的两个母版同时发布，后到的一方会被循环检查拒绝。
+     * 调用方已开事务（编辑器发布接口）就并入它，否则自开一个；不提交就不放锁。
+     * 属性定义的变化会让实例已填的值失效、而 $overrideAck 对不上当前清单时抛 BloxComponentOverrideRisk，什么都不写。
+     */
+    private function publishComponent(int $id, ?string $overrideAck = null): void
+    {
+        self::loadComponents();
+        $database = db();
+        $own = !$database->getPdo()->inTransaction();
+        if ($own) {
+            $database->beginTransaction();
+        }
+        try {
+            $published = BloxComponents::lockForPublish();
+            $row = $this->findForExport($id, true);   // 锁内重读：草稿、状态、版本号都以先提交的发布为准
+            if (!$row || ($row['type'] ?? '') !== 'component' || trim((string) ($row['draft_data'] ?? '')) === '') {
+                throw new RuntimeException(__('blox_tpl_draft_missing'));
+            }
+            // 组件套组件（2.1.0）：发布前确认不会绕回自己、层数不超限（所有发布入口都经过这里）
+            if ((int) ($row['status'] ?? 0) !== 1) {
+                BloxComponents::assertCatalogRoom($published);   // 2.1.1：新进目录的母版先看有没有空位
+            }
+            $uuid = (string) (json_decode((string) ($row['metadata'] ?? ''), true)['component']['uuid'] ?? '');
+            $draft = json_decode((string) $row['draft_data'], true);
+            if (BloxComponents::validUuid($uuid) && is_array($draft)) {
+                BloxComponents::assertNoCycle($uuid, is_array($draft['sections'] ?? null) ? $draft['sections'] : $draft);
+            }
+            // 2.4.x：会让实例已填的值失效的属性变化要先确认；线上这一版没有修订快照就先补上（固定在它上面的实例靠这份快照）
+            BloxComponentPublishImpact::assertAcknowledged($row, $overrideAck);
+            BloxComponents::backfillCurrentRevision($row);
+            $now = time();
+            $this->updateById($id, [
+                'published_data' => (string) $row['draft_data'],
+                'status' => 1,
+                'updated_at' => $now,
+                'published_at' => $now,
+            ]);
             BloxComponents::afterPublish(
                 ['published_data' => (string) $row['draft_data']] + $row,
                 (int) ($_SESSION['admin_id'] ?? 0)
             );
+            if ($own) {
+                $database->commit();
+            }
+        } catch (Throwable $e) {
+            BloxComponents::forgetCatalog();
+            if ($own) {
+                $database->rollback();
+            }
+            throw $e;
         }
     }
 
@@ -373,6 +420,9 @@ final class BloxTemplateModel extends Model
             [$next, $nextDraft, time(), $id, $type, $previous, $draftBefore, $draftBefore]
         );
         if ($affected !== 1) throw new RuntimeException(__('blox_save_conflict'));
+        // 切换输出源也改了线上文档：同样留一条发布历史
+        self::loadHistory();
+        DetailTemplateHistory::recordPublish($row, $next, time());
     }
 
     /** @param array{elements?:list<string>,plugins?:list<string>,design_tokens?:list<string>,design_styles?:list<string>} $requirements
@@ -418,6 +468,13 @@ final class BloxTemplateModel extends Model
             }
         }
         return $normalized;
+    }
+
+    private static function loadHistory(): void
+    {
+        if (!class_exists('DetailTemplateHistory', false)) {
+            require_once ROOT_PATH . '/includes/builder/DetailTemplateHistory.php';
+        }
     }
 
     private static function loadComponents(): void

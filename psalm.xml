@@ -23,6 +23,7 @@
         <file name="news.php" />
         <file name="page.php" />
         <file name="product.php" />
+        <file name="review.php" />
         <file name="search.php" />
         <!-- 2.2 AI 外部访问入口：只调用 AiMcpEntry::run() -->
         <file name="mcp/index.php" />

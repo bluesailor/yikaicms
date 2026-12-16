@@ -3223,6 +3223,149 @@
                 });
             },
 
+            // ── 2.4.x 第 11 项：产品详情模板的发布历史 ─────────────────────────
+
+            templateHistoryRequest(action, fields) {
+                var body = new URLSearchParams();
+                body.set('action', action);
+                body.set('id', String(this.templateHistory.template));
+                body.set('_token', this.csrf);
+                Object.keys(fields || {}).forEach(function (key) { body.set(key, String(fields[key])); });
+                return fetch((window.YK_BASE || '') + '/admin/blox_template_api.php', { method: 'POST', body: body, headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (response) { return response.json(); });
+            },
+
+            toggleTemplateHistory() {
+                this.templateHistory.open = !this.templateHistory.open;
+                if (this.templateHistory.open) this.loadTemplateHistory();
+            },
+
+            loadTemplateHistory() {
+                var history = this.templateHistory;
+                history.loading = true;
+                history.failed = false;
+                this.templateHistoryRequest('history').then(function (res) {
+                    if (res.code === 0) history.entries = res.data.entries || [];
+                    else history.failed = true;
+                }).catch(function () { history.failed = true; })
+                    .finally(function () { history.loading = false; });
+            },
+
+            templateHistoryMeta(entry) {
+                return [entry.time_text, entry.admin_name, entry.lang_name].filter(function (part) { return part; }).join(' · ');
+            },
+
+            /** 用当前样品在真实前台看某一次发布的内容（登录态、只读、不进缓存；同第 04 项的入口） */
+            openTemplateHistoryPreview(entry) {
+                if (!entry || !this.productDraftPreviewAvailable()) return;
+                window.open(this.productDraftPreviewUrl() + '&history=' + encodeURIComponent(entry.id), '_blank', 'noopener');
+            },
+
+            /** 恢复 = 把这一次发布的内容写回草稿；线上不变，重新发布后才生效 */
+            restoreTemplateHistory(entry) {
+                var self = this;
+                var history = this.templateHistory;
+                if (!entry || entry.draft || history.restoring) return;
+                var text = this.templateHistoryText;
+                if (!confirm(this.dirty ? text.restoreConfirmDirty : text.restoreConfirm)) return;
+                history.restoring = entry.id;
+                this.templateHistoryRequest('restore_history', { entry: entry.id, base_revision: this.baseRevision }).then(function (res) {
+                    if (res.code !== 0) {
+                        self.toast(res.msg || text.restoreFailed);
+                        return;
+                    }
+                    self.toast(text.restored);
+                    // 画布换成恢复出来的草稿：未保存的改动已在确认框里说明会丢弃
+                    self.dirty = false;
+                    setTimeout(function () { location.reload(); }, 400);
+                }).catch(function () { self.toast(text.restoreFailed); })
+                    .finally(function () { history.restoring = 0; });
+            },
+
+            // ── 2.4.x 第 12 项：客户只读审阅链接 ─────────────────────────────
+
+            toggleCustomerReview() {
+                this.customerReview.open = !this.customerReview.open;
+                if (this.customerReview.open) this.requestCustomerReview('review_links');
+            },
+
+            /** 审阅链接的三个请求共用：列表 / 新建 / 撤销，回来的都是最新列表 */
+            requestCustomerReview(action, fields) {
+                var review = this.customerReview;
+                var self = this;
+                review.busy = true;
+                review.failed = false;
+                return this.templateHistoryRequest(action, fields).then(function (res) {
+                    if (res.code !== 0) {
+                        if (action === 'review_links') review.failed = true;
+                        else self.toast(res.msg || self.customerReviewText.failed);
+                        return null;
+                    }
+                    review.links = res.data.links || [];
+                    return res.data;
+                }).catch(function () {
+                    if (action === 'review_links') review.failed = true;
+                    else self.toast(self.customerReviewText.failed);
+                    return null;
+                }).finally(function () { review.busy = false; });
+            },
+
+            /**
+             * 链接固定的是**已保存的草稿**：有未保存改动先存一次，存成功再建。
+             * 完整地址只在创建的这次响应里出现，刷新页面后不再显示（库里不存令牌）。
+             */
+            createCustomerReviewLink() {
+                var self = this;
+                var review = this.customerReview;
+                if (review.busy || !this.productDraftPreviewAvailable()) return;
+                var create = function () {
+                    self.requestCustomerReview('create_review_link', {
+                        product: parseInt(self.productPreviewId, 10),
+                        days: review.days,
+                        note: review.note,
+                    }).then(function (data) {
+                        if (!data) return;
+                        review.url = data.url || '';
+                        review.note = '';
+                    });
+                };
+                if (!this.dirty) { create(); return; }
+                var saving = this.save();
+                if (!saving || typeof saving.then !== 'function') return;
+                saving.then(function () {
+                    if (self.dirty || self.saveOutcome === 'failed') {
+                        self.toast(self.customerReviewText.saveFirst);
+                        return;
+                    }
+                    create();
+                });
+            },
+
+            copyCustomerReviewLink() {
+                var self = this;
+                var url = this.customerReview.url;
+                if (!url || !navigator.clipboard) return;
+                navigator.clipboard.writeText(url).then(function () { self.toast(self.customerReviewText.copied); })
+                    .catch(function () { self.toast(self.customerReviewText.failed); });
+            },
+
+            revokeCustomerReviewLink(link) {
+                if (!link || !link.active || this.customerReview.busy) return;
+                if (!confirm(this.customerReviewText.revokeConfirm)) return;
+                this.requestCustomerReview('revoke_review_link', { link: link.id });
+            },
+
+            customerReviewLinkState(link) {
+                var text = this.customerReviewText;
+                if (link.revoked_at > 0) return text.revoked;
+                return link.active ? text.active.replace(':date', link.expires_text) : text.expired;
+            },
+
+            customerReviewLinkMeta(link) {
+                return [link.product_title, link.lang_name, link.note, link.created_text, link.admin_name]
+                    .filter(function (part) { return part; }).join(' · ');
+            },
+
             /** 面板不编辑、但提交必须原样保留的字段（来自已保存基线，避免 source/lang 漂移）。 */
             conditionScopeBase() {
                 var base = this.conditionBase || {};
@@ -3541,7 +3684,7 @@
             confirmPublishImpact(kind, endpoint, body) {
                 var self = this;
                 if (this._publishImpactResolve) this._publishImpactResolve(false);
-                this.publishImpact = { open: true, loading: true, kind: kind, summary: null, error: '' };
+                this.publishImpact = { open: true, loading: true, kind: kind, summary: null, error: '', acknowledged: false };
                 var answer = new Promise(function (resolve) { self._publishImpactResolve = resolve; });
                 body.set('action', 'publish_summary');
                 body.set('_token', this.csrf);
@@ -3573,9 +3716,13 @@
                 var root = document.querySelector('[data-testid="blox-publish-impact-dialog"]');
                 if (root) this.releaseDialog(root);
                 var resolve = this._publishImpactResolve;
+                // 组件母版：确认的是当前这份「会失效的实例值」清单，随发布请求带回，服务端在锁内核对
+                if (this.publishImpact.kind === 'component') {
+                    this.componentOverrideAck = confirmed === true && this.publishImpact.summary ? (this.publishImpact.summary.ack || '') : '';
+                }
                 this._publishImpactResolve = null;
                 this._publishImpactSeq++;
-                this.publishImpact = { open: false, loading: false, kind: '', summary: null, error: '' };
+                this.publishImpact = { open: false, loading: false, kind: '', summary: null, error: '', acknowledged: false };
                 if (resolve) resolve(confirmed === true);
             },
 
@@ -3602,6 +3749,44 @@
                         text += ' · ' + self.publishImpactFormat('productsUsing', { n: row.products });
                     }
                     return { code: row.code, text: text };
+                });
+            },
+
+            /** 组件母版：有会失效的实例值时，先勾选「已了解」才能发布 */
+            publishImpactNeedsAck() {
+                var summary = this.publishImpact.summary;
+                return this.publishImpact.kind === 'component' && !!summary && !!summary.ack && !this.publishImpact.acknowledged;
+            },
+
+            /** 组件母版：使用位置，各有几个实例跟随最新版、几个固定版本 */
+            publishImpactPlaceRows() {
+                var self = this;
+                var summary = this.publishImpact.summary || {};
+                var rows = (Array.isArray(summary.documents) ? summary.documents : []).map(function (place) {
+                    return {
+                        key: place.doc_key,
+                        text: self.publishImpactFormat(place.pinned > 0 ? 'componentPlaceMixed' : 'componentPlace',
+                            { name: place.label, follow: place.following, pinned: place.pinned })
+                    };
+                });
+                if (summary.documents_more > 0) {
+                    rows.push({ key: '+', text: this.publishImpactFormat('componentPlacesMore', { count: summary.documents_more }) });
+                }
+                return rows;
+            },
+
+            /** 组件母版：发布后会失效的实例值（属性被删、换了类型、删了选项、不再按语言） */
+            publishImpactOverrideRows() {
+                var self = this;
+                var summary = this.publishImpact.summary || {};
+                var keys = { removed: 'componentPropRemoved', retyped: 'componentPropRetyped', options: 'componentPropOptions', language: 'componentPropLanguage' };
+                return (Array.isArray(summary.overrides) ? summary.overrides : []).map(function (item) {
+                    return {
+                        key: item.key,
+                        change: item.change,
+                        text: self.publishImpactFormat(keys[item.change] || 'componentPropRemoved',
+                            { label: item.label, docs: item.documents, count: item.instances })
+                    };
                 });
             },
 

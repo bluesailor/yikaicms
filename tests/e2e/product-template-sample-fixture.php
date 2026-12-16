@@ -13,6 +13,8 @@
  *   draft        第 04 项：给样板模板存一份未发布的草稿（顶部多一段带标记的文字，副标题换成型号），已发布版本不动
  *   clear-draft  草稿还原成已发布版本
  *   forms        表单提交（询盘）总行数，用来证明预览里不会提交真实询盘
+ *   history-publish <标记> / history / history-reset   2.4.x 第 11 项：发布带标记的版本、读发布历史、还原样板
+ *   review-draft <标记> / review-expire <链接编号> / product-status <产品编号> <0|1>   2.4.x 第 12 项：审阅链接
  */
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
@@ -332,6 +334,103 @@ switch ($action) {
 
     case 'forms':
         echo $json(['count' => (int) db()->fetchColumn('SELECT COUNT(*) FROM ' . DB_PREFIX . 'forms')]);
+        break;
+
+    case 'history-publish':
+        // 2.4.x 第 11 项：在已发布文档顶部换上一句标记并发布（每次发布留一条发布历史）。参数：标记文字
+        if ($state === []) throw new RuntimeException('Seed first');
+        $marker = (string) ($argv[2] ?? '');
+        if ($marker === '') throw new RuntimeException('marker required');
+        $row = bloxTemplateModel()->findForExport((int) $state['template']);
+        if (!isset($state['history_original'])) {
+            $state['history_original'] = (string) $row['published_data'];
+            file_put_contents($stateFile, $json($state));
+        }
+        $document = BloxDocumentPipeline::decode((string) $row['published_data']);
+        $document['sections'][0]['columns'][0]['elements'] = array_values(array_filter(
+            $document['sections'][0]['columns'][0]['elements'],
+            static fn (array $element): bool => ($element['id'] ?? '') !== 'el_s11_marker'
+        ));
+        array_unshift($document['sections'][0]['columns'][0]['elements'],
+            ['id' => 'el_s11_marker', 'type' => 'text', 'data' => ['html' => '<p>' . $marker . '</p>']]);
+        $processed = BloxDocumentPipeline::process($json($document), 'template');
+        bloxTemplateModel()->updateDraft((int) $state['template'], $processed['json'], (array) ($processed['requirements'] ?? []));
+        bloxTemplateModel()->publishDraft((int) $state['template']);
+        HtmlCache::invalidate();
+        echo $json(['marker' => $marker]);
+        break;
+
+    case 'history':
+        // 发布历史的条目，以及草稿 / 线上各自带着哪一句标记
+        if ($state === []) throw new RuntimeException('Seed first');
+        $row = bloxTemplateModel()->findForExport((int) $state['template']);
+        $markerOf = static function (string $document): string {
+            foreach (BloxDocumentPipeline::decode($document)['sections'][0]['columns'][0]['elements'] ?? [] as $element) {
+                if (($element['id'] ?? '') === 'el_s11_marker') return trim(strip_tags((string) ($element['data']['html'] ?? '')));
+            }
+            return '';
+        };
+        echo $json([
+            'entries' => DetailTemplateHistory::entries((array) $row),
+            'draft' => $markerOf((string) $row['draft_data']),
+            'published' => $markerOf((string) $row['published_data']),
+        ]);
+        break;
+
+    case 'history-reset':
+        // 还原样板：线上与草稿回到做历史之前的文档，清掉这份模板的发布历史
+        if ($state === []) throw new RuntimeException('Seed first');
+        if (isset($state['history_original'])) {
+            db()->execute('UPDATE ' . DB_PREFIX . 'blox_templates SET draft_data = ?, published_data = ? WHERE id = ?',
+                [$state['history_original'], $state['history_original'], (int) $state['template']]);
+            unset($state['history_original']);
+            file_put_contents($stateFile, $json($state));
+        }
+        DetailTemplateHistory::forget((int) $state['template']);
+        TemplateReviewLinks::forget((int) $state['template']);
+        db()->execute('UPDATE ' . DB_PREFIX . 'blox_templates SET draft_data = published_data WHERE id = ?', [(int) $state['template']]);
+        HtmlCache::invalidate();
+        echo $json(['ok' => true]);
+        break;
+
+    case 'review-draft':
+        // 2.4.x 第 12 项：存一份未发布的草稿，顶部是给定的标记文字（已发布版本不动）。参数：标记文字
+        if ($state === []) throw new RuntimeException('Seed first');
+        $marker = (string) ($argv[2] ?? '');
+        if ($marker === '') throw new RuntimeException('marker required');
+        $row = bloxTemplateModel()->findForExport((int) $state['template']);
+        $document = BloxDocumentPipeline::decode((string) $row['published_data']);
+        array_unshift($document['sections'][0]['columns'][0]['elements'],
+            ['id' => 'el_s12_marker', 'type' => 'text', 'data' => ['html' => '<p>' . $marker . '</p>']]);
+        $processed = BloxDocumentPipeline::process($json($document), 'template');
+        bloxTemplateModel()->updateDraft((int) $state['template'], $processed['json'], (array) ($processed['requirements'] ?? []));
+        HtmlCache::invalidate();
+        echo $json(['marker' => $marker]);
+        break;
+
+    case 'review-expire':
+        // 把一条审阅链接的到期时间拨到一秒之前。参数：链接编号
+        if ($state === []) throw new RuntimeException('Seed first');
+        $linkId = (int) ($argv[2] ?? 0);
+        $summary = db()->fetchColumn('SELECT summary FROM ' . DB_PREFIX . 'content_revisions WHERE id = ? AND target_type = ? AND target_id = ?',
+            [$linkId, TemplateReviewLinks::TYPE, (int) $state['template']]);
+        $meta = is_string($summary) ? json_decode($summary, true) : null;
+        if (!is_array($meta)) throw new RuntimeException('Review link not found');
+        $meta['exp'] = time() - 1;
+        db()->execute('UPDATE ' . DB_PREFIX . 'content_revisions SET summary = ? WHERE id = ?', [$json($meta), $linkId]);
+        echo $json(['ok' => true]);
+        break;
+
+    case 'product-status':
+        // 上架 / 下架一个样板产品。参数：产品编号、0|1
+        if ($state === []) throw new RuntimeException('Seed first');
+        $productId = (int) ($argv[2] ?? 0);
+        $known = [];
+        foreach ((array) $state['products'] as $byLang) foreach ((array) $byLang as $id) $known[] = (int) $id;
+        if (!in_array($productId, $known, true)) throw new RuntimeException('Sample product required');
+        db()->execute('UPDATE ' . DB_PREFIX . 'products SET status = ? WHERE id = ?', [(int) ($argv[3] ?? 1) === 1 ? 1 : 0, $productId]);
+        HtmlCache::invalidate();
+        echo $json(['ok' => true]);
         break;
 
     default:

@@ -341,6 +341,10 @@ try {
         $publishContentType = $type === 'product-detail' ? 'product' : ($type === 'article-detail' ? 'article' : '');
         db()->beginTransaction();
         try {
+            if ($type === BloxComponents::TYPE) {
+                // 先拿组件发布锁再写草稿：草稿写入会先锁住本行，两个母版带着未存改动同时发布时会互相等成死锁
+                BloxComponents::lockForPublish();
+            }
             if ($publishContentType !== '') {
                 // 第三轮：事务内先加锁再校验，两个并发发布不能都基于旧候选集通过；
                 // 只有会话里"已扫完、无新并列、指纹一致"的检查才可免扫，否则在上限内同步检查一次。
@@ -389,7 +393,8 @@ try {
                     bloxTemplateModel()->unpublish($replacementId);
                 }
             }
-            bloxTemplateModel()->publishDraft($id);
+            // 组件母版：带上发布确认框里对「会失效的实例值」清单的确认，锁内核对（BloxComponentPublishImpact）
+            bloxTemplateModel()->publishDraft($id, $type === BloxComponents::TYPE ? (string) post('override_ack', '') : null);
             if ($replaceTheme) {
                 settingModel()->saveBatch([
                     $type === 'header' ? 'blox_custom_header_enabled' : 'blox_custom_footer_enabled' => '1',
@@ -398,6 +403,10 @@ try {
             db()->commit();
         } catch (Throwable $e) {
             db()->rollback();
+            if ($e instanceof BloxComponentOverrideRisk) {
+                // 草稿与线上版本都没动：把最新的影响清单交回编辑器，重新确认后再发布
+                json(['code' => 409, 'msg' => $e->getMessage(), 'data' => ['component_impact' => $e->summary]], 409);
+            }
             if ($e instanceof RuntimeException && $e->getMessage() === __('blox_save_conflict')) {
                 error($e->getMessage(), 409);
             }
@@ -432,6 +441,108 @@ try {
             );
         }
         success($response);
+    }
+    // 2.4.x 第 11 项：产品详情模板的发布历史。history 只读；restore_history 把某一条写回草稿——
+    // 线上版本不动，作者看过（前台预览）再发布。两者都要与发布相同的模板权限。
+    if (in_array($action, ['history', 'restore_history'], true) && $method === 'POST') {
+        verifyCsrf();
+        $id = (int) post('id', '0');
+        $row = bloxTemplateModel()->findForExport($id);
+        if (!$row || !DetailTemplateHistory::supports((string) ($row['type'] ?? ''))) {
+            error(__('blox_tpl_not_found'));
+        }
+        $type = (string) $row['type'];
+        $requireTemplateLicense($type);
+        requireBloxTemplateTypePermission($type);
+        $historyEntries = static fn (array $templateRow): array => array_map(static fn (array $entry): array => $entry + [
+            'time_text' => date('Y-m-d H:i', $entry['created_at']),
+            'lang_name' => (string) (availableLanguages()[$entry['lang']] ?? $entry['lang']),
+        ], DetailTemplateHistory::entries($templateRow));
+        if ($action === 'history') {
+            success(['entries' => $historyEntries($row)]);
+        }
+
+        $entryId = (int) post('entry', '0');
+        $snapshot = DetailTemplateHistory::snapshot($id, $entryId);
+        if ($snapshot === null) {
+            error(__('blox_tpl_history_missing'), 404);
+        }
+        $currentDraftRaw = (string) ($row['draft_data'] ?? '');
+        $currentDraft = trim($currentDraftRaw) !== '' ? $currentDraftRaw : '[]';
+        // 编辑器里打开着的草稿若已被别处改过，先让作者重新载入，别悄悄盖掉
+        $assertTemplateRevision($type, $currentDraft, trim((string) post('base_revision', '')));
+        // 原样写回：这份文档当初就是经保存管线处理后在本站发布的，恢复出来要与那次发布逐字节相同
+        //（再过一遍管线会重新归一，也会按现在的授权拒掉当时合法发布的内容）。
+        $restoredSections = BloxDocumentPipeline::decode($snapshot)['sections'];
+        try {
+            bloxTemplateModel()->updateDraft(
+                $id,
+                $snapshot,
+                BloxTemplateImporter::deriveRequirements($restoredSections),
+                $currentDraftRaw
+            );
+        } catch (RuntimeException $e) {
+            if ($e->getMessage() === __('blox_save_conflict')) {
+                error($e->getMessage(), 409);
+            }
+            throw $e;
+        }
+        BloxDocumentIndexes::update('template:' . $id, $restoredSections);
+        // 草稿换了：上一轮发布冲突检查的结论作废
+        unset($_SESSION['blox_detail_publish_check'][$id]);
+        adminLog('blox_template', 'restore_history', '恢复 Blox 模板 #' . $id . ' 的发布记录 #' . $entryId . ' 到草稿');
+        success([
+            'id' => $id,
+            'base_revision' => $templateFingerprint($type, $snapshot),
+            'entries' => $historyEntries(bloxTemplateModel()->findForExport($id) ?? $row),
+        ]);
+    }
+    // 2.4.x 第 12 项：产品详情模板的客户只读审阅链接。固定当前已保存的草稿、一个已上架的样品和它的语言；
+    // 可到期、可撤销。权限与前台草稿预览相同：能编辑这类模板，且能编辑产品（样品是产品内容）。
+    if (in_array($action, ['review_links', 'create_review_link', 'revoke_review_link'], true) && $method === 'POST') {
+        verifyCsrf();
+        $id = (int) post('id', '0');
+        $row = bloxTemplateModel()->findForExport($id);
+        if (!$row || (string) ($row['type'] ?? '') !== 'product-detail') {
+            error(__('blox_tpl_not_found'));
+        }
+        $requireTemplateLicense('product-detail');
+        requireBloxTemplateTypePermission('product-detail');
+        requirePermission('edit_product');
+        $reviewLinks = static function () use ($id, $row): array {
+            $draft = trim((string) ($row['draft_data'] ?? '')) !== '' ? (string) $row['draft_data'] : (string) ($row['published_data'] ?? '');
+            return array_map(static function (array $link): array {
+                $product = productModel()->find($link['product_id']);
+                return $link + [
+                    'product_title' => (string) ($product['title'] ?? ''),
+                    'lang_name' => (string) (availableLanguages()[$link['lang']] ?? $link['lang']),
+                    'created_text' => date('Y-m-d H:i', $link['created_at']),
+                    'expires_text' => date('Y-m-d H:i', $link['expires_at']),
+                ];
+            }, TemplateReviewLinks::listFor($id, null, $draft));
+        };
+        if ($action === 'create_review_link') {
+            $product = productModel()->find((int) post('product', '0'));
+            if (!$product) {
+                error(__('error_product_not_found'));
+            }
+            try {
+                $created = TemplateReviewLinks::create($row, $product, (int) post('days', '7'), (string) post('note', ''));
+            } catch (RuntimeException $e) {
+                error($e->getMessage());
+            }
+            adminLog('blox_template', 'create_review_link', '为 Blox 模板 #' . $id . ' 建审阅链接 #' . $created['id'] . '（样品 #' . (int) $product['id'] . '）');
+            // 完整地址（含令牌）只在这一次响应里给出；库里只有令牌的校验值
+            success(['url' => siteBaseUrl() . '/review.php?t=' . $created['token'], 'links' => $reviewLinks()]);
+        }
+        if ($action === 'revoke_review_link') {
+            $linkId = (int) post('link', '0');
+            if (!TemplateReviewLinks::revoke($id, $linkId)) {
+                error(__('blox_tpl_review_missing'), 404);
+            }
+            adminLog('blox_template', 'revoke_review_link', '撤销 Blox 模板 #' . $id . ' 的审阅链接 #' . $linkId);
+        }
+        success(['links' => $reviewLinks()]);
     }
     // 第三轮：发布冲突检查（只读、分页、可续查）。请求体与发布相同（blocks_data + 条件字段），
     // 进度记在会话里；指纹（草稿条件/已发布候选/相关内容）一变就从头开始，未扫完绝不报通过。
@@ -519,6 +630,11 @@ try {
         $type = (string) ($row['type'] ?? '');
         $requireTemplateLicense($type);
         requireBloxTemplateTypePermission($type);
+        if ($type === BloxComponents::TYPE) {
+            // 2.4.x 第 10 项：组件母版——使用位置（跟随 / 固定版本各几个实例）与发布后会失效的实例值
+            $processed = $processTemplateDocument($type, $id, (string) post('blocks_data', '[]'), $templateDraft($row));
+            success(['summary' => BloxComponentPublishImpact::summary($row, $processed['json'])]);
+        }
         if ($type !== 'product-detail') {
             error(__('blox_diag_not_detail_template'), 400);
         }

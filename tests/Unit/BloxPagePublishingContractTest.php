@@ -183,7 +183,11 @@ final class BloxPagePublishingContractTest extends TestCase
         $this->assertStringContainsString('BloxTemplateImporter::deriveRequirements($processed[\'sections\'])', $templateApi);
         $this->assertStringContainsString('db()->beginTransaction();', $templateApi);
         $this->assertStringContainsString('bloxTemplateModel()->unpublish($replacementId);', $templateApi);
-        $this->assertStringContainsString('bloxTemplateModel()->publishDraft($id);', $templateApi);
+        // 组件母版发布多带一个参数：作者对「会作废的已填内容」的确认（其它模板类型恒为 null）。
+        $this->assertStringContainsString(
+            "bloxTemplateModel()->publishDraft(\$id, \$type === BloxComponents::TYPE ? (string) post('override_ack', '') : null);",
+            $templateApi
+        );
         $this->assertStringContainsString("'blox_custom_header_enabled' : 'blox_custom_footer_enabled' => '1'", $templateApi);
         $this->assertStringContainsString('body.set("replace_theme_area", replaceThemeArea);', $editor);
         $this->assertStringContainsString('body.set("blocks_data", payload);', $editor);

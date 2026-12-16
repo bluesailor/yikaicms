@@ -2,6 +2,8 @@
 /**
  * 组件（v2.1 RFC-2）e2e 夹具：一个已发布的「产品卡片」母版（标题 / 按钮文字两个属性）与一个放了实例的 Blox 页面。
  * seed → 输出 {page,url,template,uuid}；republish <标题> → 改母版默认标题并发布；restore 删除夹具期间的一切。
+ * impact → 两页各填各的按钮文字（第一页跟随最新版，第二页固定在当前版本），输出 {second,second_url,version}；
+ * master → 输出母版线上的 {version,keys,labels}。
  */
 
 declare(strict_types=1);
@@ -48,12 +50,14 @@ $master = static fn (string $title): string => json_encode([
 if ($action === 'restore') {
     settingModel()->set('enabled_languages', '');
     if (is_array($state)) {
-        db()->delete('contents', 'channel_id = ?', [(int) $state['page']]);
-        db()->delete('blox_page_drafts', 'page_id = ?', [(int) $state['page']]);
-        if (db()->tableExists('content_revisions')) {
-            db()->delete('content_revisions', 'target_type = ? AND target_id = ?', ['page', (int) $state['page']]);
+        foreach (array_filter([(int) $state['page'], (int) ($state['second'] ?? 0)]) as $fixturePage) {
+            db()->delete('contents', 'channel_id = ?', [$fixturePage]);
+            db()->delete('blox_page_drafts', 'page_id = ?', [$fixturePage]);
+            if (db()->tableExists('content_revisions')) {
+                db()->delete('content_revisions', 'target_type = ? AND target_id = ?', ['page', $fixturePage]);
+            }
+            db()->delete('channels', 'id = ?', [$fixturePage]);
         }
-        db()->delete('channels', 'id = ?', [(int) $state['page']]);
         db()->execute('DELETE FROM ' . DB_PREFIX . "blox_templates WHERE type = 'component' AND created_at >= ?", [(int) $state['started']]);
         db()->execute('DELETE FROM ' . DB_PREFIX . 'blox_component_refs');
         db()->execute('DELETE FROM ' . DB_PREFIX . 'blox_component_revisions WHERE created_at >= ?', [(int) $state['started']]);
@@ -87,8 +91,54 @@ if ($action === 'republish') {
     exit;
 }
 
+if ($action === 'master' || $action === 'impact') {
+    if (!is_array($state)) {
+        throw new RuntimeException('seed first');
+    }
+    BloxComponents::resetForTests();
+    $row = bloxTemplateModel()->find((int) $state['template']) ?? [];
+    $definition = BloxComponents::definitionFromRow($row) ?? [];
+    if ($action === 'master') {
+        echo json_encode([
+            'version' => (int) ($definition['version'] ?? 0),
+            'keys' => array_column($definition['props'] ?? [], 'key'),
+            'labels' => array_column($definition['props'] ?? [], 'label'),
+        ], JSON_THROW_ON_ERROR) . "\n";
+        exit;
+    }
+    if (empty($state['second'])) {
+        $state['second'] = (int) channelModel()->create([
+            'name' => 'Components fixture two', 'slug' => 'components-fixture-two',
+            'type' => 'page', 'lang' => 'zh-CN', 'status' => 1, 'parent_id' => 0,
+            'content' => '', 'created_at' => time(), 'updated_at' => time(),
+        ]);
+        file_put_contents($path, json_encode($state, JSON_THROW_ON_ERROR));
+    }
+    $document = static fn (string $prefix, array $data): string => json_encode([
+        'schema' => 1,
+        'sections' => [[
+            'id' => $prefix . '-s', 'settings' => ['padding' => 'lg'],
+            'columns' => [['id' => $prefix . '-c', 'elements' => [
+                ['id' => $prefix . '-instance', 'type' => 'component', 'data' => ['component' => (string) $definition['uuid']] + $data],
+            ]]],
+        ]],
+    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    BloxFeaturePolicy::asTrustedWrite(static function () use ($state, $document, $definition): void {
+        PageBloxDocument::saveAndPublish((int) $state['page'], $document('cfp', ['props' => ['cta' => 'First button']]));
+        PageBloxDocument::saveAndPublish((int) $state['second'], $document('cfq', ['pin' => (int) $definition['version'], 'props' => ['cta' => 'Second button']]));
+    });
+    cacheClear();
+    HtmlCache::invalidate();
+    echo json_encode([
+        'second' => (int) $state['second'],
+        'second_url' => channelUrl(channelModel()->find((int) $state['second']) ?? []),
+        'version' => (int) $definition['version'],
+    ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+    exit;
+}
+
 if ($action !== 'seed') {
-    throw new RuntimeException('usage: seed|republish <title>|restore');
+    throw new RuntimeException('usage: seed|republish <title>|impact|master|restore');
 }
 if ($state !== null) {
     throw new RuntimeException('Restore the previous fixture first');

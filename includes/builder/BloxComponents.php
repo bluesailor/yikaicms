@@ -16,6 +16,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/BloxComponentPublishImpact.php';   // 发布影响与实例覆盖值保护（2.4.x）
+
 final class BloxComponents
 {
     /** @var list<string> 本请求正在渲染的组件链（组件套组件的成环兜底） */
@@ -161,15 +163,51 @@ final class BloxComponents
      * 首次发布一个母版前（2.1.1）：组件目录一次只取 MAX_COMPONENTS 个已发布母版（归档的也算），
      * 再多出来的不会显示也插不进页面——到了上限就拒绝发布，而不是发布后悄悄失效。
      */
-    public static function assertCatalogRoom(): void
+    public static function assertCatalogRoom(?int $published = null): void
     {
-        $published = (int) db()->fetchColumn(
+        $published ??= (int) db()->fetchColumn(
             'SELECT COUNT(*) FROM ' . DB_PREFIX . 'blox_templates WHERE type = ? AND status = 1',
             [self::TYPE]
         );
         if ($published >= self::MAX_COMPONENTS) {
             throw new RuntimeException(__('blox_component_too_many', ['max' => (string) self::MAX_COMPONENTS]));
         }
+    }
+
+    /**
+     * 母版发布的串行点（2.4.x）：在调用方的事务里锁住全部组件母版行，并用锁内读到的最新已提交内容重建请求级目录。
+     * 同一母版的两次发布、互相引用的两个母版同时发布，都只能一前一后：后到的一方看得到先到者提交的版本号与依赖，
+     * 版本号不会重号，循环检查也不会基于旧目录放行。锁读不依赖事务快照，调用方在事务里先读过别的数据也不影响。
+     * 必须在事务里调用，锁到提交或回滚为止。
+     *
+     * @return int 锁内已发布（status=1）的母版数，交给 assertCatalogRoom
+     */
+    public static function lockForPublish(): int
+    {
+        $sql = 'SELECT id, name, published_data, metadata, status FROM ' . DB_PREFIX . 'blox_templates WHERE type = ? ORDER BY id ASC';
+        if (db()->isSqlite()) {
+            // SQLite 延迟事务的读取不加锁；先做一次无害写入拿到保留锁，其它写事务在此等待
+            db()->execute('UPDATE ' . DB_PREFIX . 'blox_templates SET updated_at = updated_at WHERE type = ?', [self::TYPE]);
+            $rows = db()->fetchAll($sql, [self::TYPE]);
+        } else {
+            // InnoDB：所有发布按同一顺序加锁，彼此只排队不死锁
+            $rows = db()->fetchAll($sql . ' FOR UPDATE', [self::TYPE]);
+        }
+        $published = array_values(array_filter($rows, static fn (array $row): bool => (int) ($row['status'] ?? 0) === 1));
+        self::$catalog = [];
+        foreach (array_slice($published, 0, self::MAX_COMPONENTS) as $row) {
+            $definition = self::definitionFromRow($row);
+            if ($definition !== null) {
+                self::$catalog[$definition['uuid']] = $definition;
+            }
+        }
+        return count($published);
+    }
+
+    /** 发布失败后丢掉锁内建的目录：调用方的事务可能回滚，后面的读取按常规重新查询。 */
+    public static function forgetCatalog(): void
+    {
+        self::$catalog = null;
     }
 
     /**
@@ -1412,6 +1450,8 @@ final class BloxComponents
 
     /**
      * 母版发布后：版本号 +1、写修订（保留最近 KEEP_REVISIONS 份）。整页缓存由模板行更新触发的 data_changed 失效。
+     * 由 BloxTemplateModel::publishDraft 在 lockForPublish 之后调用，$row 是锁内重读的行。
+     * 新版本号同时越过已有修订的最大版本号：母版元数据被导入包带回较小的版本号时，也不会和留着的修订重号。
      *
      * @param array<string,mixed> $row 发布后的模板行
      */
@@ -1423,7 +1463,7 @@ final class BloxComponents
         if ($meta === null) {
             return;
         }
-        $meta['version']++;
+        $meta['version'] = max($meta['version'], self::newestRevisionVersion($meta['uuid'])) + 1;
         $metadata['component'] = $meta;
         db()->update('blox_templates', [
             'metadata' => json_encode($metadata, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
@@ -1457,6 +1497,52 @@ final class BloxComponents
         }
         self::$catalog = null;
         self::$pinned = [];
+    }
+
+    /**
+     * 发布前（锁内）给线上这一版补修订快照（2.4.x）：整站模板导入的母版带着版本号却没有修订，
+     * 修订表后建的老站也一样。不补的话，固定在这一版的实例在下一次发布后找不到快照，会悄悄换成最新版。
+     *
+     * @param array<string,mixed> $row 锁内重读、尚未写入新发布内容的母版行
+     */
+    public static function backfillCurrentRevision(array $row): void
+    {
+        $metadata = json_decode((string) ($row['metadata'] ?? ''), true);
+        $meta = self::normalizeMeta(is_array($metadata) ? ($metadata['component'] ?? null) : null);
+        $snapshot = trim((string) ($row['published_data'] ?? ''));
+        if ($meta === null || $meta['version'] < 1 || $snapshot === '' || !db()->tableExists('blox_component_revisions')) {
+            return;
+        }
+        $exists = db()->fetchColumn(
+            'SELECT 1 FROM ' . DB_PREFIX . 'blox_component_revisions WHERE component_uuid = ? AND version = ? LIMIT 1'
+            . (db()->isSqlite() ? '' : ' FOR UPDATE'),
+            [$meta['uuid'], $meta['version']]
+        );
+        if ($exists !== false && $exists !== null) {
+            return;
+        }
+        db()->insert('blox_component_revisions', [
+            'component_uuid' => $meta['uuid'],
+            'version' => $meta['version'],
+            'snapshot' => (string) $row['published_data'],
+            'admin_id' => 0,
+            'created_at' => max(0, (int) ($row['published_at'] ?? 0)) ?: time(),
+        ]);
+        self::$pinned = [];
+    }
+
+    /** 已有修订里最大的版本号；锁读，看得到先提交的发布写下的修订（MAX() 不能带 FOR UPDATE，改用排序取一行）。 */
+    private static function newestRevisionVersion(string $uuid): int
+    {
+        if (!db()->tableExists('blox_component_revisions')) {
+            return 0;
+        }
+        $version = db()->fetchColumn(
+            'SELECT version FROM ' . DB_PREFIX . 'blox_component_revisions WHERE component_uuid = ? ORDER BY version DESC LIMIT 1'
+            . (db()->isSqlite() ? '' : ' FOR UPDATE'),
+            [$uuid]
+        );
+        return $version === false || $version === null ? 0 : (int) $version;
     }
 
     /**

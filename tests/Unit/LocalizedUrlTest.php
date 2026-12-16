@@ -46,8 +46,9 @@ final class LocalizedUrlTest extends TestCase
             'product.php' => "LocalizedUrl::enter('product', \$_vars['product'], \$isAdminProductPreview || isset(\$_GET['preview']));"] as $file => $call) {
             self::assertStringContainsString($call, (string) file_get_contents(ROOT_PATH . '/' . $file), $file);
         }
-        // 2.4.0 第 04 项：产品页的两类后台预览（主题默认预览、登录态模板草稿预览）合成一个条件，两类都不跳登记网址
-        self::assertStringContainsString("\$isAdminProductPreview = \$isNativeProductPreview || \$productTemplateDraftPreview !== null;",
+        // 2.4.0 第 04 项：产品页的后台预览（主题默认预览、登录态模板草稿预览）合成一个条件，都不跳登记网址；
+        // 2.4.x 第 12 项的客户只读审阅也在这个条件里。
+        self::assertStringContainsString("\$isAdminProductPreview = \$isNativeProductPreview || \$productTemplateDraftPreview !== null || \$productTemplateReview !== null;",
             (string) file_get_contents(ROOT_PATH . '/product.php'), 'product.php');
         $source = (string) file_get_contents(ROOT_PATH . '/includes/i18n/LocalizedUrl.php');
         self::assertStringContainsString("if (\$rowLang === '' || \$rowLang === siteLang()) return;", $source, '繁体视图读简体数据不算缺译文');
