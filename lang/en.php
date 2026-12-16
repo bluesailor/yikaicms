@@ -10476,4 +10476,6 @@ e.g. steel|Stainless steel',
     'blox_publish_impact_sections' => 'Sections',
     'blox_publish_impact_section' => 'Section',
     'inq_field_source_page' => 'Source page',
+    'ai_assistant_request_timeout' => 'The AI assistant request timed out. Try again shortly.',
+    'ai_prompt_seo_input' => 'Generate an SEO summary for this article title or ID:',
 ];

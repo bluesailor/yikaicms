@@ -10546,4 +10546,6 @@ voltage|电压|220V',
     'blox_publish_impact_sections' => '区块',
     'blox_publish_impact_section' => '区块',
     'inq_field_source_page' => '来源页面',
+    'ai_assistant_request_timeout' => 'AI 助手请求超时，请稍后重试',
+    'ai_prompt_seo_input' => '生成 SEO 摘要，文章标题或 ID：',
 ];

@@ -10413,4 +10413,6 @@ return [
     'blox_publish_impact_sections' => '區塊',
     'blox_publish_impact_section' => '區塊',
     'inq_field_source_page' => '來源頁面',
+    'ai_assistant_request_timeout' => 'AI 助手請求超時，請稍後重試',
+    'ai_prompt_seo_input' => '生成 SEO 摘要，文章標題或 ID：',
 ];

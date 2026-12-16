@@ -10618,4 +10618,6 @@ voltage|電圧|220V',
     'blox_publish_impact_sections' => 'セクション',
     'blox_publish_impact_section' => 'セクション',
     'inq_field_source_page' => '問い合わせ元ページ',
+    'ai_assistant_request_timeout' => 'AIアシスタントのリクエストがタイムアウトしました。しばらくしてからお試しください。',
+    'ai_prompt_seo_input' => 'SEO 概要を生成する記事のタイトルまたは ID：',
 ];

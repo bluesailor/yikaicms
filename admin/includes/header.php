@@ -799,7 +799,7 @@ if ($_sbCompactPage) $_sbCollapsed = true;
                                     <div class="text-center text-gray-400 text-xs py-6 leading-relaxed">
                                         <?php echo e(__('ai_try_asking')); ?><br>
                                         <button type="button" @click='quickPrompt(<?php echo json_encode(__('ai_prompt_drafts'), JSON_UNESCAPED_UNICODE | JSON_HEX_APOS); ?>)' class="inline-block mt-2 px-2.5 py-1 bg-white border border-gray-200 rounded-full text-xs text-gray-600 hover:border-primary hover:text-primary cursor-pointer">列出最近 5 篇草稿</button><br>
-                                        <button type="button" @click='quickPrompt(<?php echo json_encode(__('ai_prompt_seo'), JSON_UNESCAPED_UNICODE | JSON_HEX_APOS); ?>)' class="inline-block mt-1 px-2.5 py-1 bg-white border border-gray-200 rounded-full text-xs text-gray-600 hover:border-primary hover:text-primary cursor-pointer">给文章 #1 生成 SEO 摘要</button>
+                                        <button type="button" @click="prompt = <?php echo e(json_encode(__('ai_prompt_seo_input'), JSON_UNESCAPED_UNICODE)); ?> + ' '; $nextTick(() => $refs.promptInput.focus())" class="inline-block mt-1 px-2.5 py-1 bg-white border border-gray-200 rounded-full text-xs text-gray-600 hover:border-primary hover:text-primary cursor-pointer"><?php echo e(__('ability_cms_generate_seo_summary_label')); ?></button>
                                     </div>
                                 </template>
                                 <template x-for="(m, i) in messages" :key="i">
@@ -856,7 +856,7 @@ if ($_sbCompactPage) $_sbCollapsed = true;
                             </div>
 
                             <form @submit.prevent="send()" class="p-2.5 border-t border-gray-100 flex gap-2 flex-shrink-0">
-                                <input x-model="prompt" id="aiAssistantPrompt" name="ai_prompt" type="text"
+                                <input x-model="prompt" x-ref="promptInput" id="aiAssistantPrompt" name="ai_prompt" type="text"
                                        autocomplete="off" aria-label="<?php echo __('admin_ai_prompt_label'); ?>"
                                        placeholder="<?php echo __('admin_ai_prompt_ph'); ?>"
                                        :disabled="busy"
@@ -900,8 +900,7 @@ if ($_sbCompactPage) $_sbCollapsed = true;
                                 try {
                                     const fd = new FormData();
                                     fd.append('prompt', text);
-                                    const r = await fetch((window.YK_BASE || '') + '/admin/api_ai_agent.php', { method: 'POST', body: fd });
-                                    const data = await r.json();
+                                    const data = await requestAiAssistant('api_ai_agent.php', fd);
                                     if (data.tool_calls && data.tool_calls.length) {
                                         data.tool_calls.forEach(tc => this.messages.push({
                                             role: 'tool', name: tc.name,
@@ -927,8 +926,7 @@ if ($_sbCompactPage) $_sbCollapsed = true;
                                 m.applying = true;
                                 try {
                                     const fd = new FormData(); fd.append('set_id', m.setId);
-                                    const r = await fetch((window.YK_BASE || '') + '/admin/api_ai_apply.php', { method: 'POST', body: fd });
-                                    const data = await r.json();
+                                    const data = await requestAiAssistant('api_ai_apply.php', fd);
                                     if ((data.applied && data.applied.length) || data.success) {
                                         m.appliedItems = (data.applied || []).map(a => ({ summary: a.summary, log_id: a.log_id, undone: false }));
                                         m.errors = data.errors || [];
@@ -943,8 +941,7 @@ if ($_sbCompactPage) $_sbCollapsed = true;
                             async undoChange(logId, mi, ai) {
                                 try {
                                     const fd = new FormData(); fd.append('id', logId);
-                                    const r = await fetch((window.YK_BASE || '') + '/admin/api_ai_undo.php', { method: 'POST', body: fd });
-                                    const data = await r.json();
+                                    const data = await requestAiAssistant('api_ai_undo.php', fd);
                                     if (data.success) { this.messages[mi].appliedItems[ai].undone = true; }
                                     else { this.messages.push({ role: 'error', text: data.error || <?php echo json_encode(__('ai_undo_failed'), JSON_UNESCAPED_UNICODE); ?> }); }
                                 } catch (e) {

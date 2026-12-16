@@ -82,6 +82,41 @@
         }
     }
 
+    async function requestAiAssistant(endpoint, body) {
+        let response;
+        try {
+            response = await fetch((window.YK_BASE || '') + '/admin/' + endpoint, {
+                method: 'POST',
+                body,
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            });
+        } catch {
+            return { success: false, error: <?php echo json_encode(__('admin_request_failed'), JSON_UNESCAPED_UNICODE); ?> };
+        }
+
+        if (response.status === 401 ||
+            (response.redirected && new URL(response.url).pathname.endsWith('/admin/login.php'))) {
+            return { success: false, error: <?php echo json_encode(__('admin_session_expired'), JSON_UNESCAPED_UNICODE); ?> };
+        }
+
+        // 网关可能直接返回 HTML 错误页。只解析 JSON，保留 HTTP 状态供排查。
+        const mediaType = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+        if (mediaType === 'application/json' || mediaType.endsWith('+json')) {
+            const data = await response.json().catch(() => null);
+            if (data?.success === false || (response.ok && data?.success === true)) {
+                return data;
+            }
+            if (typeof data?.code === 'number' && typeof data.msg === 'string') {
+                return { success: false, error: data.msg };
+            }
+        }
+
+        const message = [408, 504].includes(response.status)
+            ? <?php echo json_encode(__('ai_assistant_request_timeout'), JSON_UNESCAPED_UNICODE); ?>
+            : <?php echo json_encode(__('admin_server_error'), JSON_UNESCAPED_UNICODE); ?>;
+        return { success: false, error: response.ok ? message : message + ' (HTTP ' + response.status + ')' };
+    }
+
     // 通用 AJAX 函数
     async function fetchApi(url, data = {}) {
         const formData = new FormData();
