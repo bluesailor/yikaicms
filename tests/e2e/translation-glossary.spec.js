@@ -277,6 +277,8 @@ test('glossary: category name and description are reviewed field by field with s
   const createdJa = await translate('ja');
   expect(createdJa.code, JSON.stringify(createdJa)).toBe(0);
   expect(createdJa.data.proposal).toBeFalsy();
+  // 建成后页面立刻跳到日文列表：等它载完，否则下一次 translate 的 goto 会被这次跳转打断
+  await waitList('ja');
   const ja = rows().ja;
   expect(ja).toMatchObject({ name: '旋回ベアリング', description: '旋回輪軸受の製品カテゴリ', status: 0, state: 'machine', edited: false, protected: false, proposal: false });
   const jaRequests = requests().slice(seen).filter((r) => r.lang === 'ja');
