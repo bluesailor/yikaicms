@@ -94,11 +94,19 @@ test('publish A, publish B, restore A to the draft, publish again @ci', async ({
 
     // 恢复 A 到草稿：线上仍是 B
     const restored = templateApi(page, 'restore_history');
+    // 恢复成功后编辑器 400 ms 后才 location.reload()；waitForLoadState 会在旧文档上立即返回，
+    // 所以点击前先登记：主框架对编辑器文档的那次真实导航，以及新文档的 load（页面 load 事件只属主框架，旧文档已触发过）。
+    const reloadRequest = page.waitForRequest((request) => request.isNavigationRequest()
+      && request.frame() === page.mainFrame()
+      && new URL(request.url()).pathname === '/admin/blox_editor.php');
+    const reloadLoaded = page.waitForEvent('load');
     await rows.nth(1).getByTestId('product-template-history-restore').click();
     const restoreResponse = await restored;
     expect(requestForm(restoreResponse.request()).get('entry')).toBe(String(entryA.id));
     expect((await restoreResponse.json()).code).toBe(0);
-    await page.waitForLoadState('load');
+    await reloadRequest;
+    await reloadLoaded;
+    expect(new URL(page.url()).pathname).toBe('/admin/blox_editor.php');
     await waitPreviewSettled(page);
     expect(fixture('history')).toMatchObject({ draft: A, published: B });
     expect(fixture('history').entries).toHaveLength(3);
