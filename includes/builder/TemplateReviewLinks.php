@@ -70,7 +70,7 @@ final class TemplateReviewLinks
                 'p' => (int) $product['id'],
                 'exp' => $expiresAt,
                 'rev' => 0,
-                'note' => mb_substr(trim($note), 0, 40),
+                'note' => self::cleanNote($note),
             ]),
             'admin_id' => (int) ($_SESSION['admin_id'] ?? 0),
             'admin_name' => mb_substr((string) ($_SESSION['admin_username'] ?? ''), 0, 50),
@@ -209,6 +209,17 @@ final class TemplateReviewLinks
     private static function verifier(string $secret): string
     {
         return hash_hmac('sha256', 'tpl-review-v1|' . $secret, self::siteKey());
+    }
+
+    /**
+     * 备注只留可见文字、最多 40 字。控制字符和 U+2028/U+2029 在 JSON 里各要转义成 6 个字符，
+     * 不去掉的话 summary（varchar 255）在撤销写入 rev 时间戳后会超长：严格模式 MySQL 撤销报错，
+     * 非严格模式截断后链接从列表里消失。去掉后最坏情况（40 个引号或反斜杠）整段约 213 字。
+     */
+    private static function cleanNote(string $note): string
+    {
+        $note = preg_replace('/[\p{Cc}\x{2028}\x{2029}]+/u', ' ', $note);
+        return mb_substr(trim((string) $note), 0, 40);
     }
 
     /** @param array{v:string,p:int,exp:int,rev:int,note:string} $meta */

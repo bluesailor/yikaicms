@@ -207,6 +207,18 @@ final class TemplateReviewLinksTest extends TestCase
         self::assertSame(40, mb_strlen(TemplateReviewLinks::listFor((int) $template['id'])[0]['note']));
         self::assertLessThanOrEqual(255, mb_strlen((string) db()->fetchColumn(
             'SELECT summary FROM ' . DB_PREFIX . 'content_revisions WHERE id = ?', [$long['id']])));
+
+        // JSON 会把控制字符与行分隔符转义成 6 个字符：这类备注撤销后（rev 变成 10 位时间戳）也必须放得进 255
+        $tricky = TemplateReviewLinks::create($template, self::PRODUCT, 30,
+            str_repeat("\x01\u{2028}", 20) . str_repeat('"\\', 20));
+        self::assertTrue(TemplateReviewLinks::revoke((int) $template['id'], $tricky['id'], 9999999999));
+        $summary = (string) db()->fetchColumn('SELECT summary FROM ' . DB_PREFIX . 'content_revisions WHERE id = ?', [$tricky['id']]);
+        self::assertLessThanOrEqual(255, mb_strlen($summary));
+        $revoked = TemplateReviewLinks::listFor((int) $template['id'])[0];
+        self::assertSame($tricky['id'], $revoked['id']);
+        self::assertSame(9999999999, $revoked['revoked_at']);
+        self::assertStringNotContainsString("\x01", $revoked['note']);
+        self::assertStringNotContainsString("\u{2028}", $revoked['note']);
     }
 
     public function testActiveLinksAreCappedAndDeadOnesAreClearedLater(): void
