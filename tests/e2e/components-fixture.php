@@ -3,6 +3,7 @@
  * 组件（v2.1 RFC-2）e2e 夹具：一个已发布的「产品卡片」母版（标题 / 按钮文字两个属性）与一个放了实例的 Blox 页面。
  * seed → 输出 {page,url,template,uuid}；republish <标题> → 改母版默认标题并发布；restore 删除夹具期间的一切。
  * impact → 两页各填各的按钮文字（第一页跟随最新版，第二页固定在当前版本），输出 {second,second_url,version}；
+ * impact <按钮文字> → 只改第一页的覆盖值，保留第二页的固定版本；
  * master → 输出母版线上的 {version,keys,labels}。
  */
 
@@ -123,9 +124,12 @@ if ($action === 'master' || $action === 'impact') {
             ]]],
         ]],
     ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-    BloxFeaturePolicy::asTrustedWrite(static function () use ($state, $document, $definition): void {
-        PageBloxDocument::saveAndPublish((int) $state['page'], $document('cfp', ['props' => ['cta' => 'First button']]));
-        PageBloxDocument::saveAndPublish((int) $state['second'], $document('cfq', ['pin' => (int) $definition['version'], 'props' => ['cta' => 'Second button']]));
+    $firstButton = $argv[2] ?? null;
+    BloxFeaturePolicy::asTrustedWrite(static function () use ($state, $document, $definition, $firstButton): void {
+        PageBloxDocument::saveAndPublish((int) $state['page'], $document('cfp', ['props' => ['cta' => $firstButton ?? 'First button']]));
+        if ($firstButton === null) {
+            PageBloxDocument::saveAndPublish((int) $state['second'], $document('cfq', ['pin' => (int) $definition['version'], 'props' => ['cta' => 'Second button']]));
+        }
     });
     cacheClear();
     HtmlCache::invalidate();

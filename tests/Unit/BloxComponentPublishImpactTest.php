@@ -211,9 +211,10 @@ final class BloxComponentPublishImpactTest extends TestCase
 
         $summary = $this->summary($master['id']);
         self::assertSame([['key' => 'cta', 'label' => '按钮文字', 'change' => 'removed', 'instances' => 1, 'documents' => 1]], $summary['overrides']);
-        self::assertMatchesRegularExpression('/^[a-f0-9]{16}$/', $summary['ack']);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $summary['ack']);
+        $oldAck = substr(hash('sha256', json_encode($summary['overrides'], JSON_THROW_ON_ERROR)), 0, 16);
 
-        foreach ([null, '', 'ffffffffffffffff'] as $ack) {
+        foreach ([null, '', $oldAck] as $ack) {
             try {
                 bloxTemplateModel()->publishDraft($master['id'], $ack);
                 self::fail('没有确认当前清单不能发布');
@@ -246,6 +247,55 @@ final class BloxComponentPublishImpactTest extends TestCase
         self::assertSame(2, BloxComponents::find($master['uuid'])['version']);
         self::assertSame(2, $this->revisionCount($master['uuid']));
         self::assertStringNotContainsString('联系销售', $this->render($about), '确认发布后被删属性的值不再生效');
+    }
+
+    public function testAcknowledgementExpiresWhenTheSameRiskCountCoversDifferentValuesOrInstances(): void
+    {
+        $master = $this->publishMaster($this->props());
+        $props = $this->props();
+        unset($props[3]);
+        $this->draftMaster($master['id'], array_values($props), '第二版');
+        $model = bloxTemplateModel();
+        $published = $model->find($master['id'])['published_data'];
+
+        $affected = ['props' => ['cta' => '联系销售']];
+        $this->savePage(7, $this->page($master['uuid'], $affected));
+        $this->savePage(8, $this->page($master['uuid']));
+        $summary = $this->summary($master['id']);
+
+        // 只改无风险的值，不应让同一份风险清单失效。
+        $this->savePage(7, $this->page($master['uuid'], ['props' => ['cta' => '联系销售', 'title' => '新标题']]));
+        self::assertSame($summary['ack'], $this->summary($master['id'])['ack']);
+
+        $changes = [
+            fn (): array => $this->savePage(7, $this->page($master['uuid'], ['props' => ['cta' => '马上询价']])),
+            fn (): array => $this->savePage(7, $this->page($master['uuid'], ['props' => ['cta' => '马上询价']], 'e_replaced')),
+            function () use ($master): void {
+                $this->savePage(7, $this->page($master['uuid']));
+                $this->savePage(8, $this->page($master['uuid'], ['props' => ['cta' => '马上询价']], 'e_replaced'));
+            },
+            function () use ($master, $props): void {
+                $this->draftMaster($master['id'], array_values($props), '再次修改草稿');
+            },
+        ];
+
+        foreach ($changes as $change) {
+            $change();
+            try {
+                $model->publishDraft($master['id'], $summary['ack']);
+                self::fail('风险数量相同，旧确认也应失效');
+            } catch (BloxComponentOverrideRisk $e) {
+                self::assertSame($summary['overrides'], $e->summary['overrides']);
+                self::assertNotSame($summary['ack'], $e->summary['ack']);
+                self::assertSame($published, $model->find($master['id'])['published_data']);
+                self::assertSame(1, $this->revisionCount($master['uuid']));
+                self::assertFalse(db()->getPdo()->inTransaction());
+                $summary = $e->summary;
+            }
+        }
+
+        $model->publishDraft($master['id'], $summary['ack']);
+        self::assertSame([2, 1], BloxComponents::availableVersions($master['uuid']));
     }
 
     public function testPinnedInstancesStayOutOfTheRiskListAndKeepTheirVersion(): void

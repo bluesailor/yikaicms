@@ -301,7 +301,23 @@ test('master publish shows where it is used, keeps filled-in values and asks bef
     summarized = apiCall('publish_summary');
     await page.getByTestId('blox-publish-template').click();
     summary = (await (await summarized).json()).data.summary;
-    expect(summary.ack).toMatch(/^[a-f0-9]{16}$/);
+    expect(summary.ack).toMatch(/^[a-f0-9]{64}$/);
+    fixture('impact', 'Edited button');
+    const stale = await page.request.post('/admin/blox_template_api.php', {
+      form: { action: 'publish', id: String(state.template), ...editorState, override_ack: summary.ack },
+    });
+    expect(stale.status()).toBe(409);
+    const refreshed = (await stale.json()).data.component_impact;
+    expect(refreshed.overrides).toEqual(summary.overrides);
+    expect(refreshed.ack).not.toBe(summary.ack);
+    expect(master().version).toBe(seeded.version + 1);
+    expect(await front(state.url)).toContain('Edited button');
+
+    await page.getByTestId('blox-publish-impact-cancel').click();
+    summarized = apiCall('publish_summary');
+    await page.getByTestId('blox-publish-template').click();
+    summary = (await (await summarized).json()).data.summary;
+    expect(summary.ack).toBe(refreshed.ack);
     const risk = page.getByTestId('blox-publish-impact-overrides').locator('li');
     await expect(risk).toHaveCount(1);
     await expect(risk.first()).toHaveAttribute('data-prop', 'cta');
@@ -318,7 +334,7 @@ test('master publish shows where it is used, keeps filled-in values and asks bef
     expect((await response.json()).code).toBe(0);
     expect(master()).toEqual({ version: seeded.version + 2, keys: ['title'], labels: ['Title'] });
     const first = await front(state.url);
-    expect(first, '确认发布后被删属性的值不再生效').not.toContain('First button');
+    expect(first, '确认发布后被删属性的值不再生效').not.toContain('Edited button');
     expect(first).toContain('Learn more');
     const second = await front(seeded.second_url);
     expect(second, '固定版本的实例保持原样').toContain('Second button');

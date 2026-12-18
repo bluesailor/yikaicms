@@ -79,11 +79,11 @@ final class BloxComponentPublishImpact
      */
     public static function summary(array $row, ?string $draftJson = null): array
     {
-        $hasPublished = trim((string) ($row['published_data'] ?? '')) !== '';
+        $publishedJson = (string) ($row['published_data'] ?? '');
+        $hasPublished = trim($publishedJson) !== '';
         $published = $hasPublished ? BloxComponents::definitionFromRow($row) : null;
-        $draft = BloxComponents::definitionFromRow(
-            ['published_data' => $draftJson ?? (string) ($row['draft_data'] ?? '')] + $row
-        );
+        $draftJson ??= (string) ($row['draft_data'] ?? '');
+        $draft = BloxComponents::definitionFromRow(['published_data' => $draftJson] + $row);
         $metadata = json_decode((string) ($row['metadata'] ?? ''), true);
         $meta = BloxComponents::normalizeMeta(is_array($metadata) ? ($metadata['component'] ?? null) : null);
         $summary = [
@@ -103,6 +103,7 @@ final class BloxComponentPublishImpact
         ksort($docs);
 
         $risk = [];
+        $fingerprints = [];
         foreach ($docs as $docKey => $stat) {
             $summary['totals']['documents']++;
             $summary['totals']['following'] += $stat['following'];
@@ -117,6 +118,10 @@ final class BloxComponentPublishImpact
                 $risk[$key]['instances'] = ($risk[$key]['instances'] ?? 0) + $count;
                 $risk[$key]['documents'] = ($risk[$key]['documents'] ?? 0) + 1;
             }
+            if ($stat['fingerprints'] !== []) {
+                sort($stat['fingerprints'], SORT_STRING);
+                $fingerprints[$docKey] = $stat['fingerprints'];
+            }
         }
         foreach ($breaking as $key => $change) {
             if (($risk[$key]['instances'] ?? 0) > 0) {
@@ -130,7 +135,10 @@ final class BloxComponentPublishImpact
             }
         }
         if ($summary['overrides'] !== []) {
-            $summary['ack'] = substr(hash('sha256', (string) json_encode($summary['overrides'])), 0, 16);
+            // 摘要可以合并副本和省略位置，确认必须覆盖每份副本里实际会失效的值。
+            $summary['ack'] = hash('sha256', json_encode([
+                $meta['uuid'], $summary['version'], hash('sha256', $publishedJson), hash('sha256', $draftJson), $fingerprints,
+            ], JSON_THROW_ON_ERROR));
         }
         return $summary;
     }
@@ -159,18 +167,18 @@ final class BloxComponentPublishImpact
 
     /**
      * @param array<string,array{change:string,label:string,options:list<string>}> $breaking
-     * @return array<string,array{following:int,pinned:int,risk:array<string,int>}> 文档键 => 计数
+     * @return array<string,array{following:int,pinned:int,risk:array<string,int>,fingerprints:list<string>}>
      */
     private static function scan(string $uuid, int $version, array $breaking): array
     {
         $kept = array_flip(BloxComponents::availableVersions($uuid));
         $docs = [];
-        $add = static function (string $docKey, mixed $json) use (&$docs, $uuid, $version, $breaking, $kept): void {
+        $add = static function (string $docKey, string $copy, mixed $json) use (&$docs, $uuid, $version, $breaking, $kept): void {
             if (!is_string($json) || !str_contains($json, $uuid)) {
                 return;
             }
-            $stat = ['following' => 0, 'pinned' => 0, 'risk' => []];
-            self::walk(json_decode($json, true), $uuid, static function (array $data) use (&$stat, $version, $breaking, $kept): void {
+            $stat = ['following' => 0, 'pinned' => 0, 'risk' => [], 'fingerprints' => []];
+            self::walk(json_decode($json, true), $uuid, static function (array $data, string $instance) use (&$stat, $copy, $version, $breaking, $kept): void {
                 // 固定版本保持不变：固定在线上这一版（发布时留有它的修订）或更早且修订还在的版本。
                 // 固定的版本已不在、或固定的版本号比线上还新，前台显示的本来就是最新版，算跟随。
                 $pin = (int) ($data['pin'] ?? 0);
@@ -180,19 +188,25 @@ final class BloxComponentPublishImpact
                 }
                 $stat['following']++;
                 foreach ($breaking as $key => $change) {
-                    if (self::overridden($data, (string) $key, $change)) {
+                    $values = self::invalidatedValues($data, (string) $key, $change);
+                    if ($values !== []) {
                         $stat['risk'][$key] = ($stat['risk'][$key] ?? 0) + 1;
+                        $stat['fingerprints'][] = hash('sha256', json_encode([
+                            $copy, $instance, $key, $values,
+                        ], JSON_THROW_ON_ERROR));
                     }
                 }
             });
             if ($stat['following'] + $stat['pinned'] === 0) {
                 return;
             }
-            $seen = $docs[$docKey] ?? ['following' => 0, 'pinned' => 0, 'risk' => []];
-            $merged = ['following' => max($seen['following'], $stat['following']), 'pinned' => max($seen['pinned'], $stat['pinned']), 'risk' => $seen['risk']];
+            $merged = $docs[$docKey] ?? ['following' => 0, 'pinned' => 0, 'risk' => [], 'fingerprints' => []];
+            $merged['following'] = max($merged['following'], $stat['following']);
+            $merged['pinned'] = max($merged['pinned'], $stat['pinned']);
             foreach ($stat['risk'] as $key => $count) {
                 $merged['risk'][$key] = max($merged['risk'][$key] ?? 0, $count);
             }
+            $merged['fingerprints'] = array_merge($merged['fingerprints'], $stat['fingerprints']);
             $docs[$docKey] = $merged;
         };
         $needle = '%' . $uuid . '%';
@@ -208,26 +222,28 @@ final class BloxComponentPublishImpact
                 . ' WHERE d.draft_data LIKE ? OR d.published_data LIKE ?',
                 [$needle, $needle]
             ) as $found) {
-                $add($pageKey($found['type'] ?? '', $found['page_id']), $found['draft_data'] ?? null);
-                $add($pageKey($found['type'] ?? '', $found['page_id']), $found['published_data'] ?? null);
+                $docKey = $pageKey($found['type'] ?? '', $found['page_id']);
+                $add($docKey, 'draft', $found['draft_data'] ?? null);
+                $add($docKey, 'published', $found['published_data'] ?? null);
             }
         }
         if ($hasChannels && db()->tableExists('contents')) {
             foreach (db()->fetchAll(
-                'SELECT c.channel_id, c.blocks_data FROM ' . DB_PREFIX . 'contents c JOIN ' . DB_PREFIX
+                'SELECT c.id, c.channel_id, c.blocks_data FROM ' . DB_PREFIX . 'contents c JOIN ' . DB_PREFIX
                 . "channels ch ON ch.id = c.channel_id WHERE ch.type = 'page' AND c.content_type = 'blocks'"
                 . ' AND c.status = 1 AND c.deleted_at IS NULL AND c.blocks_data LIKE ?',
                 [$needle]
             ) as $found) {
-                $add('page:' . (int) $found['channel_id'], $found['blocks_data'] ?? null);
+                $add('page:' . (int) $found['channel_id'], 'content:' . (int) $found['id'], $found['blocks_data'] ?? null);
             }
         }
         foreach (db()->fetchAll(
             'SELECT id, draft_data, published_data FROM ' . DB_PREFIX . 'blox_templates WHERE draft_data LIKE ? OR published_data LIKE ?',
             [$needle, $needle]
         ) as $found) {
-            $add('template:' . (int) $found['id'], $found['draft_data'] ?? null);
-            $add('template:' . (int) $found['id'], $found['published_data'] ?? null);
+            $docKey = 'template:' . (int) $found['id'];
+            $add($docKey, 'draft', $found['draft_data'] ?? null);
+            $add($docKey, 'published', $found['published_data'] ?? null);
         }
         if (db()->tableExists('settings')) {
             $homeKeys = [
@@ -239,52 +255,63 @@ final class BloxComponentPublishImpact
                 . implode(', ', array_fill(0, count($homeKeys), '?')) . ') AND value LIKE ?',
                 array_merge(array_keys($homeKeys), [$needle])
             ) as $found) {
-                $add($homeKeys[(string) $found['key']] ?? 'home', $found['value'] ?? null);
+                $key = (string) $found['key'];
+                $add($homeKeys[$key] ?? 'home', $key, $found['value'] ?? null);
             }
         }
         return $docs;
     }
 
     /**
-     * 实例是否填了会失效的值。
+     * 只取这个键实际会失效的覆盖值，其他属性的编辑不影响确认。
      *
      * @param array<string,mixed> $data 实例 data
      * @param array{change:string,label:string,options:list<string>} $change
+     * @return array<string,mixed>
      */
-    private static function overridden(array $data, string $key, array $change): bool
+    private static function invalidatedValues(array $data, string $key, array $change): array
     {
         $props = is_array($data['props'] ?? null) ? $data['props'] : [];
-        $byLanguage = false;
-        foreach (is_array($data['props_i18n'] ?? null) ? $data['props_i18n'] : [] as $values) {
+        if ($change['change'] === 'options') {
+            $value = $props[$key] ?? null;
+            return is_scalar($value) && in_array((string) $value, $change['options'], true) ? ['base' => $value] : [];
+        }
+        $affected = [];
+        if ($change['change'] !== 'language' && array_key_exists($key, $props)) {
+            $affected['base'] = $props[$key];
+        }
+        $byLanguage = [];
+        foreach (is_array($data['props_i18n'] ?? null) ? $data['props_i18n'] : [] as $lang => $values) {
             if (is_array($values) && array_key_exists($key, $values)) {
-                $byLanguage = true;
-                break;
+                $byLanguage[$lang] = $values[$key];
             }
         }
-        return match ($change['change']) {
-            'options' => is_scalar($props[$key] ?? null) && in_array((string) $props[$key], $change['options'], true),
-            'language' => $byLanguage,
-            default => $byLanguage || array_key_exists($key, $props),
-        };
+        if ($byLanguage !== []) {
+            ksort($byLanguage, SORT_STRING);
+            $affected['languages'] = $byLanguage;
+        }
+        return $affected;
     }
 
     /**
      * 任意 JSON 树里 $uuid 的实例（按节点形状识别：页面、首页、模板的格式各不相同）。
      *
-     * @param callable(array<string,mixed>):void $visit 实例 data
+     * @param callable(array<string,mixed>,string):void $visit 实例 data 和节点标识
+     * @param list<int|string> $path 旧文档没有节点 ID 时，用路径标识同一份文档里的实例
      */
-    private static function walk(mixed $tree, string $uuid, callable $visit): void
+    private static function walk(mixed $tree, string $uuid, callable $visit, array $path = []): void
     {
         if (!is_array($tree)) {
             return;
         }
         if (($tree['type'] ?? null) === BloxComponents::TYPE && is_array($tree['data'] ?? null)
             && ($tree['data']['component'] ?? null) === $uuid) {
-            $visit($tree['data']);
+            $id = $tree['id'] ?? null;
+            $visit($tree['data'], is_string($id) && $id !== '' ? 'id:' . $id : 'path:' . json_encode($path, JSON_THROW_ON_ERROR));
         }
-        foreach ($tree as $value) {
+        foreach ($tree as $key => $value) {
             if (is_array($value)) {
-                self::walk($value, $uuid, $visit);
+                self::walk($value, $uuid, $visit, [...$path, $key]);
             }
         }
     }
