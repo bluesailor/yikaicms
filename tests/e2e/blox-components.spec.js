@@ -313,6 +313,20 @@ test('master publish shows where it is used, keeps filled-in values and asks bef
     expect(master().version).toBe(seeded.version + 1);
     expect(await front(state.url)).toContain('Edited button');
 
+    // 只改母版草稿、风险清单不变：旧确认同样失效，被拒绝的请求不留下这份草稿（下面重新确认的 ack 仍等于 refreshed.ack）
+    expect(editorState.blocks_data).toContain('Learn more');
+    const redrafted = await page.request.post('/admin/blox_template_api.php', {
+      form: {
+        action: 'publish', id: String(state.template), ...editorState,
+        blocks_data: editorState.blocks_data.replace('Learn more', 'Learn more today'), override_ack: refreshed.ack,
+      },
+    });
+    expect(redrafted.status()).toBe(409);
+    const redraftedImpact = (await redrafted.json()).data.component_impact;
+    expect(redraftedImpact.overrides).toEqual(refreshed.overrides);
+    expect(redraftedImpact.ack).not.toBe(refreshed.ack);
+    expect(master().version).toBe(seeded.version + 1);
+
     await page.getByTestId('blox-publish-impact-cancel').click();
     summarized = apiCall('publish_summary');
     await page.getByTestId('blox-publish-template').click();
