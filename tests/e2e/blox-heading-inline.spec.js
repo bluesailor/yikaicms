@@ -121,6 +121,36 @@ test('a sidebar edit followed at once by inline typing on the canvas keeps both 
   await expect((await frame(page)).locator('[data-yk-el-id="hil-panel"] h2')).toHaveText('Panel edit plus inline');
 });
 
+// 同一时机的另一种丢字：按正常速度打字时，侧栏改动的画布重绘在内联中途落地，换掉正在编辑的节点，
+// 之后打的字没有落点。内联期间画布不重绘，结束后才按最新数据补画。
+test('the sidebar redraw does not replace a heading while it is being typed into on the canvas @ci', async ({ page }) => {
+  await openPageEditor(page, state.page);
+  const canvas = await frame(page);
+  const node = canvas.locator('[data-yk-el-id="hil-single"] h2');
+  await expect(async () => {
+    await node.dispatchEvent('click');
+    expect(await page.evaluate(() => (window.Alpine.$data(document.body).selEl || {}).id)).toBe('hil-single');
+  }).toPass({ timeout: 10000 });
+  if (await page.getByTestId('blox-content-tab').count()) await page.getByTestId('blox-content-tab').click();
+  await canvasIdle(page);
+
+  await page.getByTestId('blox-heading-text').fill('Typed panel heading');
+  await node.dispatchEvent('dblclick');
+  await expect(node).toHaveAttribute('contenteditable', 'plaintext-only');
+  await node.press('End');
+  await page.keyboard.type(' and more', { delay: 90 });
+  await node.press('Enter');
+
+  await expect.poll(async () => (await elementData(page, 'hil-single')).text).toBe('Typed panel heading and more');
+  await canvasIdle(page);
+  await expect(canvas.locator('[data-yk-el-id="hil-single"] h2')).toHaveText('Typed panel heading and more');
+  const saved = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/admin/blox_page_api.php')
+    && requestForm(response.request()).get('action') === 'save_draft');
+  await page.getByTestId('blox-save').click();
+  expect((await (await saved).json()).code).toBe(0);
+  expect(JSON.parse(fixture('draft', 'hil-single')).text).toBe('Typed panel heading and more');
+});
+
 test('entering and leaving a multi-line heading without typing changes nothing @ci', async ({ page }) => {
   await openPageEditor(page, state.page);
   const before = await elementData(page, 'hil-multi');
