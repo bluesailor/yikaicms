@@ -56,6 +56,20 @@ final class AiOperationWidthMigrationTest extends TestCase
         return (int) $m[1];
     }
 
+    /** 新增一类提案（新的 OPERATION 常量）却没加进上面的清单时，这里先红，宽度检查才不会漏掉它。 */
+    public function testOperationListCoversEveryProposalKind(): void
+    {
+        $found = [];
+        foreach (glob(ROOT_PATH . '/includes/ai-access/*.php') ?: [] as $file) {
+            preg_match_all("/const OPERATION = '([^']+)'/", (string) file_get_contents($file), $m);
+            array_push($found, ...$m[1]);
+        }
+        self::assertNotSame([], $found);
+        foreach ($found as $operation) {
+            self::assertContains($operation, self::operationNames(), $operation);
+        }
+    }
+
     public function testMysqlInstallSqlFitsEveryOperationName(): void
     {
         self::assertSame(14, strlen(\AiProductContentRules::OPERATION));
