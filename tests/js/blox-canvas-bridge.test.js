@@ -293,6 +293,30 @@ test("内联编辑限制体积，发送与生命周期保持幂等", function ()
     current.bridge.dispose();
     assert.equal(listeners.message.size, 0);
 });
+test("内联编辑开始/结束与 base：只放行规范载荷", function () {
+    const sessions = [];
+    const edits = [];
+    const current = fixture({
+        onInlineSession: function (payload) { sessions.push(payload); },
+        onInlineEdit: function (payload) { edits.push(payload); },
+    });
+    const send = (data) => current.bridge.handleMessage({ source: current.frameWindow, data });
+    const start = { active: true, kind: "element", path: "0.0.4", field: "text", format: "text", base: "Panel heading" };
+    assert.equal(send({ ykInlineSession: start }), true);
+    assert.equal(send({ ykInlineSession: { active: true, kind: "sectionField", si: 0, field: "title" } }), true);
+    assert.equal(send({ ykInlineSession: { active: false, path: "ignored" } }), true);
+    assert.equal(send({ ykInlineSession: { ...start, path: "../x" } }), true, "a malformed element target only pauses the canvas");
+    assert.equal(send({ ykInlineSession: { ...start, base: "x".repeat(2097153) } }), true);
+    assert.equal(send({ ykInlineSession: { active: "yes" } }), false);
+    assert.equal(send({ ykInlineSession: "start" }), false);
+    assert.deepEqual(sessions, [start, { active: true, kind: "other" }, { active: false }, { active: true, kind: "other" }, { active: true, kind: "other" }]);
+
+    const edit = { kind: "element", path: "0.0.4", field: "text", format: "text", value: "Panel heading plus" };
+    assert.equal(send({ ykInlineEdit: { ...edit, base: "Panel heading" } }), true);
+    assert.equal(send({ ykInlineEdit: { ...edit, base: 7 } }), true);
+    assert.deepEqual(edits, [{ ...edit, base: "Panel heading" }, edit]);
+});
+
 test("画布「编辑页头/页尾」入口：白名单 URL 通过并原样重建（含 back=home）", function () {
     const current = fixture({
         onEditArea: function (payload) { current.calls.push(["editArea", payload.area, payload.url]); },

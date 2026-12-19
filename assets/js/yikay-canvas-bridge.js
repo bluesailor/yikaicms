@@ -147,9 +147,27 @@
         if (value.kind === "element" && isElementPath(value.path)
             && (value.field === "text" || value.field === "html")
             && (value.format === "text" || value.format === "plain")) {
-            return { kind: "element", path: value.path, field: value.field, format: value.format, value: value.value };
+            var element = { kind: "element", path: value.path, field: value.field, format: value.format, value: value.value };
+            // base：内联开始时画布显示的文字。编辑器据此判断期间数据是否被侧栏改过。
+            if (typeof value.base === "string" && value.base.length <= 2097152) element.base = value.base;
+            return element;
         }
         return null;
+    }
+
+    // 画布内联编辑开始 / 结束。开始时带上元素路径、字段和画布当时显示的文字（base），
+    // 编辑器据此暂停画布重绘，并在数据比画布新时把最新文字发回去。
+    function inlineSessionPayload(value) {
+        if (!isObject(value) || typeof value.active !== "boolean") return null;
+        if (!value.active) return { active: false };
+        if (value.kind === "element" && isElementPath(value.path)
+            && (value.field === "text" || value.field === "html")
+            && (value.format === "text" || value.format === "plain")
+            && typeof value.base === "string" && value.base.length <= 2097152) {
+            return { active: true, kind: "element", path: value.path, field: value.field, format: value.format, base: value.base };
+        }
+        // 其它可内联的字段（区块标题、首页字段）只需要暂停重绘
+        return { active: true, kind: "other" };
     }
 
     function quickAddPayload(value) {
@@ -221,6 +239,7 @@
         this.onDrop = options.onDrop || noop;
         this.onTemplateDrop = options.onTemplateDrop || noop;
         this.onInlineEdit = options.onInlineEdit || noop;
+        this.onInlineSession = options.onInlineSession || noop;
         this.onTableAction = options.onTableAction || noop;
         this.onEditSectionField = options.onEditSectionField || noop;
         this.onPickSectionField = options.onPickSectionField || noop;
@@ -327,6 +346,12 @@
             payload = inlineEditPayload(data.ykInlineEdit);
             if (!payload) return false;
             this.onInlineEdit(payload);
+            return true;
+        }
+        if (data.ykInlineSession !== undefined) {
+            payload = inlineSessionPayload(data.ykInlineSession);
+            if (!payload) return false;
+            this.onInlineSession(payload);
             return true;
         }
         if (data.ykTableAction !== undefined) {

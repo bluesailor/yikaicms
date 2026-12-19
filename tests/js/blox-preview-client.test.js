@@ -617,6 +617,62 @@ async function run() {
         assert.match(emptyDocFrame.srcdoc, /yk-empty-doc/);
     }
 
+    {
+        // 画布内联编辑期间（hold）不换画布：排队的、在途的都只记成待更新；release 后按最新文档取一次
+        const heldFrame = fakeFrame();
+        const heldRequests = [];
+        let documentText = "before";
+        const held = new global.BloxPreviewClient({
+            endpoint: "/preview",
+            csrf: "token",
+            quickDelay: 0,
+            getFrame: function () { return heldFrame; },
+            getHost: function () { return { scrollLeft: 0, scrollTop: 0 }; },
+            getDocument: function () { return { schema: 1, sections: [{ text: documentText }] }; },
+            fetch: function (url, request) {
+                const item = deferred();
+                item.request = request;
+                heldRequests.push(item);
+                return item.promise;
+            },
+        });
+        const inFlight = held.refresh();
+        held.hold();
+        documentText = "after";
+        held.schedule();
+        assert.equal(held.timer, null, "a held canvas queues no redraw");
+        assert.equal(await held.refresh(), false, "a direct refresh waits while held");
+        assert.equal(heldRequests.length, 1);
+        heldRequests[0].resolve(response("<!doctype html><body>stale</body>"));
+        assert.equal(await inFlight, false, "a response that lands during inline editing is not applied");
+        assert.equal(heldFrame.srcdoc, "", "the frame under the inline edit is untouched");
+        assert.equal(held.pending, true);
+
+        held.release();
+        await new Promise(function (resolve) { setTimeout(resolve, 5); });
+        assert.equal(heldRequests.length, 2, "release sends one refresh with the latest document");
+        assert.match(heldRequests[1].request.body.get("blocks_data"), /after/);
+        held.release();
+        await new Promise(function (resolve) { setTimeout(resolve, 5); });
+        assert.equal(heldRequests.length, 2, "a second release is a no-op");
+
+        // hold 时已有排好的计时器：取消它并记成待更新
+        const timed = new global.BloxPreviewClient({
+            endpoint: "/preview", csrf: "token", quickDelay: 1000,
+            getFrame: function () { return fakeFrame(); },
+            getHost: function () { return { scrollLeft: 0, scrollTop: 0 }; },
+            getDocument: function () { return {}; },
+            fetch: function () { assert.fail("a held canvas must not fetch"); },
+        });
+        timed.schedule();
+        assert.notEqual(timed.timer, null);
+        timed.hold();
+        assert.equal(timed.timer, null);
+        assert.equal(timed.pending, true);
+        timed.held = false;
+        timed.pending = false;
+    }
+
     console.log("BloxPreviewClient tests OK");
 }
 

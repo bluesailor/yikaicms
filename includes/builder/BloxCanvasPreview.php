@@ -887,6 +887,10 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
     function postToEditor(message) {
         window.parent.postMessage(message, editorOrigin);
     }
+    // 画布整页重建或离开时内联编辑随旧页面结束：通知编辑器恢复画布重绘，免得它一直等不到结束消息
+    window.addEventListener('pagehide', function () {
+        if (inlineEdit && inlineEdit.payload.kind !== 'tableCell') postToEditor({ ykInlineSession: { active: false } });
+    });
 
     // Report the published header/footer template IDs matched by the current preview context.
     var ykAreaHost = document.querySelector('[data-yk-area][data-yk-ctx-hit]');
@@ -1373,8 +1377,43 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
             var message = {};
             Object.keys(state.payload).forEach(function (key) { message[key] = state.payload[key]; });
             message.value = value;
+            // base：开始编辑时画布上的文字。编辑器的数据若已不同（侧栏改过、最新文字没来得及送到），据此合并而不是覆盖
+            message.base = state.originalValue;
             postToEditor({ ykInlineEdit: message });
         }
+        // 先发修改再报结束：编辑器写入后才恢复画布重绘
+        postToEditor({ ykInlineSession: { active: false } });
+    }
+    // 编辑器的数据比画布新（侧栏刚改、重绘还没到）：在用户动手之前把最新文字换进正在编辑的节点。
+    // 已经打了字就不动，交给提交时的 base 合并。
+    function applyInlineSync(sync) {
+        var state = inlineEdit;
+        if (!state || state.payload.kind !== 'element' || state.payload.path !== sync.path
+            || state.payload.field !== sync.field || typeof sync.value !== 'string') return;
+        if (inlineValue(state.node, state.payload.format, state.keepBreaks) !== state.originalValue) return;
+        // 带链接的标题是 <h2><a>…</a></h2>：文字写进最里层的单个包裹元素，链接保留
+        var host = state.node;
+        for (;;) {
+            var kids = Array.from(host.childNodes).filter(function (child) { return child.nodeType !== 3 || /\S/.test(child.nodeValue); });
+            if (kids.length !== 1 || kids[0].nodeType !== 1 || kids[0].tagName === 'BR') break;
+            host = kids[0];
+        }
+        host.textContent = '';
+        sync.value.split('\n').forEach(function (line, index) {
+            if (index > 0 && state.keepBreaks) host.appendChild(document.createElement('br'));
+            host.appendChild(document.createTextNode(index > 0 && !state.keepBreaks ? ' ' + line : line));
+        });
+        state.originalHtml = state.node.innerHTML;
+        state.originalValue = inlineValue(state.node, state.payload.format, state.keepBreaks);
+        var selection = window.getSelection();
+        if (selection && document.activeElement === state.node) {
+            var range = document.createRange();
+            range.selectNodeContents(state.node);
+            range.collapse(false);
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        syncOverlay();
     }
     function beginInlineEdit(node, payload, singleLine, keepBreaks) {
         if (!node || traditionalView) return false;
@@ -1431,6 +1470,12 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
         node.addEventListener('keydown', state.onKeydown);
         node.addEventListener('blur', state.onBlur);
         node.focus();
+        // 告诉编辑器：内联编辑开始了（暂停画布重绘；数据比画布新时它会回送 ykInlineSync）。表格单元格走自己的 focus/blur。
+        if (payload.kind !== 'tableCell') {
+            var session = { active: true, base: state.originalValue };
+            Object.keys(payload).forEach(function (key) { session[key] = payload[key]; });
+            postToEditor({ ykInlineSession: session });
+        }
         return true;
     }
     function contextTargetFromEvent(e) {
@@ -1707,6 +1752,10 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
                     bannerSwiper.slideTo(Math.min(bannerSlides - 1, Math.max(0, d.ykBannerSlide)), 0);
                 }
             }
+        }
+        if (d.ykInlineSync && typeof d.ykInlineSync === 'object') {
+            applyInlineSync(d.ykInlineSync);
+            return;
         }
         if (d.ykHighlightHomeField && typeof d.ykHighlightHomeField.path === 'string') {
             highlightHomeField(d.ykHighlightHomeField.path, d.ykHighlightHomeField.field || '');

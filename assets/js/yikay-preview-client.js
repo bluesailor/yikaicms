@@ -9,6 +9,7 @@
         this.delay = typeof options.delay === "number" ? options.delay : 400;
         this.quickDelay = typeof options.quickDelay === "number" ? options.quickDelay : 40;
         this.pending = false;
+        this.held = false;
         this.lastReloadAt = 0;
         this.getFrame = options.getFrame;
         this.getHost = options.getHost;
@@ -43,8 +44,32 @@
         this.emptyRetryJson = null;
     }
 
+    /**
+     * 画布上正在内联编辑：暂停换画布，改动只记成「待更新」。重绘会替换正在编辑的节点，
+     * 已经敲进去的字随旧节点一起丢掉（侧栏改完立刻双击画布打字就会撞上）。
+     * 在途请求的结果也不再贴上去；release() 之后按最新文档重新取一次。
+     */
+    BloxPreviewClient.prototype.hold = function () {
+        this.held = true;
+        if (this.timer) {
+            clearTimeout(this.timer);
+            this.timer = null;
+            this.pending = true;
+        }
+    };
+
+    BloxPreviewClient.prototype.release = function () {
+        if (!this.held) return;
+        this.held = false;
+        this.flushPending();
+    };
+
     BloxPreviewClient.prototype.schedule = function () {
         var self = this;
+        if (this.held) {
+            this.pending = true;
+            return;
+        }
         // 同一时间只有一个请求在途：在途时只记下「还有新改动」，它一结束就发最新的一份。
         // 不再中途取消——连续输入时被取消的请求永远落不了地，画布要等停手才更新。
         // 不等画布重建结束：cancel() 或重建中途出错时「重建结束」不会来，等它会让之后的改动全卡住
@@ -63,7 +88,7 @@
 
     /** 在途的请求 / 重建结束后：有积下来的改动就接着发。 */
     BloxPreviewClient.prototype.flushPending = function () {
-        if (this.pending && !this.controller) {
+        if (this.pending && !this.controller && !this.held) {
             this.pending = false;
             this.schedule();
         }
@@ -420,6 +445,10 @@
         var self = this;
         clearTimeout(this.timer);
         this.timer = null;
+        if (this.held) {
+            this.pending = true;
+            return Promise.resolve(false);
+        }
         this.pending = false;   // 这一次读的就是最新文档，积下的改动一并带上
         var frame = this.getFrame();
         if (!frame) return Promise.resolve(false);
@@ -496,6 +525,11 @@
             })
             .then(function (html) {
                 if (sequence !== self.sequence) return false;
+                // 请求发出后画布进入了内联编辑：不贴这份结果，release() 后按最新文档重取
+                if (self.held) {
+                    self.pending = true;
+                    return false;
+                }
                 html = String(html == null ? "" : html);
                 // 空的 HTTP 200（PHP 致命错误、被代理截断等）不是一页空白画布：真正的空页面也有完整 HTML。
                 if (!/\S/.test(html)) {

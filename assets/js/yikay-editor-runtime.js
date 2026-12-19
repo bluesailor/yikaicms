@@ -4288,6 +4288,7 @@
                     onDrop: function (payload) { self.handleCanvasDrop(payload); },
                     onTemplateDrop: function (payload) { self.handleTemplateDrop(payload); },
                     onInlineEdit: function (payload) { self.applyInlineEdit(payload); },
+                    onInlineSession: function (payload) { self.handleInlineSession(payload); },
                     onTableAction: function (payload) { if (typeof self.handleTableCanvasAction === 'function') self.handleTableCanvasAction(payload); },
                     onEditSectionField: function (payload) { self.editSectionField(payload.si, payload.field); },
                     onPickSectionField: function (payload) { self.selectSectionField(payload.si, payload.field, false); },
@@ -5940,13 +5941,51 @@
                 el.data = el.data || {};
                 if ((el.type === "heading" || el.type === "button") && data.field === "text" && data.format === "text") {
                     this.selectPath(data.path, false);
-                    el.data.text = data.value;
+                    el.data.text = this.mergeInlineText(el, data);
                     return;
                 }
                 if (el.type === "text" && data.field === "html" && data.format === "plain") {
                     this.selectPath(data.path, false);
                     el.data.html = this.plainTextHtml(data.value);
                 }
+            },
+
+            // 画布显示一段文字的样子（与画布 inlineValue 同规则）：标题按行折叠空白、保留换行，按钮整段折叠
+            inlineShownText(text, keepBreaks) {
+                var value = typeof text === "string" ? text : "";
+                if (keepBreaks) return value.split("\n").map(function (line) { return line.replace(/\s+/g, " ").trim(); }).join("\n").trim();
+                return value.replace(/\s+/g, " ").trim();
+            },
+
+            // 画布内联编辑开始 / 结束（Bricks 2.5.1「从面板切到内联时保留标题文字」）。
+            // 开始：暂停画布重绘，重绘会替换正在编辑的节点、丢掉已输入的字；侧栏刚改的文字还没画到画布上时，
+            // 把最新文字送过去，让内联从它接着改。结束：恢复重绘，期间积下的改动按最新文档补一次。
+            handleInlineSession(session) {
+                if (!session || !session.active) {
+                    this.previewClient().release();
+                    return;
+                }
+                this.previewClient().hold();
+                if (session.kind !== "element" || session.field !== "text" || session.format !== "text") return;
+                var el = this.elementAtPath(session.path);
+                if (!el || !el.data || (el.type !== "heading" && el.type !== "button")) return;
+                var shown = this.inlineShownText(el.data.text, el.type === "heading");
+                if (shown !== session.base) {
+                    this.canvasBridge().post({ ykInlineSync: { path: session.path, field: "text", value: shown } });
+                }
+            },
+
+            // 内联提交的文字从 base（开始时画布上的字）改来。数据若在这期间被侧栏改过，而最新文字没赶在打字前
+            // 送到画布：内联只是在前后加字时，把加的字接到最新文字上，两边的修改都留下；改了中间的字则以内联为准。
+            mergeInlineText(el, data) {
+                if (typeof data.base !== "string") return data.value;
+                var shown = this.inlineShownText(el.data.text, el.type === "heading");
+                if (shown === data.base) return data.value;
+                if (data.value.indexOf(data.base) === 0) return shown + data.value.slice(data.base.length);
+                if (data.base !== "" && data.value.slice(-data.base.length) === data.base) {
+                    return data.value.slice(0, data.value.length - data.base.length) + shown;
+                }
+                return data.value;
             },
 
             sectionFieldName(field) {
