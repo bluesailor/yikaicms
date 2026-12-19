@@ -77,6 +77,50 @@ test('inline edits keep the line breaks of multi-line headings and save them @ci
   expect(JSON.parse(fixture('draft', 'hil-link'))).toMatchObject({ text: 'Linked first\nLinked second edited', url: '/contact.html' });
 });
 
+// 画布空闲：没有排队、在途或整页重建中的预览，之后的画布更新只可能来自下一次改动。
+const canvasIdle = (page) => page.waitForFunction(() => {
+  const client = window.Alpine.$data(document.body)._previewClient;
+  return !client || (!client.timer && !client.controller && !client.rebuilding && !client.pending);
+});
+
+// 参照 Bricks 2.5.1「从面板切到内联编辑时保留标题文字」：侧栏改完立刻双击画布继续打字，两次修改都要留下。
+// 不加人为等待——侧栏改动的画布重绘还没落地时就进入内联，正是会丢字的时机。
+test('a sidebar edit followed at once by inline typing on the canvas keeps both edits @ci', async ({ page }) => {
+  await openPageEditor(page, state.page);
+  const canvas = await frame(page);
+  const node = canvas.locator('[data-yk-el-id="hil-panel"] h2');
+  await expect(async () => {
+    await node.dispatchEvent('click');
+    expect(await page.evaluate(() => (window.Alpine.$data(document.body).selEl || {}).id)).toBe('hil-panel');
+  }).toPass({ timeout: 10000 });
+  if (await page.getByTestId('blox-content-tab').count()) await page.getByTestId('blox-content-tab').click();
+  await expect(page.getByTestId('blox-heading-text')).toHaveValue('Panel heading');
+  await canvasIdle(page);
+
+  await page.getByTestId('blox-heading-text').fill('Panel edit');
+  await node.dispatchEvent('dblclick');
+  await expect(node).toHaveAttribute('contenteditable', 'plaintext-only');
+  await node.press('End');
+  await page.keyboard.type(' plus inline');
+  await node.press('Enter');
+  await expect(node).not.toHaveAttribute('contenteditable', /.+/);
+
+  await expect.poll(async () => (await elementData(page, 'hil-panel')).text).toBe('Panel edit plus inline');
+  await expect(page.getByTestId('blox-heading-text')).toHaveValue('Panel edit plus inline');
+  await canvasIdle(page);
+  await expect(canvas.locator('[data-yk-el-id="hil-panel"] h2')).toHaveText('Panel edit plus inline');
+
+  const saved = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/admin/blox_page_api.php')
+    && requestForm(response.request()).get('action') === 'save_draft');
+  await page.getByTestId('blox-save').click();
+  expect((await (await saved).json()).code).toBe(0);
+  expect(JSON.parse(fixture('draft', 'hil-panel')).text).toBe('Panel edit plus inline');
+
+  await openPageEditor(page, state.page);
+  expect((await elementData(page, 'hil-panel')).text).toBe('Panel edit plus inline');
+  await expect((await frame(page)).locator('[data-yk-el-id="hil-panel"] h2')).toHaveText('Panel edit plus inline');
+});
+
 test('entering and leaving a multi-line heading without typing changes nothing @ci', async ({ page }) => {
   await openPageEditor(page, state.page);
   const before = await elementData(page, 'hil-multi');

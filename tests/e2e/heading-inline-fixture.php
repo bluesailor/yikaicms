@@ -1,6 +1,7 @@
 <?php
 /**
- * 标题画布内联编辑夹具：一个 Blox 页面放多行标题、带空行的标题、带链接的多行标题和单行标题。
+ * 标题画布内联编辑夹具：一个 Blox 页面放多行标题、带空行的标题、带链接的多行标题、单行标题，
+ * 以及先在侧栏改字、紧接着在画布内联输入用的 hil-panel。
  * seed → {page}；draft <元素 ID> → 草稿里该元素的 data；restore 删除夹具页面。
  */
 
@@ -78,6 +79,7 @@ $json = json_encode([
             $heading('hil-blank', ['text' => "Top line\n\nBottom line", 'level' => 'h3']),
             $heading('hil-link', ['text' => "Linked first\nLinked second", 'url' => '/contact.html']),
             $heading('hil-single', ['text' => 'Single   spaced heading']),
+            $heading('hil-panel', ['text' => 'Panel heading']),
         ]]],
     ]],
 ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
