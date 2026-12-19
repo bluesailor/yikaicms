@@ -187,6 +187,41 @@ final class BloxDynamicTagsTest extends TestCase
         self::assertSame([], array_intersect_key($options, DynamicSiteData::tagOptions()));
     }
 
+    public function testSiteBoundTextIsMarkedSoTheCanvasWillNotEditItInline(): void
+    {
+        $node = static fn (string $type, array $data, bool $edit = true): string => BlockRenderer::renderElementNode(
+            ['id' => 'bound-' . $type, 'type' => $type, 'data' => $data], 0, $edit, $edit ? [0, 0, 0] : []);
+
+        foreach ([
+            ['heading', ['text' => 'Static', 'site_field' => 'site_name']],
+            ['text', ['html' => '<p>Static</p>', 'site_field' => 'site_name']],
+            ['button', ['text' => 'Static', 'url' => '/x', 'site_text_field' => 'site_name']],
+        ] as [$type, $data]) {
+            self::assertTrue(DynamicSiteData::bindsText($type, $data), $type);
+            $html = $node($type, $data);
+            self::assertStringContainsString('data-yk-bound-text="1"', $html, $type);
+            self::assertStringContainsString('Example &amp; Co', $html, $type);
+            self::assertStringNotContainsString('data-yk-bound-text', $node($type, $data, false), $type . ' front end');
+        }
+
+        // 只绑定链接、显式 none、或其他类型的绑定键都不影响文字本身，照旧可以内联改字
+        foreach ([
+            ['heading', ['text' => 'Static', 'site_url_field' => 'site_url']],
+            ['heading', ['text' => 'Static', 'site_field' => 'none']],
+            ['button', ['text' => 'Static', 'url' => '/x', 'site_url_field' => 'site_url']],
+            ['button', ['text' => 'Static', 'url' => '/x', 'site_field' => 'site_name']],
+            ['text', ['html' => '<p>Static</p>']],
+        ] as [$type, $data]) {
+            self::assertFalse(DynamicSiteData::bindsText($type, $data), $type . ' ' . json_encode($data));
+            self::assertStringNotContainsString('data-yk-bound-text', $node($type, $data), $type);
+        }
+        self::assertFalse(DynamicSiteData::bindsText('image', ['site_image_field' => 'site_logo']));
+
+        $canvas = (string) file_get_contents(ROOT_PATH . '/includes/builder/BloxCanvasPreview.php');
+        self::assertStringContainsString("var dynamicText = '[data-yk-dynamic-tags],[data-yk-bound-text]';", $canvas);
+        self::assertStringContainsString('if (node.closest(dynamicText) || node.querySelector(dynamicText)) return false;', $canvas);
+    }
+
     public function testBoundSiteFieldsFollowThePageLanguage(): void
     {
         $GLOBALS['_test_config']['site_description'] = '专业的企业内容管理系统';

@@ -1422,6 +1422,12 @@ final class BlockRenderer
             if ($dynamicRoot->nextTag()) $dynamicRoot->setAttribute('data-yk-dynamic-tags', '1');
             $html = $dynamicRoot->getUpdatedHtml();
         }
+        // 文字绑定了站点字段时画布上显示的是站点数据：标记出来，画布双击改为打开设置面板而不是内联改字
+        if ($editMode && DynamicSiteData::bindsText($type, $data)) {
+            $boundRoot = new HtmlTagRewriter($html);
+            if ($boundRoot->nextTag()) $boundRoot->setAttribute('data-yk-bound-text', '1');
+            $html = $boundRoot->getUpdatedHtml();
+        }
         $html = self::applyElementSharedStyles($html, $data, $element);
         if ($element->supportsAurora()) $html = BloxAurora::apply($html, $data);
         if ($element->supportsDesignScale()) $html = self::applyDesignScale($html, $data);

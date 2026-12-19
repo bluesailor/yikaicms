@@ -1417,7 +1417,9 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
     }
     function beginInlineEdit(node, payload, singleLine, keepBreaks) {
         if (!node || traditionalView) return false;
-        if (node.closest('[data-yk-dynamic-tags]') || node.querySelector('[data-yk-dynamic-tags]')) return false;
+        // 动态标签与站点字段绑定的文字都不是原文：返回 false，双击走打开设置面板
+        var dynamicText = '[data-yk-dynamic-tags],[data-yk-bound-text]';
+        if (node.closest(dynamicText) || node.querySelector(dynamicText)) return false;
         if (inlineEdit && inlineEdit.node === node) return true;
         if (inlineEdit) finishInlineEdit(true);
         var state = {

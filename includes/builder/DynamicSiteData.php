@@ -136,6 +136,18 @@ final class DynamicSiteData
         return trim($value) !== '' ? $value : $fallback;
     }
 
+    /**
+     * 元素显示的文字是否来自站点数据绑定（标题/文本看 site_field，按钮看 site_text_field）。
+     * 判定与各元素 render() 一致：只要不是 none 就显示站点数据，data.text 被盖住，不能在画布上内联改字。
+     *
+     * @param array<string,mixed> $data
+     */
+    public static function bindsText(string $type, array $data): bool
+    {
+        $key = ['heading' => 'site_field', 'text' => 'site_field', 'button' => 'site_text_field'][$type] ?? null;
+        return $key !== null && (string) ($data[$key] ?? 'none') !== 'none';
+    }
+
     /** @param array<string,mixed> $data */
     public static function usesBinding(array $data): bool
     {
