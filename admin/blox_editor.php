@@ -1476,6 +1476,8 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
             saveOutcome: "",
             // 失败时的动作归属：发布失败不要显示成"保存失败"
             failedAction: "",
+            // 最近一次草稿保存失败的诊断文本（HTTP 状态、服务器消息、响应摘录、请求大小）；保存成功或重新保存时清空
+            saveFailure: "",
             saving: false,
             cacheClearing: false,
             dirty: false,
@@ -2017,6 +2019,8 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 'saved' => __('blox_saved'),
                 'saveFailed' => __('blox_save_failed'),
                 'saveFailedMsg' => __('blox_save_failed_msg'),
+                'copyDiagnostics' => __('health_info_copy'),
+                'copyDone' => __('blox_copy_done'),
                 'saveStatusFailed' => __('blox_save_status_failed'),
                 'draftSaved' => __('blox_save_status_draft'),
                 'unsaved' => __('blox_dirty'),
@@ -3801,6 +3805,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 var payload = this.documentData();
                 this.saving = true;
                 this.saveOutcome = "";
+                this.saveFailure = "";
                 var body = new URLSearchParams();
                 <?php if ($templateId): ?>
                 body.set("action", "save_draft");
@@ -3827,14 +3832,24 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 body.set("base_revision", this.baseRevision);
                 body.set("_token", this.csrf);
                 // 返回整条 Promise：产品模板「前台预览」要等保存落库后再打开（condition-methods openProductDraftPreview）
+                // 请求体大小进诊断：主机拒收过大请求（413）或 PHP 超出 post_max_size 时，支持人员要靠它判断
+                var requestBytes = body.toString().length;
+                var httpStatus = 0;
                 return fetch(this.endpoint, { method: "POST", body: body })
                     .then(function(r) {
+                        httpStatus = r.status;
                         if (r.status === 409) return { code: 409 };
                         if (self.authExpiredResponse(r)) return { code: "auth" };
                         // 403 是权限/CSRF 拒绝：读出服务器 msg 走失败分支，不当网络错误吞掉
                         if (r.status === 403) return r.json().catch(function() { return { code: 403 }; });
-                        if (!r.ok) throw new Error("Save request failed");
-                        return r.json();
+                        // 非 JSON 的失败页（413、500、PHP 报错）以前只剩一句"保存失败"：留下状态码和响应摘录供复制
+                        return r.text().then(function (text) {
+                            var parsed = null;
+                            try { parsed = JSON.parse(text); } catch (_) { parsed = null; }
+                            if (r.ok && parsed !== null) return parsed;
+                            self.saveFailure = self.saveFailureReport("save", r.status + " " + (r.statusText || ""), parsed && (parsed.msg || parsed.message), text, requestBytes);
+                            throw new Error("HTTP " + r.status + (r.statusText ? " " + r.statusText : ""));
+                        });
                     })
                     .then(function(res) {
                         if (self.handleAuthExpired(res, "save")) return;
@@ -3853,11 +3868,63 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                         } else {
                             self.saveOutcome = "failed";
                             self.failedAction = "save";
+                            self.saveFailure = self.saveFailureReport("save", String(httpStatus), res && (res.message || res.msg), "", requestBytes);
                             self.toast(self.uiText.saveFailedMsg.replace(":msg", (res && (res.message || res.msg)) || ""));
                         }
                     })
-                    .catch(function() { self.saveOutcome = "failed"; self.failedAction = "save"; self.toast(self.uiText.saveFailed); })
+                    .catch(function(error) {
+                        self.saveOutcome = "failed";
+                        self.failedAction = "save";
+                        var reason = error && error.message ? error.message : "";
+                        // 断网 / 跨域拦截等拿不到响应的失败也留一份诊断
+                        if (!self.saveFailure) self.saveFailure = self.saveFailureReport("save", httpStatus ? String(httpStatus) : "-", reason, "", requestBytes);
+                        self.toast(reason ? self.uiText.saveFailedMsg.replace(":msg", reason) : self.uiText.saveFailed, 5000);
+                    })
                     .finally(function() { self.saving = false; });
+            },
+
+            /**
+             * 保存失败的诊断文本（对标 WordPress 7.2「可复制的编辑器错误」）：给技术支持看的固定英文标签，
+             * 不含 CSRF 令牌与文档内容；响应只取去掉标签后的前 600 个字符。
+             */
+            saveFailureReport(action, status, message, responseText, requestBytes) {
+                var excerpt = String(responseText || "").replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+                    .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+                return [
+                    "YikaiCMS <?php echo e(CMS_VERSION); ?> · Blox editor",
+                    "Action: " + action,
+                    "Endpoint: " + String(this.endpoint || "").split("#")[0],
+                    "HTTP status: " + String(status || "-").trim(),
+                    "Message: " + String(message || "-"),
+                    "Response: " + (excerpt || "-"),
+                    "Request size: " + requestBytes + " bytes",
+                    "Time: " + new Date().toISOString(),
+                    "Browser: " + navigator.userAgent,
+                ].join("\n");
+            },
+
+            copySaveFailure() {
+                var self = this;
+                var text = this.saveFailure;
+                if (!text) return;
+                var copied = function () { self.toast(self.uiText.copyDone); };
+                var failed = function () { self.toast(self.recoveryText.copyFailed); };
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    navigator.clipboard.writeText(text).then(copied).catch(failed);
+                    return;
+                }
+                // 非 HTTPS 的后台没有 navigator.clipboard：沿用冲突恢复「复制当前文档」的退路
+                try {
+                    var field = document.createElement("textarea");
+                    field.value = text;
+                    field.style.position = "fixed";
+                    field.style.opacity = "0";
+                    document.body.appendChild(field);
+                    field.select();
+                    var ok = document.execCommand("copy");
+                    field.remove();
+                    if (ok) copied(); else failed();
+                } catch (_) { failed(); }
             },
 
             toast(msg, duration) {

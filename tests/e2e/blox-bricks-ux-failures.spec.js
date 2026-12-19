@@ -61,6 +61,59 @@ test('save failure keeps the failed state, offers inline retry and never advance
   await page.unroute('**/admin/blox_page_api.php*');
 });
 
+test('a non-JSON save failure names the HTTP status and copies diagnostics without the token or content @ci', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-1440', 'desktop-only acceptance');
+  await openPageEditor(page, fixtures.blox_page);
+  await editHeadingText(page, '故障场景一乙');
+
+  // 主机拒收过大请求的真实形状：nginx 的 413 HTML 页（参照 Bricks 2.5.1 的 413、WordPress 7.2 的可复制错误）
+  let rejectNext = true;
+  await page.route('**/admin/blox_page_api.php*', async (route) => {
+    const body = route.request().postData() || '';
+    if (rejectNext && body.includes('action=save_draft')) {
+      rejectNext = false;
+      await route.fulfill({
+        status: 413, contentType: 'text/html',
+        body: '<html><head><title>413 Request Entity Too Large</title><style>body{color:red}</style></head><body><center><h1>413 Request Entity Too Large</h1></center><hr><center>nginx</center></body></html>',
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.evaluate(() => {
+    window.__copiedDiagnostics = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text) => { window.__copiedDiagnostics.push(text); return Promise.resolve(); } } });
+  });
+
+  await page.getByTestId('blox-save').click();
+  await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', 'failed', { timeout: 10000 });
+  await expect(page.getByTestId('blox-toast')).toContainText('HTTP 413');
+  const copy = page.getByTestId('blox-save-diagnostics');
+  await expect(copy).toBeVisible();
+  await expect(copy).toHaveText(/复制诊断信息/);
+  await copy.click();
+  await expect(page.getByTestId('blox-toast')).toHaveText(await app(page, a => a.uiText.copyDone));
+  const copied = await page.evaluate(() => window.__copiedDiagnostics);
+  expect(copied).toHaveLength(1);
+  const report = copied[0];
+  expect(report).toContain('Action: save');
+  expect(report).toContain('HTTP status: 413');
+  expect(report).toContain('Response: 413 Request Entity Too Large 413 Request Entity Too Large nginx');
+  expect(report).toMatch(/Request size: \d{3,} bytes/);
+  expect(report).toContain('/admin/blox_page_api.php');
+  expect(report, '样式表内容不进摘录').not.toContain('color:red');
+  const csrf = await app(page, a => a.csrf);
+  expect(report, '不含 CSRF 令牌').not.toContain(csrf);
+  expect(report, '不含文档内容').not.toContain('故障场景一乙');
+  expect(await app(page, a => JSON.stringify(a.sections).includes('故障场景一乙'))).toBe(true);
+
+  await page.getByTestId('blox-save-retry').click();
+  await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', /saved|published|clean/, { timeout: 10000 });
+  await expect(copy).toBeHidden();
+  expect(await app(page, a => a.saveFailure)).toBe('');
+  await page.unroute('**/admin/blox_page_api.php*');
+});
+
 test('session expiry (real cleared session → login redirect) is reported distinctly and the content stays put @ci', async ({ page, context }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1440', 'desktop-only acceptance');
   await openPageEditor(page, fixtures.blox_page);

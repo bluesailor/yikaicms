@@ -267,6 +267,11 @@ declare(strict_types=1);
                     class="text-xs text-amber-300 underline decoration-dotted underline-offset-2 hover:text-white shrink-0">
                 <?= __('blox_save_retry') ?>
             </button>
+            <button type="button" x-show="saveStatusState() === 'failed' && failedAction === 'save' && saveFailure !== ''" x-cloak
+                    @click="copySaveFailure()" :title="saveFailure" data-testid="blox-save-diagnostics"
+                    class="text-xs text-amber-300 underline decoration-dotted underline-offset-2 hover:text-white shrink-0">
+                <?= e(__('health_info_copy')) ?>
+            </button>
             <span x-show="recoveryStateMessage() !== ''" x-cloak class="text-amber-300" role="status"
                   :title="recoveryStateMessage()" :data-state="recoveryState" data-testid="blox-recovery-state">
                 <i class="ti ti-alert-triangle text-sm" aria-hidden="true"></i>
