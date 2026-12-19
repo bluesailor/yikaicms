@@ -1,7 +1,8 @@
 <?php
 /**
  * 标题画布内联编辑夹具：一个 Blox 页面放多行标题、带空行的标题、带链接的多行标题、单行标题，
- * 以及先在侧栏改字、紧接着在画布内联输入用的 hil-panel。
+ * 以及先在侧栏改字、紧接着在画布内联输入用的 hil-panel，
+ * 绑定站点名称的 hil-bound（画布上不能内联改字）与只绑定链接的 hil-urlbound（仍可内联改字）。
  * seed → {page}；draft <元素 ID> → 草稿里该元素的 data；restore 删除夹具页面。
  */
 
@@ -80,6 +81,8 @@ $json = json_encode([
             $heading('hil-link', ['text' => "Linked first\nLinked second", 'url' => '/contact.html']),
             $heading('hil-single', ['text' => 'Single   spaced heading']),
             $heading('hil-panel', ['text' => 'Panel heading']),
+            $heading('hil-bound', ['text' => 'Static under binding', 'site_field' => 'site_name', 'site_fallback' => 'Bound fallback']),
+            $heading('hil-urlbound', ['text' => 'Link bound heading', 'site_url_field' => 'site_url']),
         ]]],
     ]],
 ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
@@ -88,4 +91,4 @@ BloxFeaturePolicy::asTrustedWrite(static function () use ($page, $json): void {
 });
 cacheClear();
 HtmlCache::invalidate();
-echo json_encode(['page' => $page], JSON_THROW_ON_ERROR) . "\n";
+echo json_encode(['page' => $page, 'siteName' => DynamicSiteData::value('site_name', 'text', 'Bound fallback')], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";

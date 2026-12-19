@@ -165,3 +165,32 @@ test('entering and leaving a multi-line heading without typing changes nothing @
   expect(inlineEdits).toEqual([]);
   expect(await page.evaluate(() => window.Alpine.$data(document.body).dirty)).toBe(false);
 });
+
+// 绑定了站点字段的标题显示的是站点数据：画布上改字只会写进被绑定盖住的静态文字，所以双击改为打开设置面板。
+// 只绑定链接的标题文字仍是静态的，照旧可以内联改字。
+test('a heading bound to a site field opens its settings instead of inline editing @ci', async ({ page }) => {
+  await openPageEditor(page, state.page);
+  const canvas = await frame(page);
+  const bound = canvas.locator('[data-yk-el-id="hil-bound"] h2');
+  await expect(bound).toHaveText(state.siteName);
+  const before = await elementData(page, 'hil-bound');
+  const inlineEdits = [];
+  await page.exposeFunction('__ykBoundInlineEditSeen', (value) => inlineEdits.push(value));
+  await page.evaluate(() => window.addEventListener('message', (event) => {
+    if (event.data && (event.data.ykInlineEdit || event.data.ykInlineSession)) {
+      window.__ykBoundInlineEditSeen(JSON.stringify(event.data));
+    }
+  }));
+
+  await bound.dispatchEvent('dblclick');
+  await page.waitForFunction(() => window.Alpine.$data(document.body).selectedElementId() === 'hil-bound', null, { timeout: 10000 });
+  await expect(bound).not.toHaveAttribute('contenteditable', /.+/);
+  await expect(bound).not.toHaveClass(/yk-inline-editing/);
+  await expect(bound).toHaveText(state.siteName);
+  expect(await elementData(page, 'hil-bound')).toEqual(before);
+  expect(inlineEdits).toEqual([]);
+  expect(await page.evaluate(() => window.Alpine.$data(document.body).dirty)).toBe(false);
+
+  await editInline(page, 'hil-urlbound', ' edited');
+  expect((await elementData(page, 'hil-urlbound')).text).toBe('Link bound heading edited');
+});
