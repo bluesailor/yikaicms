@@ -1244,7 +1244,16 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
                 kind: 'home', path: path, dividerIndex: 0
             });
         });
-    }    function inlineValue(node, format) {
+    }    function inlineValue(node, format, keepBreaks) {
+        if (keepBreaks) {
+            // 标题里的换行在画布上是 <br>：textContent 会把两行粘成一个词。只把 <br> 还原成换行（与面板文本框同义），
+            // 其余空白照旧折叠；不用 innerText，免得类或主题的 text-transform 把大小写写回数据。
+            var copy = node.cloneNode(true);
+            var walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+            for (var text = walker.nextNode(); text; text = walker.nextNode()) text.nodeValue = text.nodeValue.replace(/\s+/g, ' ');
+            copy.querySelectorAll('br').forEach(function (br) { br.replaceWith('\n'); });
+            return String(copy.textContent || '').split('\n').map(function (line) { return line.trim(); }).join('\n').trim();
+        }
         if (format === 'table') return String(node.innerText || '').replace(/\r/g, '');
         if (format === 'plain') {
             return String(node.innerText || '').replace(/\r/g, '')
@@ -1264,7 +1273,7 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
         var type = wrapper ? (wrapper.getAttribute('data-yk-el-type') || '') : '';
         if (type === 'heading') {
             var heading = wrapper.querySelector('h1,h2,h3,h4');
-            return heading ? { node: heading, field: 'text', format: 'text', singleLine: true } : null;
+            return heading ? { node: heading, field: 'text', format: 'text', singleLine: true, keepBreaks: true } : null;
         }
         if (type === 'text') {
             var body = wrapper.firstElementChild;
@@ -1357,7 +1366,7 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
             syncOverlay();
             return;
         }
-        var value = inlineValue(state.node, state.payload.format);
+        var value = inlineValue(state.node, state.payload.format, state.keepBreaks);
         restoreInlineLabel(state.payload);
         syncOverlay();
         if (save && value !== state.originalValue) {
@@ -1367,7 +1376,7 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
             postToEditor({ ykInlineEdit: message });
         }
     }
-    function beginInlineEdit(node, payload, singleLine) {
+    function beginInlineEdit(node, payload, singleLine, keepBreaks) {
         if (!node || traditionalView) return false;
         if (node.closest('[data-yk-dynamic-tags]') || node.querySelector('[data-yk-dynamic-tags]')) return false;
         if (inlineEdit && inlineEdit.node === node) return true;
@@ -1376,7 +1385,8 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
             node: node,
             payload: payload,
             originalHtml: node.innerHTML,
-            originalValue: inlineValue(node, payload.format)
+            keepBreaks: keepBreaks === true,
+            originalValue: inlineValue(node, payload.format, keepBreaks === true)
         };
         if (payload.kind === 'tableCell') {
             state.lastSent = state.originalValue;
@@ -1657,7 +1667,7 @@ html.yk-palette-dragging::-webkit-scrollbar-thumb,html.yk-palette-dragging::-web
         var editable = inlineElementTarget(el);
         if (editable && beginInlineEdit(editable.node, {
             kind: 'element', path: path, field: editable.field, format: editable.format
-        }, editable.singleLine)) {
+        }, editable.singleLine, editable.keepBreaks)) {
             e.stopPropagation();
             return;
         }

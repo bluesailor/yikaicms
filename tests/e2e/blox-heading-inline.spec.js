@@ -1,0 +1,93 @@
+// 标题在画布上内联编辑：面板文本框里的换行在画布上是 <br>，内联改字不能把两行粘成一个词（参照 Bricks 2.5.1
+// 「从面板切到内联时保留标题文字」）。单行标题的行为不变：多余空白照旧折叠，没改字不发修改。
+const { test, expect } = require('./site-diagnostics');
+const { execFileSync } = require('child_process');
+const path = require('path');
+const { openPageEditor, frame } = require('./helpers');
+const { requestForm } = require('./request-form');
+
+const root = path.resolve(__dirname, '../..');
+const fixture = (...args) => execFileSync(process.env.PHP_BINARY || 'php',
+  [path.join(__dirname, 'heading-inline-fixture.php'), ...args], { cwd: root, encoding: 'utf8' }).trim().split('\n').pop();
+
+let state;
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(() => {
+  fixture('restore');
+  state = JSON.parse(fixture('seed'));
+});
+test.afterAll(() => fixture('restore'));
+test.beforeEach(async ({}, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'canvas inline editing baseline');
+  test.setTimeout(120000);
+});
+
+const elementData = (page, id) => page.evaluate((target) => {
+  const app = window.Alpine.$data(document.body);
+  let found = null;
+  const visit = (elements) => (elements || []).forEach((el) => {
+    if (el.id === target) found = el.data;
+    visit(el.data && el.data.children);
+  });
+  app.sections.forEach((section) => (section.columns || []).forEach((column) => visit(column.elements)));
+  return JSON.parse(JSON.stringify(found));
+}, id);
+
+// 画布 iframe 用 CSS zoom 适配宽度，坐标双击会被误判遮挡：直接派发 dblclick，再在可编辑节点里打字。
+async function editInline(page, id, typed, commit = 'Enter') {
+  const canvas = await frame(page);
+  const node = canvas.locator(`[data-yk-el-id="${id}"] :is(h2, h3)`).first();
+  await expect(async () => {
+    await node.dispatchEvent('dblclick');
+    await expect(node).toHaveAttribute('contenteditable', 'plaintext-only', { timeout: 1000 });
+  }).toPass({ timeout: 10000 });
+  if (typed) {
+    await node.press('Control+End');
+    await page.keyboard.type(typed);
+  }
+  await node.press(commit);
+  await expect(node).not.toHaveAttribute('contenteditable', /.+/);
+}
+
+test('inline edits keep the line breaks of multi-line headings and save them @ci', async ({ page }) => {
+  await openPageEditor(page, state.page);
+  const canvas = await frame(page);
+  await expect(canvas.locator('[data-yk-el-id="hil-multi"] h2 br')).toHaveCount(1);
+
+  await editInline(page, 'hil-multi', ' edited');
+  expect((await elementData(page, 'hil-multi')).text).toBe('First line\nSecond line edited');
+  await editInline(page, 'hil-blank', ' edited');
+  expect((await elementData(page, 'hil-blank')).text).toBe('Top line\n\nBottom line edited');
+  await editInline(page, 'hil-link', ' edited');
+  expect((await elementData(page, 'hil-link')).text).toBe('Linked first\nLinked second edited');
+  // 重绘后画布仍是两行
+  await expect(canvas.locator('[data-yk-el-id="hil-multi"] h2 br')).toHaveCount(1);
+  await expect(canvas.locator('[data-yk-el-id="hil-multi"] h2')).toContainText('Second line edited');
+
+  // 单行标题：多余空白照旧折叠
+  await editInline(page, 'hil-single', ' edited');
+  expect((await elementData(page, 'hil-single')).text).toBe('Single spaced heading edited');
+
+  const saved = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/admin/blox_page_api.php')
+    && requestForm(response.request()).get('action') === 'save_draft');
+  await page.getByTestId('blox-save').click();
+  expect((await (await saved).json()).code).toBe(0);
+  expect(JSON.parse(fixture('draft', 'hil-multi')).text).toBe('First line\nSecond line edited');
+  expect(JSON.parse(fixture('draft', 'hil-blank')).text).toBe('Top line\n\nBottom line edited');
+  expect(JSON.parse(fixture('draft', 'hil-link'))).toMatchObject({ text: 'Linked first\nLinked second edited', url: '/contact.html' });
+});
+
+test('entering and leaving a multi-line heading without typing changes nothing @ci', async ({ page }) => {
+  await openPageEditor(page, state.page);
+  const before = await elementData(page, 'hil-multi');
+  const inlineEdits = [];
+  await page.exposeFunction('__ykInlineEditSeen', (value) => inlineEdits.push(value));
+  await page.evaluate(() => window.addEventListener('message', (event) => {
+    if (event.data && event.data.ykInlineEdit) window.__ykInlineEditSeen(JSON.stringify(event.data.ykInlineEdit));
+  }));
+  await editInline(page, 'hil-multi', '', 'Enter');
+  await editInline(page, 'hil-multi', '', 'Escape');
+  expect(await elementData(page, 'hil-multi')).toEqual(before);
+  expect(inlineEdits).toEqual([]);
+  expect(await page.evaluate(() => window.Alpine.$data(document.body).dirty)).toBe(false);
+});
