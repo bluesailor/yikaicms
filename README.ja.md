@@ -1,4 +1,4 @@
-# YikaiCMS v2.4.1
+# YikaiCMS v2.4.2
 
 > **企業サイト・海外向けサイトのための軽量 PHP CMS** · ソース公開・商用無料
 
@@ -32,7 +32,7 @@ YikaiCMS は、軽量・多言語・ビジュアル編集に対応した企業�
 
 ## 3 分でインストール
 
-1. フルパッケージ [yikaicms-v2.4.1.zip](https://github.com/bluesailor/yikaicms/releases/download/v2.4.1/yikaicms-v2.4.1.zip)（チェックサム [yikaicms-v2.4.1.sha256](https://github.com/bluesailor/yikaicms/releases/download/v2.4.1/yikaicms-v2.4.1.sha256)）をダウンロードし、展開してサイトのルートディレクトリにアップロードします（サブディレクトリにも置けます）。
+1. フルパッケージ [yikaicms-v2.4.2.zip](https://github.com/bluesailor/yikaicms/releases/download/v2.4.2/yikaicms-v2.4.2.zip)（チェックサム [yikaicms-v2.4.2.sha256](https://github.com/bluesailor/yikaicms/releases/download/v2.4.2/yikaicms-v2.4.2.sha256)）をダウンロードし、展開してサイトのルートディレクトリにアップロードします（サブディレクトリにも置けます）。
 2. サイトのルートディレクトリ（インストーラーが `installed.lock` を書き込みます）と `/config/`、`/uploads/`、`/storage/` を書き込み可能にし、ブラウザで `http://あなたのドメイン/install/` を開いて、ウィザードに沿って MySQL か SQLite を選びインストールします。
 3. URL リライトを設定します（aaPanel：サイト → 設定 → URL リライトに `include /www/wwwroot/<サイトのディレクトリ>/deploy/nginx-baota.conf;` の 1 行を追加）。
 4. 管理画面にログインし、「サイト設定ガイド」で 40 種類以上の業種別サイトテンプレート（中国語・日本語・英語）から 1 つを選んでインポートするか、デモ内容をそのまま編集して始めます。
@@ -146,7 +146,7 @@ YikaiCMS は、軽量・多言語・ビジュアル編集に対応した企業�
 
 ### 1. ダウンロードと配置
 
-- フルインストールパッケージ：[yikaicms-v2.4.1.zip](https://github.com/bluesailor/yikaicms/releases/download/v2.4.1/yikaicms-v2.4.1.zip)。リリースノートは [v2.4.1 Release](https://github.com/bluesailor/yikaicms/releases/tag/v2.4.1) を参照してください。各バージョンに `.sha256` チェックサムファイルが付いており、過去のバージョンは [Releases](https://github.com/bluesailor/yikaicms/releases) にあります。
+- フルインストールパッケージ：[yikaicms-v2.4.2.zip](https://github.com/bluesailor/yikaicms/releases/download/v2.4.2/yikaicms-v2.4.2.zip)。リリースノートは [v2.4.2 Release](https://github.com/bluesailor/yikaicms/releases/tag/v2.4.2) を参照してください。各バージョンに `.sha256` チェックサムファイルが付いており、過去のバージョンは [Releases](https://github.com/bluesailor/yikaicms/releases) にあります。
 - インストール済みのサイトは、管理画面の「システム保守 → システムアップグレード」からオンラインでアップグレードでき、手動でダウンロードする必要はありません。
 - 開発者はリポジトリを直接クローンすることもできます：`git clone https://github.com/bluesailor/yikaicms.git`
 

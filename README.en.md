@@ -1,4 +1,4 @@
-# YikaiCMS v2.4.1
+# YikaiCMS v2.4.2
 
 > **A lightweight PHP CMS for business and export websites** · Source available, free for commercial use
 
@@ -32,7 +32,7 @@ Large online shops and community forums are not what it is built for.
 
 ## Install in 3 minutes
 
-1. Download the full package [yikaicms-v2.4.1.zip](https://github.com/bluesailor/yikaicms/releases/download/v2.4.1/yikaicms-v2.4.1.zip) (checksum: [yikaicms-v2.4.1.sha256](https://github.com/bluesailor/yikaicms/releases/download/v2.4.1/yikaicms-v2.4.1.sha256)), unzip it and upload it to your web root (a subdirectory also works).
+1. Download the full package [yikaicms-v2.4.2.zip](https://github.com/bluesailor/yikaicms/releases/download/v2.4.2/yikaicms-v2.4.2.zip) (checksum: [yikaicms-v2.4.2.sha256](https://github.com/bluesailor/yikaicms/releases/download/v2.4.2/yikaicms-v2.4.2.sha256)), unzip it and upload it to your web root (a subdirectory also works).
 2. Make sure the site root (the installer writes `installed.lock` there), `/config/`, `/uploads/` and `/storage/` are writable, open `http://your-domain/install/` in a browser and follow the wizard, choosing MySQL or SQLite.
 3. Set up URL rewriting (aaPanel: Website → Settings → URL rewrite, add the line `include /www/wwwroot/<your-site-directory>/deploy/nginx-baota.conf;`).
 4. Sign in to the admin and pick one of 40+ industry whole-site templates (Chinese, Japanese and English) in **Site setup**, or start by editing the demo content.
@@ -146,7 +146,7 @@ Download: [panel.yikai.cn](https://panel.yikai.cn) (Windows 10 / 11 x64, Chinese
 
 ### 1. Download and deploy
 
-- Full package: [yikaicms-v2.4.1.zip](https://github.com/bluesailor/yikaicms/releases/download/v2.4.1/yikaicms-v2.4.1.zip); release notes in the [v2.4.1 release](https://github.com/bluesailor/yikaicms/releases/tag/v2.4.1). Each release comes with a `.sha256` checksum file; older versions are under [Releases](https://github.com/bluesailor/yikaicms/releases).
+- Full package: [yikaicms-v2.4.2.zip](https://github.com/bluesailor/yikaicms/releases/download/v2.4.2/yikaicms-v2.4.2.zip); release notes in the [v2.4.2 release](https://github.com/bluesailor/yikaicms/releases/tag/v2.4.2). Each release comes with a `.sha256` checksum file; older versions are under [Releases](https://github.com/bluesailor/yikaicms/releases).
 - Installed sites can upgrade online from **Maintenance → System upgrade** in the admin, with no manual download.
 - Developers can also clone the repository: `git clone https://github.com/bluesailor/yikaicms.git`
 
