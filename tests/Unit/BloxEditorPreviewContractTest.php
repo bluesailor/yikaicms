@@ -887,7 +887,15 @@ final class BloxEditorPreviewContractTest extends TestCase
             $this->assertStringContainsString($token, $canvas, "inline edit token {$token} missing");
         }
         $this->assertStringContainsString('this.sections[si].settings[data.field] = data.value;', $editor);
-        $this->assertStringContainsString('el.data.text = data.value;', $editor);
+        // 侧栏改完立刻内联：提交按开始时画布上的文字（base）合并，内联期间暂停画布重绘、必要时把最新文字送给画布
+        $this->assertStringContainsString('el.data.text = this.mergeInlineText(el, data);', $editor);
+        $this->assertStringContainsString('this.previewClient().hold();', $editor);
+        $this->assertStringContainsString('this.previewClient().release();', $editor);
+        $this->assertStringContainsString('ykInlineSync:', $editor);
+        $this->assertStringContainsString('message.base = state.originalValue;', $canvas);
+        $this->assertStringContainsString('postToEditor({ ykInlineSession: session });', $canvas);
+        $this->assertStringContainsString('postToEditor({ ykInlineSession: { active: false } });', $canvas);
+        $this->assertStringContainsString('applyInlineSync(d.ykInlineSync);', $canvas);
         $this->assertStringContainsString('el.data.html = this.plainTextHtml(data.value);', $editor);
         $this->assertStringContainsString('escapeHtml', $editor);
         $this->assertStringContainsString('if (data.kind !== "element" || typeof data.path !== "string") return;', $editor);
