@@ -6,6 +6,7 @@
 #   bash tools/premerge-check.sh --full     # 强制全跑（含后台冒烟与升级 e2e）
 #   bash tools/premerge-check.sh --quick    # 只跑单测 + Psalm + i18n（不起服务器）
 #   bash tools/premerge-check.sh --full --browser  # 另跑编辑器核心与产品导入的浏览器回归（约 9 分钟；也可设 PREMERGE_BROWSER=1）
+#   bash tools/premerge-check.sh --full --mysql-ai # 另起一次性严格模式 MySQL 跑 AI 提案冒烟（约 2 分钟；也可设 PREMERGE_MYSQL_AI=1）
 #
 # 设计目标：把「每次手工重建命令序列」变成一行。脚本只负责**可靠地执行**，
 # 判断（Psalm 幻影、要不要人工过前台）交给人/skill。
@@ -30,11 +31,13 @@ fi
 
 MODE="auto"
 BROWSER="${PREMERGE_BROWSER:-0}"
+MYSQL_AI="${PREMERGE_MYSQL_AI:-0}"
 for arg in "$@"; do
     case "$arg" in
         --full)    MODE="full" ;;
         --quick)   MODE="quick" ;;
         --browser) BROWSER="1" ;;
+        --mysql-ai) MYSQL_AI="1" ;;
         *)         echo "未知参数：$arg"; exit 2 ;;
     esac
 done
@@ -281,6 +284,42 @@ if [ "$MODE" = "full" ]; then
     fi
 else
     echo "[+] 关键页查询次数 —— ${D}跳过（--full 时跑）${X}"
+fi
+
+# ───── 严格模式 MySQL 的 AI 提案冒烟（可选：--full 加 --mysql-ai 或 PREMERGE_MYSQL_AI=1）─────
+# 2.4.1 的 operation 列是 varchar(10)，STRICT_TRANS_TABLES 下写不进 product_update（1406），客户端只看到「暂不可用」，
+# 任何门禁都没发现。脚本自起一次性 MySQL（默认 D:\yikai\soft\mysql\5.7，PREMERGE_MYSQL_HOME 可改；端口
+# PREMERGE_MYSQL_AI_PORT，默认 33127）和一次性站点，建、应用、撤销三类提案后全部删除。需要 Windows PowerShell 与 node。
+# 默认不跑；CI 不跑。
+win_path() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"
+    elif command -v wslpath >/dev/null 2>&1; then wslpath -w "$1"
+    else printf '%s' "$1"; fi
+}
+echo ""
+if [ "$MYSQL_AI" = "1" ] && [ "$MODE" = "full" ]; then
+    echo "[+] 严格模式 MySQL：AI 提案建、应用、撤销"
+    PS_BIN="$(command -v powershell.exe || command -v powershell || true)"
+    if [ -z "$PS_BIN" ] || ! command -v node >/dev/null 2>&1; then
+        fail "严格模式 MySQL AI 提案：缺 Windows PowerShell 或 node"
+    else
+        MYSQL_AI_DIR="$ROOT_DIR/test-results/premerge-mysql-ai-$$"
+        mkdir -p "$MYSQL_AI_DIR"
+        MYSQL_AI_ARGS=(-NoProfile -ExecutionPolicy Bypass -File "$(win_path "$ROOT_DIR/tests/e2e/run-ai-proposals-mysql.ps1")"
+            -OutDir "$(win_path "$MYSQL_AI_DIR")" -Php "$(php -r 'echo PHP_BINARY;')")
+        [ -n "${PREMERGE_MYSQL_HOME:-}" ] && MYSQL_AI_ARGS+=(-MysqlHome "$PREMERGE_MYSQL_HOME")
+        [ -n "${PREMERGE_MYSQL_AI_PORT:-}" ] && MYSQL_AI_ARGS+=(-Port "$PREMERGE_MYSQL_AI_PORT")
+        if "$PS_BIN" "${MYSQL_AI_ARGS[@]}" >"$MYSQL_AI_DIR.log" 2>&1; then
+            pass "严格模式 MySQL AI 提案（$(grep -oE '"cases":\{"passed":[0-9]+,"failed":[0-9]+\}' "$MYSQL_AI_DIR.log" | tail -1)）"
+        else
+            fail "严格模式 MySQL AI 提案（日志 $MYSQL_AI_DIR.log，证据 $MYSQL_AI_DIR）"
+            grep -E '^FAIL |"passed":|Error|throw|Missing|unavailable' "$MYSQL_AI_DIR.log" | head -12 | sed 's/^/      /'
+        fi
+    fi
+elif [ "$MYSQL_AI" = "1" ]; then
+    echo "[+] 严格模式 MySQL AI 提案 —— ${D}跳过（只随 --full 跑）${X}"
+else
+    echo "[+] 严格模式 MySQL AI 提案 —— ${D}跳过（--full --mysql-ai 时跑，约 2 分钟）${X}"
 fi
 
 # ───── 浏览器回归（可选：--browser 或 PREMERGE_BROWSER=1；2.1.1 路线图 §5.8 第 3 项）─────
