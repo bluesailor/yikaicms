@@ -90,6 +90,11 @@ final class DeliveryChecklistTest extends TestCase
         $pass = DeliveryChecklist::summarizeRun([['id' => 'php', 'status' => 'good']], ['issues' => [], 'scanned' => 3], 1800000000);
         $check = self::byKey(DeliveryChecklist::evaluate(self::facts(), ['accept' => [], 'run' => $pass])['check']);
         self::assertSame(['done', 'done'], [$check['health']['status'], $check['content']['status']]);
+
+        // 2.4.3：没查完的结果不能显示成「通过」
+        $partial = DeliveryChecklist::summarizeRun([], ['issues' => [], 'scanned' => 1000, 'limited' => true], 1800000000);
+        $check = self::byKey(DeliveryChecklist::evaluate(self::facts(), ['accept' => [], 'run' => $partial])['check']);
+        self::assertSame(['warn', 'dlv_content_counts_limited'], [$check['content']['status'], $check['content']['detail']]);
     }
 
     public function testConfirmationsAreRecordedRevokedAndRestricted(): void

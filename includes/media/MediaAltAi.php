@@ -13,6 +13,8 @@ final class MediaAltAi
     private const TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
     private const MAX_BYTES = 4194304;
     public const MAX_ALT = 300;
+    /** 异常代码：图片本身用不了（文件不在、格式不对、太大），还没有调用 AI */
+    public const IMAGE_UNUSABLE = 1;
 
     /**
      * 给一张图生成替代文字（不保存）。失败抛出给站长看的消息。
@@ -51,16 +53,18 @@ final class MediaAltAi
     }
 
     /**
-     * 还没有替代文字的图片（新的在前）。
+     * 还没有替代文字的图片（新的在前）。$beforeId > 0 时只取比它更早的：批量补写按这个往下走，
+     * 失败的图留在原处，不会一直挡在最前面（2.4.3）。
      *
      * @return list<int>
      */
-    public static function missingIds(int $limit = 0): array
+    public static function missingIds(int $limit = 0, int $beforeId = 0): array
     {
         $sql = 'SELECT m.id FROM ' . DB_PREFIX . 'media m LEFT JOIN ' . DB_PREFIX
             . "metas x ON x.owner_type = 'media' AND x.owner_id = m.id AND x.meta_key = 'alt'"
             . " WHERE m.type = 'image' AND m.mime IN ('" . implode("','", self::TYPES) . "')"
-            . " AND (x.meta_value IS NULL OR x.meta_value = '') ORDER BY m.id DESC"
+            . " AND (x.meta_value IS NULL OR x.meta_value = '')"
+            . ($beforeId > 0 ? ' AND m.id < ' . $beforeId : '') . ' ORDER BY m.id DESC'
             . ($limit > 0 ? ' LIMIT ' . $limit : '');
         return array_map(static fn (array $row): int => (int) $row['id'], db()->fetchAll($sql));
     }
@@ -85,12 +89,12 @@ final class MediaAltAi
     {
         $media = db()->fetchOne('SELECT path, mime FROM ' . DB_PREFIX . 'media WHERE id = ?', [$mediaId]);
         if (!$media || !in_array((string) $media['mime'], self::TYPES, true)) {
-            throw new RuntimeException(__('media_alt_ai_unsupported'));
+            throw new RuntimeException(__('media_alt_ai_unsupported'), self::IMAGE_UNUSABLE);
         }
         $uploads = realpath(ROOT_PATH . '/uploads');
         $file = realpath(ROOT_PATH . '/' . ltrim((string) $media['path'], '/'));
         if ($uploads === false || $file === false || !str_starts_with($file, $uploads . DIRECTORY_SEPARATOR) || !is_file($file)) {
-            throw new RuntimeException(__('media_alt_ai_unsupported'));
+            throw new RuntimeException(__('media_alt_ai_unsupported'), self::IMAGE_UNUSABLE);
         }
         if (function_exists('_thumbnailPath')) {
             $medium = _thumbnailPath($file, 'medium');
@@ -99,7 +103,7 @@ final class MediaAltAi
             }
         }
         if (filesize($file) > self::MAX_BYTES) {
-            throw new RuntimeException(__('media_alt_ai_too_large'));
+            throw new RuntimeException(__('media_alt_ai_too_large'), self::IMAGE_UNUSABLE);
         }
         $mime = function_exists('mime_content_type') ? (string) mime_content_type($file) : (string) $media['mime'];
         return ['bytes' => (string) file_get_contents($file), 'mime' => in_array($mime, self::TYPES, true) ? $mime : (string) $media['mime']];

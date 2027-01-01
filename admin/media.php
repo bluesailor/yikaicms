@@ -1006,25 +1006,37 @@ async function aiFillAlt(button) {
     const t = <?php echo json_encode([
         'confirm' => __('media_alt_ai_confirm'), 'progress' => __('media_alt_ai_progress'),
         'done' => __('media_alt_ai_done'), 'stopped' => __('media_alt_ai_stopped'),
+        'partial' => __('media_alt_ai_partial'),
     ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG); ?>;
     const missing = parseInt(button.dataset.missing || '0', 10);
     if (!missing || !confirm(t.confirm.replace(':n', missing))) return;
     const label = button.querySelector('span');
     const idle = label.textContent;
     button.disabled = true;
-    let done = 0;
+    let done = 0, skipped = 0, before = 0, failedBatches = 0, lastError = '';
     try {
         for (;;) {
             const fd = new FormData();
             fd.append('action', 'generate_alt_batch');
+            if (before) fd.append('before', before);
             const data = await (await fetch((window.YK_BASE || '') + '/admin/api_ai.php', { method: 'POST', body: fd })).json();
             if (!data.success) throw new Error(data.error || '');
             done += Object.keys(data.done || {}).length;
             label.textContent = t.progress.replace(':done', done).replace(':left', data.remaining);
-            if (data.stop) throw new Error(Object.values(data.failed || {})[0] || '');
-            if (!data.remaining) break;
+            const errors = Object.values(data.failed || {});
+            skipped += errors.length;
+            lastError = errors[0] || lastError;
+            // 跳过失败的图继续往下；连续两批都是 AI 报错才停（模型不支持图片、额度用完）
+            failedBatches = data.stop ? failedBatches + 1 : 0;
+            if (failedBatches >= 2) throw new Error(lastError);
+            if (!data.more) break;
+            before = data.next;
         }
-        showMessage(t.done.replace(':done', done));
+        if (skipped) {
+            showMessage(t.partial.replace(':done', done).replace(':failed', skipped).replace(':error', lastError), done ? 'success' : 'error');
+        } else {
+            showMessage(t.done.replace(':done', done));
+        }
         setTimeout(() => location.reload(), 900);
     } catch (err) {
         showMessage(t.stopped.replace(':error', err.message), 'error');

@@ -58,6 +58,8 @@ final class MediaAltAiTest extends TestCase
             db()->execute("INSERT INTO media (path, url, mime, type) VALUES ('uploads/a.pdf', '/uploads/a.pdf', 'application/pdf', 'file')");
             db()->execute("INSERT INTO metas (owner_type, owner_id, meta_key, meta_value) VALUES ('media', 2, 'alt', '已有')");
             self::assertSame([1], MediaAltAi::missingIds(), '已有替代文字的、非图片的不算');
+            self::assertSame([], MediaAltAi::missingIds(3, 1), '批量只往更早的图片走，失败的不会再挡在前面');
+            self::assertSame([1], MediaAltAi::missingIds(3, 2));
 
             $ai = new class extends AiService {
                 public array $seen = [];
