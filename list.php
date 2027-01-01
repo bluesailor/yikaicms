@@ -91,6 +91,10 @@ $_request = [
     'sort'      => is_scalar($_GET['sort'] ?? '') ? trim((string) ($_GET['sort'] ?? '')) : '',
 ];
 $_vars = ListRouter::dispatch($channel['type'])->prepare($channel, $_request);
+if (!empty($_vars['notFound'])) {
+    header('HTTP/1.1 404 Not Found');
+    render404(__('error_channel_not_found'));
+}
 if (($previewDownload = adminDraftPreviewRow('downloads')) !== null) {
     $_vars['downloads'] = [$previewDownload];
     $_vars['total'] = 1;
@@ -659,9 +663,9 @@ $horizRootChannel = $channel;
         <?php /* 产品顶栏模式：全宽4列网格 */ ?>
         <?php if (!empty($contents)): ?>
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            <?php foreach ($contents as $item): ?>
+            <?php foreach (array_values($contents) as $cardPosition => $item): ?>
             <?php require theme_path('partials/product-card.php'); ?>
-            <?php endforeach; ?>
+            <?php endforeach; unset($cardPosition); ?>
         </div>
         <?php else: ?>
         <div class="text-center py-16 text-gray-500 bg-white rounded-lg">

@@ -269,9 +269,9 @@ $productCatalogGridClass = [
 
                 <?php if (!empty($contents)): ?>
                 <div class="<?php echo $productCatalogGridClass; ?>">
-                    <?php foreach ($contents as $item): ?>
+                    <?php foreach (array_values($contents) as $cardPosition => $item): ?>
                     <?php require theme_path('partials/product-card.php'); ?>
-                    <?php endforeach; ?>
+                    <?php endforeach; unset($cardPosition); ?>
                 </div>
                 <?php else: ?>
                 <div class="text-center py-16 text-gray-500 bg-white rounded-lg">

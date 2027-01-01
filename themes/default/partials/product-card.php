@@ -5,6 +5,7 @@
  * Expected variables:
  * @var array $item - Product data with title, cover, is_new, is_hot, is_recommend, model, price
  * @var bool $isProductType - Whether the current channel is a product type
+ * @var int|null $cardPosition - 在主列表里的位置（0 起）：首屏的几张不延迟加载；相关产品等其它位置不传
  *
  * 2.4.0：产品卡片可带「询价」按钮（product_inquiry_cta.php）。按钮与卡片链接是兄弟元素，外面包一层卡片外框；
  * 没有按钮时（非产品、开关关闭、站点没有询价表单）输出与以前逐字节相同。
@@ -18,7 +19,7 @@ if ($cardInquiryUrl !== '') {
 <a href="<?php echo $isProductType ? productUrl($item) : contentUrl($item); ?>" class="<?php echo $cardInquiryUrl !== '' ? 'yk-card-link group relative block' : 'group bg-white rounded-lg overflow-hidden shadow hover:shadow-lg transition relative'; ?>">
     <div class="aspect-[4/3] overflow-hidden relative">
         <?php if ($item['cover']): ?>
-        <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw'); ?> alt="<?php echo e($item['title']); ?>"
+        <img <?php echo isset($cardPosition) && $cardPosition < 4 ? ($cardPosition === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="eager"') : 'loading="lazy"'; ?> decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw'); ?> alt="<?php echo e($item['title']); ?>"
              class="w-full h-full object-cover group-hover:scale-110 transition duration-500">
         <?php else: ?>
         <div class="w-full h-full bg-gray-200 flex items-center justify-center text-gray-400">

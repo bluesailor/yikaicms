@@ -41,7 +41,7 @@ const N1_SLACK = 4;
  * 首页 / 英文首页 525 KB 17 个、单页 518 KB 11 个、产品 379 KB 12 个、产品列表 316 KB 9 个，其余 304 KB 8 个。
  */
 const ASSET_BUDGET = [
-    'home' => [604, 20], 'home-en' => [604, 20], 'page' => [596, 13], 'product' => [436, 14], 'product-list' => [364, 11],
+    'home' => [604, 20], 'home-en' => [604, 20], 'page' => [360, 12], 'product' => [436, 14], 'product-list' => [364, 11],
     'news-list' => [350, 10], 'article' => [350, 10], 'case-list' => [350, 10], 'search' => [350, 10],
     'product-list-spec' => [364, 11], 'product-list-spec-tag' => [364, 11], 'product-list-tag' => [364, 11],
     'plain-cards' => [350, 10], 'component-cards' => [350, 10], 'pinned-cards' => [350, 10], 'nested-cards' => [350, 10],
@@ -116,6 +116,12 @@ if ($argv[1] === "seed") {
     foreach ($copy("contents", $article, "qb-article-", 30) as $id) for ($k = 1; $k <= 6; $k++) setMeta("content", $id, "qb_field_" . $k, "v" . $k);
     foreach ($copy("contents", $case, "qb-case-", 30) as $id) for ($k = 1; $k <= 6; $k++) setMeta("content", $id, "qb_field_" . $k, "v" . $k);
     $qbProducts = $copy("products", $product, "qb-product-", 30);
+    // 2.4.3：40 个分类、两级——分类多不能让每页多出几十条查询（此前一个分类一条）
+    $qbParent = 0;
+    for ($i = 1; $i <= 40; $i++) {
+        $id = (int) db()->insert("product_categories", ["parent_id" => $i % 4 === 1 ? 0 : $qbParent, "name" => "QB category " . $i, "slug" => "qb-category-" . $i, "lang" => "zh-CN", "status" => 1, "sort_order" => $i]);
+        if ($i % 4 === 1) $qbParent = $id;
+    }
     foreach ($qbProducts as $id) for ($k = 1; $k <= 6; $k++) setMeta("product", $id, "qb_field_" . $k, "v" . $k);
     // 2.3.4：四个可筛选参数（选项、数值、范围、是否），30 个产品都有值；一个标签、一个品牌供组合筛选
     require_once ROOT_PATH . "/includes/ProductSpecs.php";
