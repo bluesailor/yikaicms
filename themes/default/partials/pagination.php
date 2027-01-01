@@ -19,25 +19,25 @@ $pagerLink = 'inline-flex items-center justify-center min-h-11 yk-default-pager_
 ?>
 <nav class="yk-default-pager mt-8 flex flex-wrap items-center justify-center gap-2" aria-label="<?php echo e(__('blox_dynamic_pagination_label')); ?>" data-catalog-pagination>
     <?php if ($page > 1): ?>
-    <a href="<?php echo $pageUrl($page - 1); ?>" rel="prev" class="<?php echo $pagerLink; ?>"><?php echo __('list_prev_page'); ?></a>
+    <a href="<?php echo e($pageUrl($page - 1)); ?>" rel="prev" class="<?php echo $pagerLink; ?>"><?php echo __('list_prev_page'); ?></a>
     <?php endif; ?>
     <?php if ($pagerStart > 1): ?>
-    <a href="<?php echo $pageUrl(1); ?>" class="<?php echo $pagerLink; ?>">1</a>
+    <a href="<?php echo e($pageUrl(1)); ?>" class="<?php echo $pagerLink; ?>">1</a>
     <?php if ($pagerStart > 2): ?><span class="px-1 text-gray-500" aria-hidden="true">&hellip;</span><?php endif; ?>
     <?php endif; ?>
     <?php for ($i = $pagerStart; $i <= $pagerEnd; $i++): ?>
     <?php if ($i === (int) $page): ?>
     <span class="inline-flex items-center justify-center min-h-11 yk-default-pager__item px-3 border rounded bg-primary text-white border-primary font-medium" aria-current="page"><?php echo $i; ?></span>
     <?php else: ?>
-    <a href="<?php echo $pageUrl($i); ?>" class="<?php echo $pagerLink; ?>"><?php echo $i; ?></a>
+    <a href="<?php echo e($pageUrl($i)); ?>" class="<?php echo $pagerLink; ?>"><?php echo $i; ?></a>
     <?php endif; ?>
     <?php endfor; ?>
     <?php if ($pagerEnd < $totalPages): ?>
     <?php if ($pagerEnd < $totalPages - 1): ?><span class="px-1 text-gray-500" aria-hidden="true">&hellip;</span><?php endif; ?>
-    <a href="<?php echo $pageUrl($totalPages); ?>" class="<?php echo $pagerLink; ?>"><?php echo $totalPages; ?></a>
+    <a href="<?php echo e($pageUrl($totalPages)); ?>" class="<?php echo $pagerLink; ?>"><?php echo $totalPages; ?></a>
     <?php endif; ?>
     <?php if ($page < $totalPages): ?>
-    <a href="<?php echo $pageUrl($page + 1); ?>" rel="next" class="<?php echo $pagerLink; ?>"><?php echo __('list_next_page'); ?></a>
+    <a href="<?php echo e($pageUrl($page + 1)); ?>" rel="next" class="<?php echo $pagerLink; ?>"><?php echo __('list_next_page'); ?></a>
     <?php endif; ?>
 </nav>
 <?php endif; ?>

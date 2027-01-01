@@ -64,7 +64,7 @@ $productCardRadiusStyle = ($hChannel['is_product'] ?? false) && class_exists('Ho
                     echo productCardInquiryStyles() . '<div class="product-item u-card yk-card-with-inquiry"' . $homeCardAttrs . '>';
                 }
             ?>
-            <a href="<?php echo productUrl($item); ?>" class="<?php echo $homeInquiryUrl !== '' ? 'yk-card-link block group' : 'product-item block u-card group'; ?>"<?php echo $homeInquiryUrl !== '' ? '' : $homeCardAttrs; ?>>
+            <a href="<?php echo e(productUrl($item)); ?>" class="<?php echo $homeInquiryUrl !== '' ? 'yk-card-link block group' : 'product-item block u-card group'; ?>"<?php echo $homeInquiryUrl !== '' ? '' : $homeCardAttrs; ?>>
                 <div class="<?php echo e(trim('relative overflow-hidden ' . $productFrame['frameClass'])); ?>"<?php echo $productFrame['frameStyle'] !== '' ? ' style="' . e($productFrame['frameStyle']) . '"' : ''; ?>>
                     <?php if ($item['cover']): ?>
                     <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw'); ?> alt="<?php echo e($item['title']); ?>" class="w-full <?php echo e($productFrame['imgClass']); ?> group-hover:scale-110 transition duration-500"<?php echo $productFrame['imgStyle'] !== '' ? ' style="' . e($productFrame['imgStyle']) . '"' : ''; ?>>
