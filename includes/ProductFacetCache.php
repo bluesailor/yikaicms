@@ -19,6 +19,7 @@ final class ProductFacetCache
     /** 测试用：换一个目录 */
     private static ?string $directory = null;
 
+    /** @psalm-suppress PossiblyUnusedMethod 只供测试调用 */
     public static function useDirectory(?string $directory): void
     {
         self::$directory = $directory;

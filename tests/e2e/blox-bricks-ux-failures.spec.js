@@ -125,8 +125,8 @@ test('a rejected publish explains itself, and document requests are not percent-
   await page.route('**/admin/blox_page_api.php*', async (route) => {
     const request = route.request();
     const form = requestForm(request);
-    if (form.has('blocks_data')) {
-      sent.push({ action: form.get('action'), type: request.headers()['content-type'] || '', bytes: request.postDataBuffer().length,
+    if (form.get('action') === 'publish') {
+      sent.push({ type: request.headers()['content-type'] || '', bytes: request.postDataBuffer().length,
         document: form.get('blocks_data') });
     }
     if (rejectNext && form.get('action') === 'publish') {
