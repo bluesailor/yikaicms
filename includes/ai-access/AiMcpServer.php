@@ -27,7 +27,6 @@ final class AiMcpServer
         . 'Products: propose summary, description and SEO text for unpublished products (product_content_propose); titles, models, specifications, prices and status are read-only. '
         . 'For pages and products send the base_revision you read; if the content changed, read it again. '
         . 'Only the tools your token allows are listed. Reuse the same idempotency_key when retrying a submission.';
-    private const SERVER_INFO = ['name' => 'yikaicms', 'version' => '2.2.0'];
 
     /** 每次请求的协议观测（不含凭据/正文），供入口写诊断日志。 @var array<string,mixed> */
     public array $trace = [];
@@ -116,7 +115,7 @@ final class AiMcpServer
         $meta = is_array($params['_meta'] ?? null) ? $params['_meta'] : [];
 
         // 每个已认证请求都计入令牌的读取额度；提案另有更严的额度。
-        $kind = $method === 'tools/call' && ($params['name'] ?? null) === 'article_draft_propose' ? 'propose' : 'read';
+        $kind = $method === 'tools/call' && in_array($params['name'] ?? null, AiAccessAuthContext::PROPOSAL_TOOLS, true) ? 'propose' : 'read';
         try {
             $limit = $kind === 'propose' ? AiAccessThrottle::PROPOSE_PER_MINUTE : AiAccessThrottle::READ_PER_MINUTE;
             if ($this->throttle !== null && !$this->throttle->hit('token:' . $context->tokenId . ':' . $kind, $limit, $this->clock())) return $this->limited($id);
@@ -130,6 +129,12 @@ final class AiMcpServer
         }
         if (array_key_exists(self::META_VERSION, $meta)) return $this->modern($id, $method, $params, $meta, $headers, $context);
         return $this->legacy($id, $method, $params, $headers, $context);
+    }
+
+    /** @return array{name:string,version:string} */
+    private static function serverInfo(): array
+    {
+        return ['name' => 'yikaicms', 'version' => defined('CMS_VERSION') ? (string) CMS_VERSION : 'dev'];
     }
 
     /** @param array<string,mixed> $params @param array<string,mixed> $meta @param array<string,string> $headers */
@@ -160,7 +165,7 @@ final class AiMcpServer
         if ($result === null) return $this->reply(404, self::error($id, -32601, 'Method not found'));
         if ($result instanceof AiMcpProtocolError) return $this->reply(200, self::error($id, $result->getCode(), $result->getMessage()));
         $result['resultType'] = 'complete';
-        $result['_meta'] = ['io.modelcontextprotocol/serverInfo' => self::SERVER_INFO];
+        $result['_meta'] = ['io.modelcontextprotocol/serverInfo' => self::serverInfo()];
         return $this->result($id, $result);
     }
 
@@ -174,7 +179,7 @@ final class AiMcpServer
             $this->trace['client'] = self::clientInfo($params['clientInfo'] ?? null);
             // 客户端请求的版本受支持则回同一版本，否则回本端最新旧版本，由客户端决定是否断开。不发 Mcp-Session-Id。
             $version = is_string($requested) && in_array($requested, self::LEGACY, true) ? $requested : self::LEGACY[0];
-            return $this->result($id, ['protocolVersion' => $version, 'capabilities' => ['tools' => (object) []], 'serverInfo' => self::SERVER_INFO,
+            return $this->result($id, ['protocolVersion' => $version, 'capabilities' => ['tools' => (object) []], 'serverInfo' => self::serverInfo(),
                 'instructions' => self::INSTRUCTIONS]);
         }
         // 握手之后的请求必须带协商好的版本头；缺头不按 2025-03-26 猜测，直接拒绝。

@@ -167,11 +167,18 @@ if ($argv[1] === "seed") {
         $key = (int) $row["translation_group_id"] ?: (int) $row["id"];
         ProductSpecValues::replace($key, "zh-CN", [ProductSpecValues::entry("material", "", "ss304"), ProductSpecValues::entry("length", "", "", "", (string) (10 + $i), (string) (10 + $i))]);
     }
+    // 没有分类的产品（2.4.2 及之前在站点地图与 hreflang 里都成了 /product/0.html）：有别名、没别名各一个，前者有英文译文
+    $loose = [];
+    foreach (["zh" => ["zh-CN", "matrix-loose"], "plain" => ["zh-CN", ""], "en" => ["en", "matrix-loose-en"]] as $name => [$rowLang, $slug]) {
+        $id = (int) db()->insert("products", array_merge($copyProduct, ["slug" => $slug, "title" => "Matrix loose " . $name, "lang" => $rowLang, "category_id" => 0, "translation_group_id" => 0]));
+        db()->update("products", ["translation_group_id" => $name === "en" ? $loose["zh"] : $id], "id = ?", [$id]);
+        $loose[$name] = $id;
+    }
     settingModel()->set("catalog_product_page_size", "6");
     settingModel()->set("html_cache_enabled", "0");
     settingModel()->rotateHtmlCacheGeneration();
     echo json_encode(["a" => (int) $a["id"], "aSlug" => $a["slug"], "defaultA" => $defaultA, "b" => (int) $b["id"], "bSlug" => $b["slug"],
-        "defaultB" => contentDefaultPrettyUrl($b), "cSlug" => $c["slug"]], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        "defaultB" => contentDefaultPrettyUrl($b), "cSlug" => $c["slug"], "loose" => $loose], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 } elseif ($argv[1] === "configure") {
     [$mode, $lang, $enHost] = [$argv[3], $argv[4], $argv[5] ?? ""];
     settingModel()->set("url_mode", $mode);
@@ -311,6 +318,28 @@ try {
             preg_match_all('#<loc>([^<]+)</loc>#', $sm['body'], $enLocs);
             $off = array_filter(array_map('html_entity_decode', $enLocs[1]), static fn(string $u): bool => !str_starts_with($u, 'http://' . $enHost . $B . '/'));
             $check($enLocs[1] !== [] && $off === [], "$label language-domain sitemap lists only its own host", implode(' ', array_slice($off, 0, 3)));
+        }
+
+        // 5b. 没有分类的产品：各有自己的网址，站点地图与 canonical 一致，打开的就是这个产品
+        $zhOnly = $combo['lang'] === 'single';
+        $enRoot = $combo['lang'] === 'domain' ? 'http://' . $enHost . $B : $mainOrigin . $B . '/en';
+        $looseUrls = $combo['mode'] === 'pretty'
+            ? ['zh' => $mainOrigin . $B . '/product/' . $s['loose']['zh'] . '.html', 'plain' => $mainOrigin . $B . '/product/' . $s['loose']['plain'] . '.html', 'en' => $enRoot . '/product/' . $s['loose']['en'] . '.html']
+            : ['zh' => $mainOrigin . $B . '/index.php?yk_route=product&slug=matrix-loose', 'plain' => $mainOrigin . $B . '/index.php?yk_route=product&id=' . $s['loose']['plain'],
+                'en' => $mainOrigin . $B . '/index.php?yk_route=product&slug=matrix-loose-en&lang=en'];
+        $allLocs = $combo['lang'] === 'domain' ? array_merge($locs, array_map('html_entity_decode', $enLocs[1])) : $locs;
+        $zero = array_values(array_filter($allLocs, static fn(string $u): bool => preg_match('#/product/0\.html$|[?&]id=0(?:&|$)#', $u) === 1));
+        $check($zero === [], "$label sitemap has no product address with ID 0", implode(' ', $zero));
+        foreach ($looseUrls as $name => $expected) {
+            if ($name === 'en' && $zhOnly) continue;
+            $check(in_array($expected, $allLocs, true), "$label sitemap lists uncategorised product '$name'", $expected);
+            $r = $get($expected);
+            $check($r['status'] === 200 && str_contains($r['body'], 'Matrix loose ' . $name), "$label uncategorised product '$name' opens directly", $expected . ' → ' . $r['status'] . ' ' . $r['location']);
+            $check($canonicalOf($r['body']) === $expected, "$label uncategorised product '$name' canonical equals its sitemap address", $canonicalOf($r['body']));
+            if ($zhOnly || $name === 'plain') continue;
+            preg_match_all('/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/i', $r['body'], $alts, PREG_SET_ORDER);
+            $targets = array_map('html_entity_decode', array_column($alts, 2, 1));
+            $check(($targets['zh-CN'] ?? '') === $looseUrls['zh'] && ($targets['en'] ?? '') === $looseUrls['en'], "$label uncategorised product '$name' hreflang points at both versions", json_encode($targets, JSON_UNESCAPED_SLASHES));
         }
 
         // 6. 回收站内容不可访问

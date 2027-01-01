@@ -19,6 +19,7 @@ require_once ROOT_PATH . '/includes/functions.php';
 require_once ROOT_PATH . '/admin/includes/auth.php';
 
 checkLogin();
+rejectOversizedPost();
 
 $advancedBloxEnabled = bloxAdvancedFeaturesEnabled();
 if (!bloxPageEditorEnabled()) {

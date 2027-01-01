@@ -207,6 +207,7 @@ final class ProductImportWorkerTest extends TestCase
     {
         $first = $this->queue();
         $this->worker()->drain(30);
+        db()->execute('UPDATE products SET updated_at = updated_at - 3600');
         $flat = (array) db()->fetchOne("SELECT * FROM products WHERE title = 'Flat washer DIN125'");
 
         $this->manifest([['key' => 'A1', 'title' => 'Flat washer DIN125 zinc', 'category' => 'washer-flat', 'cover' => 'flat.png', 'model' => 'DIN125-Zn']]);
@@ -233,7 +234,8 @@ final class ProductImportWorkerTest extends TestCase
 
         $this->worker()->undo($second);
         $after = (array) db()->fetchOne('SELECT * FROM products WHERE id = ?', [(int) $flat['id']]);
-        self::assertSame(['Flat washer DIN125', 'DIN125'], [$after['title'], $after['model']], '撤销恢复到这次导入之前');
+        self::assertSame(['Flat washer DIN125', 'DIN125', (int) $flat['updated_at']], [$after['title'], $after['model'], (int) $after['updated_at']],
+            '撤销恢复到这次导入之前，修改时间也是（续跑写了第二次，不算有人改过）');
         self::assertSame([], $this->load($second)['undo_conflicts']);
         self::assertSame('done', $this->load($first)['status']);
     }

@@ -57,8 +57,8 @@ test('translation work center covers four content types and matches what visitor
     for (const variant of ['live', 'draft']) {
       const response = await visitor.request.get(`/list.php?id=${seeded.listChannel}&cat=${seeded.categories[variant].slug}`);
       const html = await response.text();
-      // 停用的分类对访客不存在：地址按「没有这个分类」处理（列出全部产品），不出现分类名
-      expect([variant, response.status(), html.includes(seeded.categories[variant].name)]).toEqual([variant, 200, variant === 'live']);
+      // 2.4.3：停用分类和不存在的分类都返回 404，不能回退到全部产品或显示草稿名称。
+      expect([variant, response.status(), html.includes(seeded.categories[variant].name)]).toEqual([variant, variant === 'live' ? 200 : 404, variant === 'live']);
     }
 
     // 缺译文：下一步是去原文的编辑页翻译；「有缺失」筛选能筛出它

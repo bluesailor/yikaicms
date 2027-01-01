@@ -42,8 +42,10 @@ final class BloxSaveStatusR1ContractTest extends TestCase
 
     public function testAllFourSubmitFlowsDetectSessionExpiry(): void
     {
-        self::assertGreaterThanOrEqual(4, substr_count(self::$editor, 'self.authExpiredResponse(r)'),
-            '保存/页面发布/首页动作/模板发布都要识别登录过期');
+        // 2.4.3：页面发布 / 首页动作 / 模板发布共用 readPublishResponse，由它识别登录过期；保存走自己的分支
+        self::assertStringContainsString('if (self.authExpiredResponse(r)) return { code: "auth" };', self::$editor);
+        self::assertMatchesRegularExpression('/readPublishResponse\(r, action, requestBytes\) \{\s*var self = this;\s*if \(this\.authExpiredResponse\(r\)\) return \{ code: "auth" \};/', self::$editor);
+        self::assertSame(3, substr_count(self::$editor, 'return self.readPublishResponse(r, '), '页面发布/首页动作/模板发布都要识别登录过期');
         self::assertGreaterThanOrEqual(4, substr_count(self::$editor, 'self.handleAuthExpired(res,'));
         // 收尾任务 4 的契约更新：过期只认 401 或跳到登录页；403（权限/CSRF）走普通失败分支，
         // 细则见 BloxAuthExpiredContractTest。

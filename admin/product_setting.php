@@ -54,6 +54,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     settingModel()->set('currency_symbol' . $_sfx, mb_substr($_sym, 0, 8));
     settingModel()->set('currency_decimals' . $_sfx, $_dec);
+    // 2.4.3：币种代码只给结构化数据用；「自定义」= 空，按符号判断，判断不出就不提供价格数据
+    $_code = strtoupper(trim((string) ($_POST['currency_code'] ?? '')));
+    settingModel()->set('currency_code' . $_sfx, in_array($_code, array_column(commonCurrencies(), 'code'), true) ? $_code : '');
 
     adminLog('setting', 'update', '更新产品设置');
     success();
@@ -63,6 +66,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $_curSfx     = $_viewLang === $_defaultLang ? '' : ('_' . $_viewLang);
 $_curSymbol  = (string) config('currency_symbol' . $_curSfx, '');
 $_curDecimal = (string) config('currency_decimals' . $_curSfx, '');
+// 下拉里选中哪一项：存过代码用代码；没存过的按符号认，「$」这类有歧义的不替站长选
+$_curCode    = (string) config('currency_code' . $_curSfx, '');
+if ($_curCode === '' && $_curSymbol !== '') $_curCode = currencyCodeForSymbol($_curSymbol, $_viewLang);
 
 $pageTitle = __('psetting_title');
 $currentMenu = 'product_setting';
@@ -202,13 +208,13 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
                     <div>
                         <label class="block text-sm text-gray-600 mb-1"><?php echo e(__('psetting_currency_pick')); ?></label>
-                        <select id="currencyPick" class="w-full border rounded px-4 py-2">
+                        <select id="currencyPick" name="currency_code" class="w-full border rounded px-4 py-2">
                             <option value=""><?php echo e(__('psetting_currency_custom')); ?></option>
                             <?php foreach (commonCurrencies() as $_c): ?>
                             <option value="<?php echo e($_c['code']); ?>"
                                     data-symbol="<?php echo e($_c['symbol']); ?>"
                                     data-decimals="<?php echo (int) $_c['decimals']; ?>"
-                                    <?php echo $_curSymbol !== '' && $_curSymbol === $_c['symbol'] && (string) $_curDecimal === (string) $_c['decimals'] ? 'selected' : ''; ?>>
+                                    <?php echo $_curCode === $_c['code'] ? 'selected' : ''; ?>>
                                 <?php echo e($_c['code'] . ' · ' . __($_c['name_key']) . ' · ' . $_c['symbol']); ?>
                             </option>
                             <?php endforeach; ?>
@@ -226,6 +232,7 @@ require_once ROOT_PATH . '/admin/includes/product_nav.php';
                     </div>
                 </div>
                 <p class="text-xs text-gray-400 mt-2"><?php echo e(__('psetting_currency_pick_tip')); ?></p>
+                <p class="text-xs text-gray-400 mt-1"><?php echo e(__('psetting_currency_code_tip')); ?></p>
                 <p class="text-xs text-gray-400 mt-1"><?php echo e(__('psetting_currency_preview')); ?>
                     <span class="font-medium text-gray-700" id="currencyPreview"><?php echo formatPrice(1234.5); ?></span></p>
                 <script>

@@ -54,3 +54,51 @@ function commonCurrencies(): array
         ['code' => 'ZAR', 'symbol' => 'R',  'decimals' => 2, 'name_key' => 'cur_zar'],
     ];
 }
+
+/**
+ * 当前语言的价格用哪种货币（ISO 4217 代码）；认不出返回 ''。
+ *
+ * 优先用产品设置里选的货币（currency_code，与符号一样按语言分设）。没选过的站按实际显示的符号判断，
+ * 只认不会有歧义的情况：「¥」要结合内容语言（中文 = 人民币、日文 = 日元），「$」可能是十几种货币，不猜。
+ */
+function siteCurrencyCode(): string
+{
+    $lang = siteLang();
+    $default = (string) config('site_lang', 'zh-CN');
+    $suffix = $lang === $default ? '' : '_' . $lang;
+    $known = array_column(commonCurrencies(), 'code');
+    $saved = strtoupper(trim((string) config('currency_code' . $suffix, '')));
+    if (in_array($saved, $known, true)) return $saved;
+
+    // 这种语言没有单独设过符号，显示的就是默认语言的符号：代码也跟着默认语言
+    $ownSymbol = trim((string) config('currency_symbol_' . $lang, ''));
+    $baseSymbol = trim((string) config('currency_symbol', ''));
+    if ($ownSymbol === '' && $baseSymbol !== '') {
+        $base = strtoupper(trim((string) config('currency_code', '')));
+        if (in_array($base, $known, true)) return $base;
+    }
+    $symbol = $ownSymbol !== '' ? $ownSymbol : $baseSymbol;
+    if ($symbol === '') $symbol = __('currency_symbol');
+    return currencyCodeForSymbol($symbol, $lang);
+}
+
+/** 符号 + 语言 → 货币代码；有歧义或不认识返回 ''。 */
+function currencyCodeForSymbol(string $symbol, string $lang): string
+{
+    $symbol = trim($symbol);
+    $upper = strtoupper($symbol);
+    $matches = [];
+    foreach (commonCurrencies() as $currency) {
+        if ($upper === $currency['code']) return $currency['code'];
+        if ($symbol === $currency['symbol']) $matches[] = $currency['code'];
+    }
+    if (in_array($symbol, ['¥', '￥'], true)) {
+        return match (true) {
+            $lang === 'zh-CN' => 'CNY',
+            $lang === 'ja' => 'JPY',
+            default => '',
+        };
+    }
+    if (in_array($symbol, ['$', 'R'], true)) return '';
+    return count($matches) === 1 ? $matches[0] : '';
+}

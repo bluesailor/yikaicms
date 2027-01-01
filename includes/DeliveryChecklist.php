@@ -187,8 +187,8 @@ final class DeliveryChecklist
             $item('health', 'dlv_health', !$ran ? 'unknown' : ((int) ($health['critical'] ?? 0) > 0 ? 'fail' : ((int) ($health['recommended'] ?? 0) > 0 ? 'warn' : 'done')),
                 '/admin/site_health.php', $ran ? 'dlv_health_counts' : 'dlv_not_run',
                 ['critical' => (string) (int) ($health['critical'] ?? 0), 'recommended' => (string) (int) ($health['recommended'] ?? 0)]),
-            $item('content', 'dlv_content', !$ran ? 'unknown' : ((int) ($content['error'] ?? 0) > 0 ? 'fail' : ((int) ($content['review'] ?? 0) > 0 ? 'warn' : 'done')),
-                '/admin/site_content_check.php?scan=1', $ran ? 'dlv_content_counts' : 'dlv_not_run',
+            $item('content', 'dlv_content', !$ran ? 'unknown' : ((int) ($content['error'] ?? 0) > 0 ? 'fail' : ((int) ($content['review'] ?? 0) > 0 || !empty($content['limited']) ? 'warn' : 'done')),
+                '/admin/site_content_check.php?scan=1', $ran ? (!empty($content['limited']) ? 'dlv_content_counts_limited' : 'dlv_content_counts') : 'dlv_not_run',
                 ['error' => (string) (int) ($content['error'] ?? 0), 'review' => (string) (int) ($content['review'] ?? 0), 'scanned' => (string) (int) ($content['scanned'] ?? 0)]),
         ];
 

@@ -236,7 +236,7 @@ async function run() {
         const coalClient = new global.BloxPreviewClient({
             endpoint: "/preview",
             csrf: "token",
-            delay: 30,
+            delay: 200, // well above Windows timer granularity (~16 ms per wait), so the checks below do not race the clock
             quickDelay: 1,
             getFrame: function () { return coalFrame; },
             getHost: function () { return { scrollLeft: 0, scrollTop: 0 }; },
@@ -271,7 +271,7 @@ async function run() {
             assert.deepEqual(settledEvents, [], "not settled while newer edits are queued");
             await wait(10);
             assert.equal(coalRequests.length, 1, "right after a full reload the long delay applies");
-            await wait(50);
+            await wait(300);
             assert.equal(coalRequests.length, 2, "the queued edits go out in one request");
             assert.equal(coalRequests[1].request.body.get("blocks_data"), '[{"id":"v2"}]', "carrying the latest document");
 

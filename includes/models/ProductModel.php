@@ -196,6 +196,22 @@ class ProductModel extends Model
     }
 
     /**
+     * 筛选面板的全部统计：只取决于分类、语言与可筛选参数的定义，与访客选了什么无关。前台经 ProductFacetCache 复用。
+     *
+     * @param array<string,array<string,mixed>> $specDefs
+     * @return array{brands:list<array<string,mixed>>,tags:array<string,list<array<string,mixed>>>,price:array<string,float>,specs:array<string,mixed>}
+     */
+    public function facets(int $categoryId, array $specDefs): array
+    {
+        return [
+            'brands' => $this->facetBrands($categoryId),
+            'tags' => $this->facetTagGroups($categoryId),
+            'price' => $this->facetPriceRange($categoryId),
+            'specs' => $specDefs !== [] ? $this->facetSpecs($categoryId, $specDefs) : ['options' => [], 'bounds' => []],
+        ];
+    }
+
+    /**
      * 筛选面板的结构化参数数据（设计 §7.2，D7：只按当前分类与语言统计，不随其他已选条件缩小）。
      * 两条查询：选项 / 是否每个值的产品数（一条分组查询），数值 / 范围的上下界（一条）。没有可筛选参数时不查。
      *
@@ -223,7 +239,8 @@ class ProductModel extends Model
         $base = "v.lang = '' AND p.status = 1 AND p.deleted_at IS NULL{$catSql}";
         if ($keyed !== []) {
             $ph = implode(',', array_fill(0, count($keyed), '?'));
-            $rows = db()->fetchAll("SELECT v.def_id, v.value_key, COUNT(DISTINCT p.id) AS cnt {$from}
+            // COUNT(*) 就是产品数：uk_spec_value 保证一个产品的同一个值只有一行
+            $rows = db()->fetchAll("SELECT v.def_id, v.value_key, COUNT(*) AS cnt {$from}
                 WHERE v.def_id IN ({$ph}) AND {$base} GROUP BY v.def_id, v.value_key", array_merge($keyed, $catParams));
             foreach ($rows as $row) $out['options'][(int) $row['def_id']][(string) $row['value_key']] = (int) $row['cnt'];
         }
@@ -288,10 +305,14 @@ class ProductModel extends Model
         return $groups;
     }
 
-    /** 当前分类下在售产品的价格区间 [min,max]（无价格时返回 [0,0]）。 */
+    /** 当前分类、当前语言下在售产品的价格区间 [min,max]（无价格时返回 [0,0]）。 */
     public function facetPriceRange(int $categoryId = 0): array
     {
         [$catSql, $params] = $this->facetCategoryClause($categoryId);
+        if ($this->facetLangEnabled()) {
+            $catSql .= ' AND p.lang = ?';
+            $params[] = siteLang();
+        }
         $row = db()->fetchOne(
             "SELECT MIN(p.price) AS lo, MAX(p.price) AS hi
                FROM {$this->tableName()} p

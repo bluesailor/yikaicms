@@ -99,7 +99,7 @@ switch ($action) {
         if ($siteDesc) $systemAll .= "网站定位：{$siteDesc}。";
         if ($industry) $systemAll .= "所属行业：{$industry}。";
         if ($audience) $systemAll .= "目标读者：{$audience}。";
-        $systemAll .= "写作风格：{$styleDesc}。用中文撰写。";
+        $systemAll .= "写作风格：{$styleDesc}。用主题所用的语言撰写；补充要求里指定了语言时以补充要求为准。";
 
         $allPrompt = "根据以下主题，生成一篇完整的企业网站文章，输出 JSON 格式：\n\n";
         $allPrompt .= "主题：{$topic}\n";
@@ -151,7 +151,9 @@ switch ($action) {
         if ($industry) $systemParts[] = "所属行业：{$industry}。";
         if ($audience) $systemParts[] = "目标读者：{$audience}。";
         $systemParts[] = "写作风格：{$styleDesc}。";
-        $systemParts[] = "请用中文撰写。";
+        $systemParts[] = $action === 'generate_article'
+            ? '用主题所用的语言撰写；补充要求里指定了语言时以补充要求为准。'
+            : '用原文所用的语言撰写；补充要求里指定了语言时以补充要求为准。';
         $system = implode('', $systemParts);
 
         // 构建用户提示词
@@ -219,19 +221,25 @@ switch ($action) {
             }
             $done = [];
             $failed = [];
-            foreach (MediaAltAi::missingIds(3) as $mediaId) {
+            $aiFailures = 0;
+            // before：只处理比它更早的图片。失败的留在原处，不再每批都从它们开始、把后面的全挡住（2.4.3）
+            $ids = MediaAltAi::missingIds(3, max(0, (int) ($_POST['before'] ?? 0)));
+            foreach ($ids as $mediaId) {
                 try {
                     $done[$mediaId] = MediaAltAi::generateAndSave($mediaId, $ai);
                 } catch (Throwable $e) {
                     $failed[$mediaId] = $e->getMessage();
+                    if ($e->getCode() !== MediaAltAi::IMAGE_UNUSABLE) $aiFailures++;
                 }
             }
             if ($done !== []) {
                 adminLog('media', 'ai_alt', 'AI 生成替代文字：' . implode(',', array_keys($done)));
             }
-            // 一批全失败就停（多半是模型不支持图片或额度用完），不再循环
+            // stop：这一批没有一张成功，而且 AI 报了错（多半是模型不支持图片或额度用完）；连续两批如此页面就不再继续
+            $next = $ids === [] ? 0 : min($ids);
             echo json_encode(['success' => true, 'done' => $done, 'failed' => $failed, 'remaining' => MediaAltAi::missingCount(),
-                'stop' => $done === [] && $failed !== []], JSON_UNESCAPED_UNICODE);
+                'next' => $next, 'more' => $next > 0 && MediaAltAi::missingIds(1, $next) !== [],
+                'stop' => $done === [] && $aiFailures > 0], JSON_UNESCAPED_UNICODE);
         } catch (Throwable $e) {
             echo json_encode(['success' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
         }
@@ -250,7 +258,7 @@ switch ($action) {
         $input = mb_substr($text, 0, 2000);
         $result = $ai->chat(
             "请为以下内容生成一段 SEO 友好的摘要（50-120字）：\n\n{$input}\n\n要求：纯文本，不要 HTML 标签，不要引号包裹。",
-            "你是 SEO 内容优化专家。用中文输出。"
+            "你是 SEO 内容优化专家。摘要用原文所用的语言写，不要翻译成其他语言。"
         );
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
         break;
@@ -263,7 +271,7 @@ switch ($action) {
 
         $result = $ai->chat(
             "分析以下内容，输出 JSON 格式的 SEO 优化建议：\n\n{$text}\n\n要求输出格式：\n{\"seo_title\": \"优化后的标题（不超过60字符）\", \"seo_keywords\": \"关键词1,关键词2,关键词3（3-5个）\", \"seo_description\": \"SEO 描述（120-160字符）\"}\n\n只输出 JSON，不要其他内容。",
-            "你是 SEO 优化专家。用中文输出。"
+            "你是 SEO 优化专家。标题、关键词和描述都用原文所用的语言写，不要翻译成其他语言。"
         );
 
         if ($result['success']) {

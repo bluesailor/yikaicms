@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/includes/SitemapXml.php';
 
 // 检查是否启用（在页面缓存之前：关掉后不能再从缓存里吐旧文件）
 if (config('seo_sitemap_enabled', '1') !== '1') {
@@ -36,16 +37,33 @@ function sitemapLastmod(mixed ...$timestamps): string
     return '';
 }
 
+/** 分卷号不存在 */
+function sitemapNotFound(): never
+{
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit;
+}
+
+/** 文章、产品各自最多列多少条：只为防止内存耗尽 */
+const SITEMAP_MAX_ROWS = 100000;
+$sitemapPage = max(0, getInt('page'));
+
 // 缓存（使用后台配置的缓存时间）
 $sitemapTtl = (int)config('seo_sitemap_ttl', 600);
 // 语言域名模式下每个主机各有一份 sitemap（只列本主机上的语言），缓存按主机分开
 $sitemapCacheKey = LanguageDomains::active() ? 'sitemap_xml_' . md5(LanguageDomains::currentOrigin()) : 'sitemap_xml';
-// 带上页面缓存代号：内容、网址登记或设置一改代号就换，站点地图随之重建（此前要等 TTL 过期）
-$sitemapCacheKey .= '_' . substr(md5(settingModel()->htmlCacheGeneration()), 0, 12);
-$cached = cacheGet($sitemapCacheKey);
-if ($cached !== null) {
-    echo $cached;
+// 页面缓存代号存在缓存内容里：内容、网址登记或设置一改代号就换，站点地图随之重建；键固定，改多少次都只占一份文件
+$sitemapGeneration = settingModel()->htmlCacheGeneration();
+$cached = cacheGet($sitemapCacheKey . '_p' . $sitemapPage);
+if (is_array($cached) && ($cached['generation'] ?? null) === $sitemapGeneration && is_string($cached['xml'] ?? null)) {
+    echo $cached['xml'];
     exit;
+}
+if ($sitemapPage > 1) {
+    // 总卷数已知时，不存在的分卷号直接 404，不为它重建整份站点地图
+    $sitemapHead = cacheGet($sitemapCacheKey . '_p0');
+    if (is_array($sitemapHead) && ($sitemapHead['generation'] ?? null) === $sitemapGeneration && $sitemapPage > (int) ($sitemapHead['pages'] ?? 1)) sitemapNotFound();
 }
 
 $siteUrl = siteBaseUrl();
@@ -82,6 +100,35 @@ $urls[] = [
     'changefreq' => 'daily',
     'priority'   => '1.0',
 ];
+// 其它语言的首页（2.4.3）；语言域名上只有自己这一种语言，它的首页就是上面那条
+if (LanguageDomains::currentLanguage() === null) {
+    foreach ($sitemapLangs as $homeLang) {
+        if ((string) $homeLang === (string) config('site_lang', 'zh-CN')) continue;
+        $homeUrl = langUrl('/', (string) $homeLang);
+        $urls[] = [
+            'loc'        => preg_match('#^https?://#i', $homeUrl) === 1 ? $homeUrl : $siteUrl . $homeUrl,
+            'changefreq' => 'daily',
+            'priority'   => '0.9',
+        ];
+    }
+}
+
+// 封面：站内路径补域名，完整地址原样
+$sitemapImage = static fn(string $cover): string => preg_match('#^https?://#i', $cover) === 1 ? $cover : $siteUrl . $cover;
+/**
+ * 分批读出全部行（按 id 倒序翻页），大站也不会一次把整张表读进内存。
+ * @return Generator<int,array<string,mixed>>
+ */
+$sitemapRows = static function (string $select, string $alias, array $params): Generator {
+    $last = 0;
+    for ($read = 0; $read < SITEMAP_MAX_ROWS; $read += count($rows)) {
+        $before = $last > 0 ? " AND {$alias}.id < ?" : '';
+        $rows = db()->fetchAll($select . $before . " ORDER BY {$alias}.id DESC LIMIT 1000", $last > 0 ? array_merge($params, [$last]) : $params);
+        foreach ($rows as $row) yield $row;
+        if (count($rows) < 1000) return;
+        $last = (int) end($rows)['id'];
+    }
+};
 
 // 栏目页
 $channels = channelModel()->getTree();
@@ -92,39 +139,31 @@ $sitemapRedirects = static function (array $channel): bool {
     if ($type === 'url') return trim((string) ($channel['redirect_url'] ?? '')) !== '';
     return $type === 'auto' && channelModel()->getByParent((int) $channel['id'], true) !== [];
 };
-foreach ($channels as $channel) {
-    if ($channel['type'] === 'link') continue;
-    if ($sitemapLangs !== [] && !in_array((string) ($channel['lang'] ?? ''), $sitemapLangs, true)) continue;
-    if (!$sitemapRedirects($channel)) $urls[] = [
-        'loc'        => $sitemapLoc('channel', $channel, channelUrl($channel)),
-        'lastmod'    => sitemapLastmod($channel['updated_at'] ?? null, $channel['created_at'] ?? null),
-        'changefreq' => 'weekly',
-        'priority'   => '0.8',
-    ];
-    // 子栏目
-    if (!empty($channel['children'])) {
-        foreach ($channel['children'] as $child) {
-            if ($child['type'] === 'link' || $sitemapRedirects($child)) continue;
-            $urls[] = [
-                'loc'        => $sitemapLoc('channel', $child, channelUrl($child)),
-                'lastmod'    => sitemapLastmod($child['updated_at'] ?? null, $child['created_at'] ?? null),
-                'changefreq' => 'weekly',
-                'priority'   => '0.7',
-            ];
-        }
+$sitemapAddChannels = static function (array $items, int $level) use (&$sitemapAddChannels, &$urls, $sitemapLangs, $sitemapRedirects, $sitemapLoc): void {
+    foreach ($items as $channel) {
+        if ($sitemapLangs !== [] && !in_array((string) ($channel['lang'] ?? ''), $sitemapLangs, true)) continue;
+        // 链接型栏目本身不是页面，但它下面的栏目是
+        if ($channel['type'] !== 'link' && !$sitemapRedirects($channel)) $urls[] = [
+            'loc'        => $sitemapLoc('channel', $channel, channelUrl($channel)),
+            'lastmod'    => sitemapLastmod($channel['updated_at'] ?? null, $channel['created_at'] ?? null),
+            'changefreq' => 'weekly',
+            'priority'   => $level === 0 ? '0.8' : '0.7',
+        ];
+        // 子栏目：2.4.3 起不限层级（此前只到第二级）
+        $sitemapAddChannels((array) ($channel['children'] ?? []), $level + 1);
     }
-}
+};
+$sitemapAddChannels($channels, 0);
 
 // 文章/案例/下载/招聘等内容
-$contents = db()->fetchAll(
+$contents = $sitemapRows(
     // c.type 必须选出来，否则 contentUrl() 认不出文章，提交给搜索引擎的就是 404 地址
     "SELECT c.id, c.lang, c.title, c.slug, c.type, c.cover, c.publish_time, c.updated_at,
             ch.slug as channel_slug, ch.type as channel_type
      FROM " . DB_PREFIX . "contents c
      LEFT JOIN " . DB_PREFIX . "channels ch ON c.channel_id = ch.id
-     WHERE c.status = 1 AND c.deleted_at IS NULL" . $sitemapLangCond('c.lang') . "
-     ORDER BY c.publish_time DESC
-     LIMIT 5000",
+     WHERE c.status = 1 AND c.deleted_at IS NULL" . $sitemapLangCond('c.lang'),
+    'c',
     $sitemapLangParams
 );
 
@@ -136,20 +175,19 @@ foreach ($contents as $content) {
         'priority'   => '0.6',
     ];
     if (!empty($content['cover'])) {
-        $url['image'] = $siteUrl . $content['cover'];
+        $url['image'] = $sitemapImage((string) $content['cover']);
     }
     $urls[] = $url;
 }
 
 // 产品
-$products = db()->fetchAll(
+$products = $sitemapRows(
     "SELECT p.id, p.lang, p.title, p.slug, p.cover, p.created_at, p.updated_at,
             pc.slug as category_slug
      FROM " . DB_PREFIX . "products p
      LEFT JOIN " . DB_PREFIX . "product_categories pc ON p.category_id = pc.id
-     WHERE p.status = 1 AND p.deleted_at IS NULL" . $sitemapLangCond('p.lang') . "
-     ORDER BY p.updated_at DESC, p.id DESC
-     LIMIT 5000",
+     WHERE p.status = 1 AND p.deleted_at IS NULL" . $sitemapLangCond('p.lang'),
+    'p',
     $sitemapLangParams
 );
 
@@ -161,7 +199,7 @@ foreach ($products as $product) {
         'priority'   => '0.6',
     ];
     if (!empty($product['cover'])) {
-        $url['image'] = $siteUrl . $product['cover'];
+        $url['image'] = $sitemapImage((string) $product['cover']);
     }
     $urls[] = $url;
 }
@@ -186,30 +224,13 @@ if (productRouteModel()->available()) {
 
 $urls = apply_filters('sitemap_urls', $urls);
 
-// 生成 XML
-$xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-$xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"' . "\n";
-$xml .= '        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">' . "\n";
+// 动态网址模式下没有伪静态，分卷只能用真实文件名
+$documents = SitemapXml::documents($urls, $siteUrl . (isDynamicUrlMode() ? '/sitemap.php' : '/sitemap.xml'));
 
-foreach ($urls as $url) {
-    $xml .= "  <url>\n";
-    $xml .= "    <loc>" . htmlspecialchars($url['loc'], ENT_XML1, 'UTF-8') . "</loc>\n";
-    if (!empty($url['lastmod'])) {
-        $xml .= "    <lastmod>" . $url['lastmod'] . "</lastmod>\n";
-    }
-    $xml .= "    <changefreq>" . $url['changefreq'] . "</changefreq>\n";
-    $xml .= "    <priority>" . $url['priority'] . "</priority>\n";
-    if (!empty($url['image'])) {
-        $xml .= "    <image:image>\n";
-        $xml .= "      <image:loc>" . htmlspecialchars($url['image'], ENT_XML1, 'UTF-8') . "</image:loc>\n";
-        $xml .= "    </image:image>\n";
-    }
-    $xml .= "  </url>\n";
+// 写入缓存：一次生成全部分卷，搜索引擎接着取分卷时不再重算
+foreach ($documents as $number => $xml) {
+    cacheSet($sitemapCacheKey . '_p' . $number, ['generation' => $sitemapGeneration, 'xml' => $xml, 'pages' => count($documents) - 1], $sitemapTtl);
 }
 
-$xml .= "</urlset>\n";
-
-// 写入缓存
-cacheSet($sitemapCacheKey, $xml, $sitemapTtl);
-
-echo $xml;
+if (!isset($documents[$sitemapPage])) sitemapNotFound();
+echo $documents[$sitemapPage];

@@ -12,6 +12,9 @@ final readonly class AiAccessAuthContext
     private const PAGE_TOOLS = ['page_list', 'page_read', 'page_content_propose'];
     private const PRODUCT_TOOLS = ['product_list', 'product_read', 'product_content_propose'];
 
+    /** 提交提案的工具：限流更严，审计写入失败时也不能把已经落库的提案报成失败。新增提案工具必须列在这里 */
+    public const PROPOSAL_TOOLS = ['article_draft_propose', 'page_content_propose', 'product_content_propose'];
+
     /** @param list<string> $permissions @param list<string> $scopes */
     public function __construct(
         public int $actorId,

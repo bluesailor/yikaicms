@@ -27,7 +27,7 @@ return [
             // BloxIcon 默认值、旧 Feather 别名与企业站语义预设。
             'star', 'bolt', 'world', 'info-circle', 'lifebuoy', 'microphone', 'device-desktop',
             'pencil', 'mood-smile', 'device-tv', 'thumb-up', 'circle-check', 'box', 'settings',
-            'headset', 'shield-check', 'users', 'truck', 'bulb', 'lock', 'heart-handshake',
+            'headset', 'shield-check', 'users', 'users-group', 'truck', 'bulb', 'lock', 'heart-handshake',
             'trending-up',
             // Tabs 自动轮播的暂停 / 继续按钮：继续图标由 assets/js/yikay-tabs.js 换类（2.0.4）。
             'player-play',
@@ -43,7 +43,7 @@ return [
             'brand-qq', 'brand-reddit', 'brand-skype', 'brand-snapchat', 'brand-spotify', 'brand-taobao', 'brand-teams', 'brand-telegram',
             'brand-threads', 'brand-tiktok', 'brand-twitter', 'brand-vimeo', 'brand-visa', 'brand-wechat', 'brand-weibo', 'brand-whatsapp',
             'brand-windows', 'brand-x', 'brand-youtube', 'brand-zhihu', 'briefcase', 'building', 'building-factory', 'building-store',
-            'calendar', 'calendar-event', 'camera', 'caret-down', 'caret-left', 'caret-left-right', 'caret-right', 'caret-up',
+            'calendar', 'calendar-event', 'calendar-stats', 'camera', 'caret-down', 'caret-left', 'caret-left-right', 'caret-right', 'caret-up',
             'caret-up-down', 'cash', 'certificate', 'chart-bar', 'chart-line', 'chart-pie', 'check', 'checks',
             'chevron-compact-down', 'chevron-compact-left', 'chevron-compact-right', 'chevron-compact-up', 'chevron-down', 'chevron-down-left', 'chevron-down-right', 'chevron-left',
             'chevron-left-pipe', 'chevron-right', 'chevron-right-pipe', 'chevron-up', 'chevron-up-left', 'chevron-up-right', 'chevrons-down', 'chevrons-left',

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ListController.php';
 require_once dirname(__DIR__, 2) . '/includes/ProductCatalogRequest.php';
+require_once dirname(__DIR__, 2) . '/includes/ProductFacetCache.php';
 
 final class ProductController extends ListController
 {
@@ -41,10 +42,21 @@ final class ProductController extends ListController
         // 与导航、分类树、登记网址（都只取 status = 1）以及后台显示的「草稿」不一致。后台预览不受影响。
         $enabled = static fn (?array $category): ?array => $category !== null && (int) ($category['status'] ?? 1) === 1 ? $category : null;
         if ($catSlug !== '' && $productCategory === null) {
-            $productCategory = $enabled(getProductCategoryBySlug($catSlug));
+            // 没有别名的分类，链接里带的是 id（productCategoryUrl）
+            $productCategory = $enabled(getProductCategoryBySlug($catSlug))
+                ?? (ctype_digit($catSlug) ? getProductCategory((int) $catSlug) : null);
             if ($productCategory) {
                 $productCategoryId = (int) $productCategory['id'];
                 redirectToRegisteredUrl('category', $productCategoryId);   // 旧地址 301 到登记网址
+            } else {
+                // 「子栏目即分类」的迁移站：别名是产品型子栏目的，产品按栏目 id 归类（ProductModel::categoryTreeIds）
+                $categoryChannel = getChannelBySlug($catSlug, true);
+                if ($categoryChannel !== null && ($categoryChannel['type'] ?? '') === 'product' && (int) ($categoryChannel['status'] ?? 1) === 1) {
+                    $productCategoryId = (int) ($categoryChannel['parent_id'] ?? 0) === 0 ? 0 : (int) $categoryChannel['id'];
+                } else {
+                    // 2.4.3：没有这个分类就是 404。此前照样列出全部产品并返回 200，搜索引擎会收录无数个重复页
+                    return ['notFound' => true];
+                }
             }
         }
 
@@ -113,17 +125,18 @@ final class ProductController extends ListController
         }
 
         // 筛选面板数据（限当前分类，避免出现零结果的筛选项）
-        $model          = productModel();
-        $facetBrands    = $model->facetBrands($productCategoryId);
-        $facetTagGroups = $model->facetTagGroups($productCategoryId);
-        $facetPrice     = $model->facetPriceRange($productCategoryId);
+        // 统计不随已选条件变化，同一分类、同一语言的结果跨请求复用（2.4.3）
+        $specDefs       = ProductSpecDefs::filterable();
+        $facets         = ProductFacetCache::get($productCategoryId, $specDefs);
+        $facetBrands    = $facets['brands'];
+        $facetTagGroups = $facets['tags'];
+        $facetPrice     = $facets['price'];
         $filterActive   = (bool) ($brandIds || $selTagIds || $priceMin !== '' || $priceMax !== '' || $catalogQuery['spec'] !== []);
         // 2.3.4 结构化参数（设计 §7）：参数之间 AND、参数内 OR；面板数据按当前分类与语言统计
         if ($catalogQuery['spec_filters'] !== []) {
             $where['spec_filters'] = $catalogQuery['spec_filters'];
         }
-        $specDefs   = ProductSpecDefs::filterable();
-        $facetSpecs = $specDefs !== [] ? self::specFacets($specDefs, $model->facetSpecs($productCategoryId, $specDefs), $catalogQuery['spec_filters']) : [];
+        $facetSpecs = $specDefs !== [] ? self::specFacets($specDefs, $facets['specs'], $catalogQuery['spec_filters']) : [];
 
         // Sort options enabled in the admin settings, used by the view.
         $sortOptionsJson = (string) config('product_sort_options', '["default","newest","views"]');

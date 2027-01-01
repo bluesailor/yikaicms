@@ -42,6 +42,7 @@ require_once __DIR__ . '/controllers/detail/ProductDetailController.php';
 require_once __DIR__ . '/includes/InquiryAttribution.php';
 require_once __DIR__ . '/includes/product_inquiry_cta.php';
 require_once __DIR__ . '/includes/product_highlights.php';
+require_once __DIR__ . '/includes/ProductStructuredData.php';
 $_vars = (new ProductDetailController())->prepare($productId, !$isAdminProductPreview);
 if ($_vars === null) {
     header('HTTP/1.1 404 Not Found');
@@ -104,28 +105,7 @@ if (!empty($product['cover'])) {
 if (!empty($_SESSION['admin_id']) && !empty($product['id'])) {
     $GLOBALS['ik_edit_url'] = '/admin/product_edit.php?id=' . (int) $product['id'];
 }
-$jsonLd = [
-    '@context' => 'https://schema.org',
-    '@type' => 'Product',
-    'name' => $product['title'],
-    'description' => $pageDescription,
-    'url' => $canonicalUrl,
-    // Google 商品富结果的常用字段：sku 用站内唯一 id；品牌无独立维护项，取站点名
-    'sku' => 'p-' . (int) $product['id'],
-    'brand' => ['@type' => 'Brand', 'name' => configRawLang('site_name', 'Yikai CMS')],
-];
-if (!empty($product['cover'])) {
-    $jsonLd['image'] = $siteUrl . $product['cover'];
-}
-if (!empty($product['price']) && $product['price'] > 0) {
-    $jsonLd['offers'] = [
-        '@type' => 'Offer',
-        'url' => $canonicalUrl,
-        'price' => $product['price'],
-        'priceCurrency' => 'CNY',
-        'availability' => 'https://schema.org/InStock',
-    ];
-}
+$jsonLd = ProductStructuredData::build($product, $canonicalUrl, (string) $pageDescription, $productImageUrls, $siteUrl);
 
 // Native detail markup and its scripts remain an indivisible fallback.
 $productTemplateHtml = match (true) {

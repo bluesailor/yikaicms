@@ -9,6 +9,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { openPageEditor } = require('./helpers');
+const { requestForm } = require('./request-form');
 
 const fixtures = JSON.parse(fs.readFileSync(path.join(__dirname, '../smoke/fixtures.json'), 'utf8'));
 
@@ -37,8 +38,7 @@ test('save failure keeps the failed state, offers inline retry and never advance
 
   let failNext = true;
   await page.route('**/admin/blox_page_api.php*', async (route) => {
-    const body = route.request().postData() || '';
-    if (failNext && body.includes('action=save_draft')) {
+    if (failNext && requestForm(route.request()).get('action') === 'save_draft') {
       failNext = false;
       await route.fulfill({ status: 500, contentType: 'text/plain', body: 'boom' });
       return;
@@ -69,8 +69,7 @@ test('a non-JSON save failure names the HTTP status and copies diagnostics witho
   // 主机拒收过大请求的真实形状：nginx 的 413 HTML 页（参照 Bricks 2.5.1 的 413、WordPress 7.2 的可复制错误）
   let rejectNext = true;
   await page.route('**/admin/blox_page_api.php*', async (route) => {
-    const body = route.request().postData() || '';
-    if (rejectNext && body.includes('action=save_draft')) {
+    if (rejectNext && requestForm(route.request()).get('action') === 'save_draft') {
       rejectNext = false;
       await route.fulfill({
         status: 413, contentType: 'text/html',
@@ -114,6 +113,53 @@ test('a non-JSON save failure names the HTTP status and copies diagnostics witho
   await page.unroute('**/admin/blox_page_api.php*');
 });
 
+// 2.4.3：带文档的请求改用 multipart（urlencoded 会把 JSON 编码成两倍以上大）；发布失败与保存失败一样留下可复制的诊断
+test('a rejected publish explains itself, and document requests are not percent-encoded @ci', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-1440', 'desktop-only acceptance');
+  await openPageEditor(page, fixtures.blox_page);
+  await editHeadingText(page, '故障场景发布 "引号" & 100%');
+  page.on('dialog', (dialog) => dialog.accept());
+
+  let rejectNext = true;
+  const sent = [];
+  await page.route('**/admin/blox_page_api.php*', async (route) => {
+    const request = route.request();
+    const form = requestForm(request);
+    if (form.get('action') === 'publish') {
+      sent.push({ type: request.headers()['content-type'] || '', bytes: request.postDataBuffer().length,
+        document: form.get('blocks_data') });
+    }
+    if (rejectNext && form.get('action') === 'publish') {
+      rejectNext = false;
+      await route.fulfill({ status: 413, contentType: 'text/html', body: '<html><body><h1>413 Request Entity Too Large</h1></body></html>' });
+      return;
+    }
+    await route.continue();
+  });
+
+  const expected = await app(page, a => a.documentData());
+  await page.getByTestId('blox-publish-page').click();
+  await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', 'failed', { timeout: 10000 });
+  await expect(page.getByTestId('blox-toast')).toContainText('413');
+  await expect(page.getByTestId('blox-save-diagnostics')).toBeVisible();
+  const report = await app(page, a => a.saveFailure);
+  expect(report).toContain('Action: publish');
+  expect(report).toContain('HTTP status: 413');
+  expect(report).not.toContain('故障场景发布');
+  expect(report).not.toContain(await app(page, a => a.csrf));
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0].type).toContain('multipart/form-data');
+  expect(sent[0].document, '内容逐字节不变').toBe(expected);
+  expect(sent[0].bytes).toBeLessThan(Buffer.byteLength(expected, 'utf8') + 2048);
+
+  await page.getByTestId('blox-publish-page').click();
+  await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', /saved|published|clean/, { timeout: 15000 });
+  await expect(page.getByTestId('blox-save-diagnostics')).toBeHidden();
+  expect(await app(page, a => a.saveFailure)).toBe('');
+  await page.unroute('**/admin/blox_page_api.php*');
+});
+
 test('session expiry (real cleared session → login redirect) is reported distinctly and the content stays put @ci', async ({ page, context }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1440', 'desktop-only acceptance');
   await openPageEditor(page, fixtures.blox_page);
@@ -151,8 +197,7 @@ test('permission/CSRF style 403 is a plain failure with the server message, neve
   // 后台权限/CSRF 拒绝的真实形状：HTTP 403 + JSON msg（见 BloxAuthExpiredContractTest）
   let denyNext = true;
   await page.route('**/admin/blox_page_api.php*', async (route) => {
-    const body = route.request().postData() || '';
-    if (denyNext && body.includes('action=save_draft')) {
+    if (denyNext && requestForm(route.request()).get('action') === 'save_draft') {
       denyNext = false;
       await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 403, msg: '临时权限拒绝', data: null }) });
       return;

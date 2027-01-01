@@ -78,6 +78,13 @@ final class SensitiveSettings
     /** 值内部递归清洗时命中即摘除的键名 */
     private const VALUE_KEY_PATTERN = '/(^|_)(key|secret|token|pass|passwd|password|credential|authorization|auth|appid|appkey|access_id)($|_)/i';
 
+    /**
+     * 名字像凭据、实际是构建器设置的键（2.4.3）：设计系统的圆角 / 阴影 / 字号引用，和筛选元素的字段名。
+     * 此前它们被上面的正则一并摘掉，导出的首页丢失设计设置。只按完整键名放行，不放宽正则；
+     * 名单与元素定义是否一致由 SensitiveSettingsPolicyTest 核对。
+     */
+    public const DESIGN_KEYS = ['radius_token', 'shadow_token', 'type_token', 'field_key'];
+
     /** 导出场景：键是否敏感 */
     public static function isSensitive(string $key): bool
     {
@@ -144,7 +151,7 @@ final class SensitiveSettings
     {
         $result = [];
         foreach ($node as $key => $value) {
-            if (is_string($key) && preg_match(self::VALUE_KEY_PATTERN, $key) === 1) {
+            if (is_string($key) && !in_array($key, self::DESIGN_KEYS, true) && preg_match(self::VALUE_KEY_PATTERN, $key) === 1) {
                 continue;
             }
             $result[$key] = is_array($value) ? self::stripSensitiveNodes($value) : $value;

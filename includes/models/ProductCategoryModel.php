@@ -19,17 +19,30 @@ class ProductCategoryModel extends Model
      */
     public function getTree(int $parentId = 0): array
     {
-        $sql = "SELECT * FROM {$this->tableName()} WHERE parent_id = ? AND status = 1";
-        $params = [$parentId];
+        // 一次取出全部启用的分类再在内存里拼树（2.4.3）：此前每个分类各查一次下级，40 个分类就是 41 条语句
+        $sql = "SELECT * FROM {$this->tableName()} WHERE status = 1";
+        $params = [];
         if (isMultiLangEnabled('product_categories')) {
             $sql .= " AND lang = ?";
             $params[] = siteLang();
         }
         $sql .= " ORDER BY {$this->defaultOrder}";
-        $items = db()->fetchAll($sql, $params);
-        foreach ($items as &$item) {
-            $item['children'] = $this->getTree((int) $item['id']);
-        }
+        $byParent = [];
+        foreach (db()->fetchAll($sql, $params) as $row) $byParent[(int) $row['parent_id']][] = $row;
+        return self::branch($byParent, $parentId, []);
+    }
+
+    /**
+     * @param array<int,list<array<string,mixed>>> $byParent
+     * @param array<int,true> $path 当前路径上的分类：数据里有循环上级时到此为止，不会无限递归
+     * @return list<array<string,mixed>>
+     */
+    private static function branch(array $byParent, int $parentId, array $path): array
+    {
+        if (isset($path[$parentId])) return [];
+        $path[$parentId] = true;
+        $items = $byParent[$parentId] ?? [];
+        foreach ($items as &$item) $item['children'] = self::branch($byParent, (int) $item['id'], $path);
         unset($item);
         return $items;
     }
@@ -83,15 +96,20 @@ class ProductCategoryModel extends Model
      */
     public function getChildIds(int $categoryId): array
     {
-        $ids = [$categoryId];
-        $children = db()->fetchAll(
-            "SELECT id FROM {$this->tableName()} WHERE parent_id = ?",
-            [$categoryId]
-        );
-        foreach ($children as $child) {
-            $ids = array_merge($ids, $this->getChildIds((int) $child['id']));
+        // 与 getTree 同理：一条语句取出上下级关系，不再逐级查询
+        $children = [];
+        foreach (db()->fetchAll("SELECT id, parent_id FROM {$this->tableName()} WHERE parent_id > 0 ORDER BY id") as $row) {
+            $children[(int) $row['parent_id']][] = (int) $row['id'];
         }
-        return $ids;
+        $ids = [];
+        $stack = [$categoryId];
+        while ($stack !== []) {
+            $id = array_pop($stack);
+            if (isset($ids[$id])) continue;
+            $ids[$id] = true;
+            foreach (array_reverse($children[$id] ?? []) as $child) $stack[] = $child;
+        }
+        return array_keys($ids);
     }
 
     /**
