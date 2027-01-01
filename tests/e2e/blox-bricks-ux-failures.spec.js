@@ -113,6 +113,53 @@ test('a non-JSON save failure names the HTTP status and copies diagnostics witho
   await page.unroute('**/admin/blox_page_api.php*');
 });
 
+// 2.4.3：带文档的请求改用 multipart（urlencoded 会把 JSON 编码成两倍以上大）；发布失败与保存失败一样留下可复制的诊断
+test('a rejected publish explains itself, and document requests are not percent-encoded @ci', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-1440', 'desktop-only acceptance');
+  await openPageEditor(page, fixtures.blox_page);
+  await editHeadingText(page, '故障场景发布 "引号" & 100%');
+  page.on('dialog', (dialog) => dialog.accept());
+
+  let rejectNext = true;
+  const sent = [];
+  await page.route('**/admin/blox_page_api.php*', async (route) => {
+    const request = route.request();
+    const form = requestForm(request);
+    if (form.has('blocks_data')) {
+      sent.push({ action: form.get('action'), type: request.headers()['content-type'] || '', bytes: request.postDataBuffer().length,
+        document: form.get('blocks_data') });
+    }
+    if (rejectNext && form.get('action') === 'publish') {
+      rejectNext = false;
+      await route.fulfill({ status: 413, contentType: 'text/html', body: '<html><body><h1>413 Request Entity Too Large</h1></body></html>' });
+      return;
+    }
+    await route.continue();
+  });
+
+  const expected = await app(page, a => a.documentData());
+  await page.getByTestId('blox-publish-page').click();
+  await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', 'failed', { timeout: 10000 });
+  await expect(page.getByTestId('blox-toast')).toContainText('413');
+  await expect(page.getByTestId('blox-save-diagnostics')).toBeVisible();
+  const report = await app(page, a => a.saveFailure);
+  expect(report).toContain('Action: publish');
+  expect(report).toContain('HTTP status: 413');
+  expect(report).not.toContain('故障场景发布');
+  expect(report).not.toContain(await app(page, a => a.csrf));
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0].type).toContain('multipart/form-data');
+  expect(sent[0].document, '内容逐字节不变').toBe(expected);
+  expect(sent[0].bytes).toBeLessThan(Buffer.byteLength(expected, 'utf8') + 2048);
+
+  await page.getByTestId('blox-publish-page').click();
+  await expect(page.getByTestId('blox-dirty')).toHaveAttribute('data-state', /saved|published|clean/, { timeout: 15000 });
+  await expect(page.getByTestId('blox-save-diagnostics')).toBeHidden();
+  expect(await app(page, a => a.saveFailure)).toBe('');
+  await page.unroute('**/admin/blox_page_api.php*');
+});
+
 test('session expiry (real cleared session → login redirect) is reported distinctly and the content stays put @ci', async ({ page, context }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1440', 'desktop-only acceptance');
   await openPageEditor(page, fixtures.blox_page);

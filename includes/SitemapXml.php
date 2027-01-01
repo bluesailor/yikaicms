@@ -1,7 +1,10 @@
 <?php
 declare(strict_types=1);
 
-/** 站点地图的 XML 输出与分卷（2.4.3）。取哪些网址由 sitemap.php 决定。 */
+/**
+ * 站点地图的 XML 输出与分卷（2.4.3）。取哪些网址由 sitemap.php 决定。
+ * @psalm-suppress UnusedClass 只由根目录入口 sitemap.php 使用，不在扫描范围内
+ */
 final class SitemapXml
 {
     /** 单个文件最多多少条。协议上限是 50000 条 / 50 MB，留足余量 */

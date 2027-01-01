@@ -120,9 +120,10 @@ $sitemapImage = static fn(string $cover): string => preg_match('#^https?://#i', 
  * @return Generator<int,array<string,mixed>>
  */
 $sitemapRows = static function (string $select, string $alias, array $params): Generator {
-    $last = PHP_INT_MAX;
+    $last = 0;
     for ($read = 0; $read < SITEMAP_MAX_ROWS; $read += count($rows)) {
-        $rows = db()->fetchAll($select . " AND {$alias}.id < ? ORDER BY {$alias}.id DESC LIMIT 1000", array_merge($params, [$last]));
+        $before = $last > 0 ? " AND {$alias}.id < ?" : '';
+        $rows = db()->fetchAll($select . $before . " ORDER BY {$alias}.id DESC LIMIT 1000", $last > 0 ? array_merge($params, [$last]) : $params);
         foreach ($rows as $row) yield $row;
         if (count($rows) < 1000) return;
         $last = (int) end($rows)['id'];
@@ -140,9 +141,9 @@ $sitemapRedirects = static function (array $channel): bool {
 };
 $sitemapAddChannels = static function (array $items, int $level) use (&$sitemapAddChannels, &$urls, $sitemapLangs, $sitemapRedirects, $sitemapLoc): void {
     foreach ($items as $channel) {
-        if ($channel['type'] === 'link') continue;
         if ($sitemapLangs !== [] && !in_array((string) ($channel['lang'] ?? ''), $sitemapLangs, true)) continue;
-        if (!$sitemapRedirects($channel)) $urls[] = [
+        // 链接型栏目本身不是页面，但它下面的栏目是
+        if ($channel['type'] !== 'link' && !$sitemapRedirects($channel)) $urls[] = [
             'loc'        => $sitemapLoc('channel', $channel, channelUrl($channel)),
             'lastmod'    => sitemapLastmod($channel['updated_at'] ?? null, $channel['created_at'] ?? null),
             'changefreq' => 'weekly',
