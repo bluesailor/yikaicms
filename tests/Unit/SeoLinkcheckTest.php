@@ -134,11 +134,8 @@ final class SeoLinkcheckTest extends TestCase
         self::assertStringContainsString("'publisher'", $detail);
         self::assertStringContainsString("'author'", $detail);
 
-        $product = (string) file_get_contents(ROOT_PATH . '/product.php');
-        self::assertStringContainsString("'@type' => 'Product'", $product);
-        self::assertStringContainsString("'sku'", $product);
-        self::assertStringContainsString("'brand'", $product);
-        self::assertStringContainsString("'url' => \$canonicalUrl,", $product, 'Offer 需带商品页 URL');
+        // 产品的字段细则见 ProductStructuredDataTest
+        self::assertStringContainsString('$jsonLd = ProductStructuredData::build($product, $canonicalUrl,', (string) file_get_contents(ROOT_PATH . '/product.php'));
     }
 
     /** @return array<int, string> */
