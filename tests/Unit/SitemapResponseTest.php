@@ -37,7 +37,7 @@ final class SitemapResponseTest extends TestCase
     {
         $src = (string) file_get_contents(ROOT_PATH . '/sitemap.php');
         preg_match_all("/'lastmod'\s*=>\s*([^\n]+)/", $src, $m);
-        self::assertGreaterThanOrEqual(4, count($m[1]));
+        self::assertGreaterThanOrEqual(3, count($m[1]), '栏目（不限层级，同一处）、内容、产品');
         foreach ($m[1] as $expr) {
             self::assertStringStartsWith('sitemapLastmod(', trim($expr), $expr);
         }
