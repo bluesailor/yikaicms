@@ -10,7 +10,7 @@
   "author": "Yikai",
   "category": "general",
   "requires_cms": ">=2.4.3",
-  "requires_php": ">=8.0.0",
+  "requires_php": ">=8.2.0",
   "requires_market_capability": "default-update-v1",
   "required_plugins": [],
   "screenshot": "assets/images/screenshot.jpg",
