@@ -27,6 +27,16 @@ final class ReleaseSecurityBoundaryTest extends TestCase
         self::assertStringContainsString('legacy-install-cleanup-at.txt', $header);
     }
 
+    public function testDeltaKeepsInstallerOutAndAlwaysRetiresLegacyScripts(): void
+    {
+        $build = (string) file_get_contents(ROOT_PATH . '/build.sh');
+        self::assertStringContainsString('DELETED=("install/upgrade.php" "install/run_upgrade.php")', $build);
+        self::assertStringContainsString('install/*|config/config.php|storage/*|uploads/*) return 1', $build);
+        self::assertStringContainsString('if delta_can_copy "$newpath"', $build);
+        self::assertSame(2, substr_count($build, 'if delta_can_copy "$path"'));
+        self::assertStringContainsString('~^payload/(?:install/|storage/|uploads/|config/config[.]php$)~', $build);
+    }
+
     public function testDeploymentSecurityRulesShipWithRelease(): void
     {
         $build = (string) file_get_contents(ROOT_PATH . '/build.sh');

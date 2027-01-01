@@ -623,6 +623,13 @@ echo "[+] 生成增量升级包（delta）..."
 DELTA_COUNT="${DELTA_BASES:-3}"        # 回溯的历史版本数（可用环境变量覆盖）
 DELTA_FLOOR="${DELTA_FLOOR:-1.12.1}"   # 下限：更老版本的历史目录差异大，统一走全量包更稳
 DELTA_EXTRA_FILE="${DELTA_EXTRA_FILE:-$ROOT_DIR/tools/delta-bases.txt}"
+# 全量包保留安装器，增量更新只写运行文件。改名按目标路径判断。
+delta_can_copy() {
+    case "$1" in
+        install/*|config/config.php|storage/*|uploads/*) return 1 ;;
+    esac
+    [ -f "$PKG_DIR/$1" ]
+}
 DELTA_JSON_ITEMS=()                    # 收集 releases.json 用的片段
 # 同一目标版本可能残留灰度时代或中断构建的 delta。新构建开始前先清掉，最终允许
 # 上传的集合只由本次生成的 deltas-v<version>.json 决定。
@@ -658,7 +665,8 @@ rm -f "$RELEASE_DIR"/delta-*-to-"$VERSION".zip \
         DELTA_DIR="$TMP_DIR/delta-$base"
         PAYLOAD="$DELTA_DIR/payload"
         mkdir -p "$PAYLOAD"
-        DELETED=()
+        # 老站可能跳过中间版本，两个废弃入口始终列入清理清单。
+        DELETED=("install/upgrade.php" "install/run_upgrade.php")
         # build.php / provenance.php / release-manifest.php 不在 git diff 中，但每个增量包都必须覆盖它们，
         # 同时切换 HTML 缓存命名空间和产品来源证明。
         mkdir -p "$PAYLOAD/config"
@@ -681,25 +689,25 @@ rm -f "$RELEASE_DIR"/delta-*-to-"$VERSION".zip \
                     # 站点 Logo 设置都以 URL 引用它们。改成 webp 等换图后旧文件不再随新包发，
                     # 但增量升级不得删除，否则客户页面出现破图。
                     case "$path" in
-                        install/upgrade.php|install/run_upgrade.php) ;;
+                        install/upgrade.php|install/run_upgrade.php) continue;;
                         config/config.php|storage/*|uploads/*|install/*|themes/*|favicon.ico|images/*|assets/images/*|*/.yikai-market-origin.json|.yikai-market-origin.json) continue;;
                     esac
                     path_never_shipped "$path" && continue
                     DELETED+=("$path")
                     ;;
                 R*)
-                    if [ -f "$PKG_DIR/$newpath" ]; then
+                    if delta_can_copy "$newpath"; then
                         ( cd "$PKG_DIR" && cp --parents "$newpath" "$PAYLOAD/" ) && ADDED=$((ADDED + 1))
                     fi
                     case "$path" in
-                        install/upgrade.php|install/run_upgrade.php) DELETED+=("$path");;
+                        install/upgrade.php|install/run_upgrade.php) ;;
                         # favicon.ico 在 git 中被识别为改名到 assets/img/admin-favicon.ico，豁免必须与 D 分支一致
                         config/config.php|storage/*|uploads/*|install/*|themes/*|favicon.ico|images/*|assets/images/*|*/.yikai-market-origin.json|.yikai-market-origin.json) ;;
                         *) path_never_shipped "$path" || DELETED+=("$path");;
                     esac
                     ;;
                 *)  # A / M / C：仅当该文件确实进了包（未被打包排除）才纳入
-                    if [ -f "$PKG_DIR/$path" ]; then
+                    if delta_can_copy "$path"; then
                         ( cd "$PKG_DIR" && cp --parents "$path" "$PAYLOAD/" ) && ADDED=$((ADDED + 1))
                     fi
                     ;;
@@ -709,7 +717,7 @@ rm -f "$RELEASE_DIR"/delta-*-to-"$VERSION".zip \
         # 发版工作树可能包含尚未提交的新文件；完整包会纳入它们，delta 也必须保持一致。
         # 被打包规则排除的源码在 PKG_DIR 不存在，因此这里天然跳过 tests/marketplace 等。
         while IFS= read -r -d '' path; do
-            if [ -f "$PKG_DIR/$path" ]; then
+            if delta_can_copy "$path"; then
                 ( cd "$PKG_DIR" && cp --parents "$path" "$PAYLOAD/" ) && ADDED=$((ADDED + 1))
             fi
         done < <(repo_git ls-files --others --exclude-standard -z)
@@ -770,6 +778,7 @@ rm -f "$RELEASE_DIR"/delta-*-to-"$VERSION".zip \
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = $zip->getNameIndex($i);
                 if ($name === false || strpos($name, "\\") !== false) exit(3);
+                if (preg_match("~^payload/(?:install/|storage/|uploads/|config/config[.]php$)~", $name)) exit(5);
                 if (strncmp($name, "payload/", 8) === 0 && substr($name, -1) !== "/") $files++;
             }
             $zip->close();
