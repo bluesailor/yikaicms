@@ -9,6 +9,7 @@
  * - 参数图：metas product/param_images + 详情末尾 <div class="yk-product-param-images"> 区块，更新时整块替换。
  * - 撤销：删本批新建的产品、分类、媒体（仍被别处用着的媒体保留），被更新的产品恢复原值；
  *   导入后又在后台改过的产品不动，记为冲突。撤销可以重复执行（中途断了再撤一次，已恢复的不报冲突）。
+ *   更新前后的 updated_at 也记进任务：撤销更新时一起恢复，先后两批依次撤销时，前一批不会把后一批的撤销当成有人改过。
  *
  * 中断后续跑（2.3.0 后台执行）：
  * - 新建的产品、分类、媒体在同一个数据库事务里打上「属于哪个任务的哪一行」的标记（metas import_job）；
@@ -228,7 +229,10 @@ final class ProductImportRunner
             }
             self::transaction(static function () use ($id, $record, $changed, $spec, $specKey, $current): void {
                 if (!$changed) {
-                    productModel()->updateById($id, $record['before'] + ['updated_at' => time()]);
+                    // 修改时间仍是导入写的那一刻才恢复成导入前的；对不上说明之后有人保存过（例如只改了别名），
+                    // 升级前的任务没记，也按改过处理：宁可留下产品，不误删
+                    $untouched = isset($record['stamp_before'], $record['stamp_after']) && (int) $current['updated_at'] === (int) $record['stamp_after'];
+                    productModel()->updateById($id, $record['before'] + ['updated_at' => $untouched ? (int) $record['stamp_before'] : time()]);
                     foreach ($record['metas_before'] as $key => $value) {
                         $value === null ? metaModel()->del('product', $id, $key) : metaModel()->set('product', $id, $key, $value);
                     }
@@ -571,7 +575,8 @@ final class ProductImportRunner
         }
         $metas = array_filter(['import_key' => (string) $product['key'], 'source_url' => (string) $product['source_url']], static fn ($v) => $v !== '');
         // 下次同步时据此判断：导入后有没有人在本站改过它
-        $metas['import_synced_at'] = (string) time();
+        $now = time();
+        $metas['import_synced_at'] = (string) $now;
         if ($params !== []) {
             $metas['param_images'] = json_encode($params, JSON_UNESCAPED_SLASHES);
         }
@@ -618,16 +623,18 @@ final class ProductImportRunner
                 if ($v3) {
                     $job['updated'][$id]['spec_before'] = ProductSpecValues::forProduct($specKey, $rowLang);
                 }
-                $this->save($job, true);
             }
             $job['updated'][$id]['after'] = array_intersect_key($fields, array_flip(self::PRODUCT_FIELDS)) + $job['updated'][$id]['after'];
-            if ($specAfter !== null && ($job['updated'][$id]['spec_after'] ?? null) !== $specAfter) {
-                // 要写的参数值也先存盘：事务回滚时现值仍是 spec_before，撤销按「已恢复」处理
-                $job['updated'][$id]['spec_after'] = $specAfter;
-                $this->save($job, true);
+            // 要写的参数值也先存盘：事务回滚时现值仍是 spec_before，撤销按「已恢复」处理
+            if ($specAfter !== null) $job['updated'][$id]['spec_after'] = $specAfter;
+            // 修改时间同样先存盘。同一批里再写一次时，现值不是本批写的就说明中间有人保存过，以那次为准
+            if ((int) $current['updated_at'] !== ($job['updated'][$id]['stamp_after'] ?? null)) {
+                $job['updated'][$id]['stamp_before'] = (int) $current['updated_at'];
             }
-            self::transaction(static function () use ($id, $fields, $metas, $specAfter, $specKey, $rowLang): void {
-                productModel()->updateById($id, $fields + ['updated_at' => time()]);
+            $job['updated'][$id]['stamp_after'] = $now;
+            $this->save($job, true);
+            self::transaction(static function () use ($id, $fields, $metas, $specAfter, $specKey, $rowLang, $now): void {
+                productModel()->updateById($id, $fields + ['updated_at' => $now]);
                 foreach ($metas as $key => $value) {
                     metaModel()->set('product', $id, $key, $value);
                 }
@@ -656,7 +663,6 @@ final class ProductImportRunner
                 // 参数值与产品行是同一个事务写的：认领回来的产品，值就是这一行的
                 if ($specEntries !== null) $job['created']['spec_after'][$id] ??= $specEntries;
             } else {
-                $now = time();
                 $id = self::transaction(function () use ($fields, $lang, $product, $packageContent, $paramBlock, $job, $metas, $tag, $now, $specEntries): int {
                     $id = (int) productModel()->create($fields + [
                         'lang' => $lang, 'slug' => $this->uniqueSlug('products', (string) $product['slug'], (string) $product['title'], $lang),

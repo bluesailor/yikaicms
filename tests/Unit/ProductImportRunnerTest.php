@@ -202,6 +202,71 @@ final class ProductImportRunnerTest extends TestCase
         self::assertFileDoesNotExist($copied);
     }
 
+    /**
+     * 第一批新建、第二批更新同一款 A2，两批相隔一小时（直接改时间，不靠 sleep）。
+     * @return array{0:array<string,mixed>,1:array<string,mixed>,2:int} 两个任务与产品 id
+     */
+    private function createdThenUpdatedLater(?Closure $between = null): array
+    {
+        $first = $this->job();
+        $this->runner()->run($first);
+        $id = (int) $this->product('Spring washer')['id'];
+        db()->execute('UPDATE products SET updated_at = updated_at - 3600');
+        foreach ($first['created']['stamps'] as $pid => $stamp) {
+            $first['created']['stamps'][$pid] = $stamp - 3600;
+        }
+        if ($between !== null) $between($id);
+        $this->manifest([['key' => 'A2', 'title' => 'Spring washer renamed', 'category' => 'washer', 'cover' => 'spring.png']]);
+        $second = $this->job();
+        $this->runner()->run($second);
+        self::assertSame($id, $second['items'][0]['product_id']);
+        return [$first, $second, $id];
+    }
+
+    public function testUndoingALaterUpdateDoesNotMakeTheFirstImportLookEdited(): void
+    {
+        [$first, $second, $id] = $this->createdThenUpdatedLater();
+
+        self::assertSame([], $this->runner()->undo($second));
+        $row = $this->product('Spring washer');
+        self::assertSame([$id, (int) $first['created']['stamps'][$id]], [(int) $row['id'], (int) $row['updated_at']], '修改时间一起恢复');
+
+        self::assertSame([], $this->runner()->undo($first));
+        self::assertSame([0, 0, 0], [$this->rows('products'), $this->rows('product_categories'), $this->rows('media')]);
+    }
+
+    public function testAnEditBetweenTwoImportsStillProtectsTheProduct(): void
+    {
+        [$first, $second, $id] = $this->createdThenUpdatedLater(static function (int $id): void {
+            db()->update('products', ['slug' => 'hand-made', 'updated_at' => time() - 1800], 'id = ?', [$id]);
+        });
+
+        self::assertSame([], $this->runner()->undo($second));
+        self::assertSame([$id], array_column($this->runner()->undo($first), 'id'));
+        self::assertSame('hand-made', $this->product('Spring washer')['slug']);
+    }
+
+    /** 第二批之后只改了导入不管的字段（别名）：第二批能撤，第一批撤销时产品仍要留下 */
+    public function testAnEditOfOtherFieldsAfterTheUpdateStillProtectsTheProduct(): void
+    {
+        [$first, $second, $id] = $this->createdThenUpdatedLater();
+        db()->update('products', ['slug' => 'hand-made', 'updated_at' => time() + 60], 'id = ?', [$id]);
+
+        self::assertSame([], $this->runner()->undo($second));
+        self::assertSame([$id], array_column($this->runner()->undo($first), 'id'));
+        self::assertSame('hand-made', $this->product('Spring washer')['slug']);
+    }
+
+    /** 升级前的任务没记修改时间：分不清有没有人改过，照旧留下产品 */
+    public function testAnUpdateRecordWithoutStampsKeepsTheProduct(): void
+    {
+        [$first, $second, $id] = $this->createdThenUpdatedLater();
+        unset($second['updated'][$id]['stamp_before'], $second['updated'][$id]['stamp_after']);
+
+        self::assertSame([], $this->runner()->undo($second));
+        self::assertSame([$id], array_column($this->runner()->undo($first), 'id'));
+    }
+
     public function testUndoLeavesProductsEditedAfterTheImport(): void
     {
         $first = $this->job();
