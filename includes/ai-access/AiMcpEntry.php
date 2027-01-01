@@ -79,7 +79,7 @@ final class AiMcpEntry
             $log->record($requestId, $trace, $ip, intdiv(hrtime(true) - $started, 1000000), $now);
             return true;
         } catch (Throwable) {
-            return ($trace['tool'] ?? '') === 'article_draft_propose' && ($trace['tool_result'] ?? '') === 'ok' ? null : false;
+            return in_array($trace['tool'] ?? '', AiAccessAuthContext::PROPOSAL_TOOLS, true) && ($trace['tool_result'] ?? '') === 'ok' ? null : false;
         }
     }
 

@@ -37,4 +37,16 @@ final class AiMcpProtocolTest extends TestCase
             foreach ([$stem . '.sqlite', $stem . '.sqlite-journal', $stem . '.json'] as $file) if (is_file($file)) unlink($file);
         }
     }
+
+    /** 提案工具必须全部登记：漏一个就走宽松的读取额度（2.4.2 漏了产品提案） */
+    public function testEveryProposalToolUsesTheStricterAllowance(): void
+    {
+        require_once ROOT_PATH . '/includes/ai-access/AiAccessAuthContext.php';
+        $propose = array_values(array_filter(\AiAccessAuthContext::TOOLS, static fn (string $tool): bool => str_ends_with($tool, '_propose')));
+        self::assertSame($propose, \AiAccessAuthContext::PROPOSAL_TOOLS);
+        foreach (['AiMcpServer.php', 'AiMcpEntry.php'] as $file) {
+            $source = (string) file_get_contents(ROOT_PATH . '/includes/ai-access/' . $file);
+            self::assertStringContainsString('AiAccessAuthContext::PROPOSAL_TOOLS', $source, $file);
+        }
+    }
 }
