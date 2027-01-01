@@ -17,3 +17,42 @@
 .yk-default-recommend-badge {
     font-weight: 600;
 }
+
+/* 1.0.10 — specification labels sit on a light chip: use a readable grey. */
+.yk-spec-cards .text-gray-400 {
+    color: #4b5563;
+}
+
+.yk-default-pager__item {
+    min-width: 44px;
+}
+
+/* Keyboard users can see where they are on cards, pager, breadcrumb and contact links. */
+.yk-default-pager a:focus-visible,
+.yk-default-breadcrumb a:focus-visible,
+.yk-default-contact:focus-visible,
+main a.group:focus-visible {
+    outline: 3px solid var(--color-primary, #2563eb);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.yk-default-breadcrumb a:focus-visible {
+    outline-color: currentColor;
+}
+
+/* A product card with an inquiry button clips its own corners; keep the focus ring inside it. */
+.yk-card-with-inquiry > .yk-card-link:focus-visible {
+    outline-offset: -3px;
+}
+
+/* Image zoom is decoration: drop it when the visitor asks for less motion. */
+@media (prefers-reduced-motion: reduce) {
+    main .group img {
+        transition: none;
+    }
+
+    main .group:hover img {
+        transform: none;
+    }
+}

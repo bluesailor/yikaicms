@@ -22,7 +22,7 @@ if ($cardInquiryUrl !== '') {
         <img <?php echo isset($cardPosition) && $cardPosition < 4 ? ($cardPosition === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="eager"') : 'loading="lazy"'; ?> decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw'); ?> alt="<?php echo e($item['title']); ?>"
              class="w-full h-full object-cover group-hover:scale-110 transition duration-500">
         <?php else: ?>
-        <div class="w-full h-full bg-gray-200 flex items-center justify-center text-gray-400">
+        <div class="w-full h-full bg-gray-100 flex items-center justify-center text-gray-500">
             <?php echo __('admin_no_image'); ?>
         </div>
         <?php endif; ?>
@@ -32,7 +32,7 @@ if ($cardInquiryUrl !== '') {
             <span class="bg-green-700 text-white text-xs px-2 py-0.5 rounded">NEW</span>
             <?php endif; ?>
             <?php if (!empty($item['is_hot'])): ?>
-            <span class="bg-red-500 text-white text-xs px-2 py-0.5 rounded">HOT</span>
+            <span class="bg-red-600 text-white text-xs px-2 py-0.5 rounded">HOT</span>
             <?php endif; ?>
             <?php if (!empty($item['is_recommend'])): ?>
             <span class="yk-default-recommend-badge bg-primary text-white text-xs px-2 py-0.5 rounded"><?php echo __('article_recommend'); ?></span>

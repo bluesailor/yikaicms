@@ -9,6 +9,7 @@ $channelType = $hChannel['type'];
 $contents = $hChannel['contents'];
 // 无内容的栏目不在首页渲染（避免输出只有标题/骨架占位的空区块）
 if (empty($contents)) return;
+require_once ROOT_PATH . '/includes/product_inquiry_cta.php';
 $bg = getBlockBg($block ?? [], '@auto');
 $perRow = (int) ($hChannel['per_row'] ?? 0);
 $productGrid = AbstractElement::gridClasses($perRow, 4);
@@ -52,8 +53,18 @@ $productCardRadiusStyle = ($hChannel['is_product'] ?? false) && class_exists('Ho
         <?php endif; ?>
 
         <div class="grid <?php echo $productGrid; ?> gap-6" id="productGrid">
-            <?php foreach ($contents as $item): ?>
-            <a href="<?php echo productUrl($item); ?>" class="product-item block u-card group" data-category="<?php echo $item['category_id'] ?? 0; ?>"<?php echo $productCardRadiusStyle !== '' ? ' style="' . e($productCardRadiusStyle) . '"' : ''; ?>>
+            <?php
+            foreach ($contents as $item):
+                // 1.0.10: the home grid offers the same inquiry button as the catalogue. The button is a sibling of the
+                // card link, so the frame (filter target, radius) moves to the wrapper; without a button nothing changes.
+                $homeInquiryUrl = productCardInquiryUrl($item, true);
+                $homeCardAttrs = ' data-category="' . (int) ($item['category_id'] ?? 0) . '"'
+                    . ($productCardRadiusStyle !== '' ? ' style="' . e($productCardRadiusStyle) . '"' : '');
+                if ($homeInquiryUrl !== '') {
+                    echo productCardInquiryStyles() . '<div class="product-item u-card yk-card-with-inquiry"' . $homeCardAttrs . '>';
+                }
+            ?>
+            <a href="<?php echo productUrl($item); ?>" class="<?php echo $homeInquiryUrl !== '' ? 'yk-card-link block group' : 'product-item block u-card group'; ?>"<?php echo $homeInquiryUrl !== '' ? '' : $homeCardAttrs; ?>>
                 <div class="<?php echo e(trim('relative overflow-hidden ' . $productFrame['frameClass'])); ?>"<?php echo $productFrame['frameStyle'] !== '' ? ' style="' . e($productFrame['frameStyle']) . '"' : ''; ?>>
                     <?php if ($item['cover']): ?>
                     <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw'); ?> alt="<?php echo e($item['title']); ?>" class="w-full <?php echo e($productFrame['imgClass']); ?> group-hover:scale-110 transition duration-500"<?php echo $productFrame['imgStyle'] !== '' ? ' style="' . e($productFrame['imgStyle']) . '"' : ''; ?>>
@@ -65,7 +76,7 @@ $productCardRadiusStyle = ($hChannel['is_product'] ?? false) && class_exists('Ho
                     </div>
                     <?php endif; ?>
                     <?php if (!empty($item['is_hot'])): ?>
-                    <span class="absolute top-2 left-2 bg-red-500 text-white text-xs px-2 py-1 rounded"><?php echo __('home_hot'); ?></span>
+                    <span class="absolute top-2 left-2 bg-red-600 text-white text-xs px-2 py-1 rounded"><?php echo __('home_hot'); ?></span>
                     <?php elseif (!empty($item['is_new'])): ?>
                     <span class="absolute top-2 left-2 bg-green-700 text-white text-xs px-2 py-1 rounded"><?php echo __('home_new'); ?></span>
                     <?php endif; ?>
@@ -79,6 +90,7 @@ $productCardRadiusStyle = ($hChannel['is_product'] ?? false) && class_exists('Ho
                     <?php endif; ?>
                 </div>
             </a>
+            <?php if ($homeInquiryUrl !== '') { echo renderProductCardInquiry($item, $homeInquiryUrl) . '</div>'; } ?>
             <?php endforeach; ?>
         </div>
 
@@ -98,14 +110,14 @@ $productCardRadiusStyle = ($hChannel['is_product'] ?? false) && class_exists('Ho
                     </div>
                     <?php endif; ?>
                     <?php if (!empty($item['is_hot'])): ?>
-                    <span class="absolute top-2 left-2 bg-red-500 text-white text-xs px-2 py-1 rounded"><?php echo __('home_hot'); ?></span>
+                    <span class="absolute top-2 left-2 bg-red-600 text-white text-xs px-2 py-1 rounded"><?php echo __('home_hot'); ?></span>
                     <?php endif; ?>
                 </div>
                 <div class="p-6">
                     <h3 class="text-lg font-bold text-dark mb-2 group-hover:text-primary transition line-clamp-2">
                         <?php echo e($item['title']); ?>
                     </h3>
-                    <p class="text-gray-500 text-sm line-clamp-2">
+                    <p class="text-gray-600 text-sm line-clamp-2">
                         <?php echo e(cutStr($item['summary'] ?: strip_tags($item['content'] ?? ''), 60)); ?>
                     </p>
                 </div>

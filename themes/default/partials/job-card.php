@@ -15,7 +15,7 @@
                 <span class="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs rounded"><?php echo e(JobModel::fieldLabel('job_type', (string) $item['job_type'])); ?></span>
                 <?php endif; ?>
                 <?php if ($item['education']): ?>
-                <span class="px-2 py-0.5 bg-green-100 text-green-700 text-xs rounded"><?php echo e(JobModel::fieldLabel('education', (string) $item['education'])); ?></span>
+                <span class="px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded"><?php echo e(JobModel::fieldLabel('education', (string) $item['education'])); ?></span>
                 <?php endif; ?>
                 <?php if ($item['experience']): ?>
                 <span class="px-2 py-0.5 bg-orange-100 text-orange-700 text-xs rounded"><?php echo e(JobModel::fieldLabel('experience', (string) $item['experience'])); ?></span>
