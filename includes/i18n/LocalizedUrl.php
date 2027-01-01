@@ -146,7 +146,7 @@ final class LocalizedUrl
             $path = $lang === (string) ($row['lang'] ?? '') ? $registered : self::prefix($lang, $default) . self::stripPrefix($registered);
         } else {
             $path = match ($kind) {
-                'content' => contentDefaultPrettyUrl($row), 'product' => self::productDefaultPrettyUrl($row),
+                'content' => contentDefaultPrettyUrl($row), 'product' => productDefaultPrettyUrl($row),
                 'channel' => channelDefaultPrettyUrl($row), default => '',
             };
             if ($path === '') return '';
@@ -322,16 +322,6 @@ final class LocalizedUrl
             return LanguageDomains::url($lang, self::stripPrefix($path));
         }
         return $path;
-    }
-
-    /** 产品默认美化地址（不看登记网址；与 productPrettyUrl 的默认分支一致） @param array<string,mixed> $product */
-    private static function productDefaultPrettyUrl(array $product): string
-    {
-        $slug = rawurlencode((string) ($product['slug'] ?? ''));
-        $categorySlug = rawurlencode((string) ($product['category_slug'] ?? ''));
-        if ($slug !== '' && $categorySlug !== '') return '/product/' . $categorySlug . '/' . $slug . '.html';
-        // 缺分类别名时的其它默认形态交给 productPrettyUrl（id=0 让它不去查登记网址）
-        return productPrettyUrl(['id' => 0] + $product);
     }
 
     private static function prefix(string $lang, string $default): string

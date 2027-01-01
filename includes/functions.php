@@ -1874,7 +1874,12 @@ function productUrl(array $product): string
 function productPrettyUrl(array $product): string
 {
     $custom = productRouteModel()->pathFor('product', (int) ($product['id'] ?? 0));
-    if ($custom !== '') return viewLangPath($custom);
+    return $custom !== '' ? viewLangPath($custom) : productDefaultPrettyUrl($product);
+}
+
+/** 产品不看登记网址时的默认美化地址（/product/{分类}/{slug}.html；没有分类或别名时用 ID，/product/{id}.html）。 */
+function productDefaultPrettyUrl(array $product): string
+{
     $prefix = rowLangPrefix($product);
     // 同 channelPrettyUrl/contentPrettyUrl：存量别名可能需要转义
     $slug = rawurlencode((string) ($product['slug'] ?? ''));
