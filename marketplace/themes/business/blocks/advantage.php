@@ -22,7 +22,7 @@ $surface = businessHomeSurface($block ?? []);
     <div class="<?= e($surface['container'] . ' ' . $surface['content']) ?>">
         <div class="text-center mb-12" data-animate="fade-up">
             <h2<?php echo $_homeFieldAttr('override_title'); ?> class="text-3xl font-bold business-title mb-4"><?php echo e(configLang('home_advantage_title') ?: __('home_our_advantage')); ?></h2>
-            <?php echo homeTitleDeco(true, '', '<img src="/themes/business/images/divide.png" alt="" class="mx-auto mb-4">'); ?>
+            <?php echo homeTitleDeco(true, '', '<span class="business-divider" aria-hidden="true"></span>'); ?>
             <p<?php echo $_homeFieldAttr('override_description'); ?> class="business-copy"><?php echo e($advantageDescription); ?></p>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8" data-stagger>
@@ -35,9 +35,9 @@ $surface = businessHomeSurface($block ?? []);
             <div class="text-center p-6 business-card">
                 <div<?php echo $_homeFieldAttr('advantage_items.' . $i . '.icon'); ?> class="w-14 h-14 bg-primary rounded-full flex items-center justify-center mx-auto mb-4">
                     <?php if ($iconData['library'] === 'bootstrap'): ?>
-                    <i class="<?php echo e(BloxIcon::classes($iconData['value'])); ?> text-2xl text-white"></i>
+                    <i class="<?php echo e(BloxIcon::classes($iconData['value'])); ?> text-2xl text-white" aria-hidden="true"></i>
                     <?php else: ?>
-                    <svg class="w-7 h-7 text-white" fill="currentColor" viewBox="0 0 20 20"><?php echo $iconSvg; ?></svg>
+                    <svg aria-hidden="true" focusable="false" class="w-7 h-7 text-white" fill="currentColor" viewBox="0 0 20 20"><?php echo $iconSvg; ?></svg>
                     <?php endif; ?>
                 </div>
                 <h3<?php echo $_homeFieldAttr('advantage_items.' . $i . '.title'); ?> class="text-lg font-bold business-title mb-2"><?php echo e(configLang("home_adv_{$n}_title")); ?></h3>

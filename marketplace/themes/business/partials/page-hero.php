@@ -20,8 +20,12 @@
 // 头部背景：栏目自带 image 优先；否则用全局默认头图（后台设置 page_hero_default_bg）。首页不走本 partial。
 if (isset($channel['show_hero']) && (int) $channel['show_hero'] === 0) return;
 $ykPageHeroRenderedHeading = true;
-$heroBg = ($channel['image'] ?? '') ?: (string) config('page_hero_default_bg', '');
-$heroBgCss = UrlPolicy::cssImageLiteral($heroBg);
+// The resolver adds "inherit from the parent channel"; the layout stays Business's own.
+$heroStyle = PageHeroStyleResolver::resolve($channel);
+$heroBgCss = UrlPolicy::cssImageLiteral(UrlPolicy::image($heroStyle['background']));
+// On a product category page the heading and the introduction belong to the category.
+$heroName = (string) ($productCategory['name'] ?? $channel['name'] ?? '');
+$heroDescription = isset($productCategory) ? (string) ($productCategory['description'] ?? '') : (string) ($channel['description'] ?? '');
 ?>
 <?php if ($heroBgCss !== ''): ?>
 
@@ -35,16 +39,16 @@ $heroBgCss = UrlPolicy::cssImageLiteral($heroBg);
 <?php endif; ?>
 <section class="relative py-20 bg-cover bg-center" style="background-image: <?php echo e($heroBgCss); ?>">
     <div class="absolute inset-0 bg-slate-900/70"></div>
-    <div aria-hidden class="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-primary via-secondary to-primary"></div>
+    <div aria-hidden="true" class="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-primary via-secondary to-primary"></div>
 
     <div class="container mx-auto px-4 relative">
         <div class="max-w-3xl">
             <h1 class="text-4xl md:text-5xl font-bold text-white leading-tight tracking-tight">
-                <?php echo e($channel['name']); ?>
+                <?php echo e($heroName); ?>
             </h1>
-            <?php if (!empty($channel['description'])): ?>
+            <?php if ($heroDescription !== ''): ?>
             <p class="mt-4 text-slate-200 text-base md:text-lg max-w-2xl leading-relaxed">
-                <?php echo e($channel['description']); ?>
+                <?php echo e($heroDescription); ?>
             </p>
             <?php endif; ?>
         </div>
@@ -65,7 +69,7 @@ $heroBgCss = UrlPolicy::cssImageLiteral($heroBg);
 <!-- 标题区：白底，padding 收紧（之前 py-16 上下 128px 实测留白太空） -->
 <section class="relative py-6 md:py-8 bg-white border-b border-slate-200 overflow-hidden">
     <!-- 右上角主色装饰圆（高度也跟着缩，避免在低高度区块里抢戏） -->
-    <div aria-hidden class="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-primary/8 blur-3xl"></div>
+    <div aria-hidden="true" class="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-primary/8 blur-3xl"></div>
 
     <div class="container mx-auto px-4 relative">
         <div class="flex items-center gap-5 max-w-4xl">
@@ -73,11 +77,11 @@ $heroBgCss = UrlPolicy::cssImageLiteral($heroBg);
             <div class="hidden sm:block w-1 self-stretch min-h-[3rem] bg-gradient-to-b from-primary to-secondary flex-shrink-0"></div>
             <div class="flex-1 min-w-0">
                 <h1 class="text-2xl md:text-4xl font-bold text-slate-900 leading-tight tracking-tight">
-                    <?php echo e($channel['name']); ?>
+                    <?php echo e($heroName); ?>
                 </h1>
-                <?php if (!empty($channel['description'])): ?>
-                <p class="mt-1.5 text-slate-500 text-sm md:text-base max-w-2xl leading-relaxed">
-                    <?php echo e($channel['description']); ?>
+                <?php if ($heroDescription !== ''): ?>
+                <p class="mt-1.5 text-slate-600 text-sm md:text-base max-w-2xl leading-relaxed">
+                    <?php echo e($heroDescription); ?>
                 </p>
                 <?php endif; ?>
             </div>
@@ -85,6 +89,6 @@ $heroBgCss = UrlPolicy::cssImageLiteral($heroBg);
     </div>
 
     <!-- 底部主色细分隔线（贯穿整宽） -->
-    <div aria-hidden class="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent"></div>
+    <div aria-hidden="true" class="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent"></div>
 </section>
 <?php endif; ?>

@@ -61,7 +61,12 @@
     text-wrap: pretty;
 }
 @media (max-width: 767px) {
-    .business-theme .banner-swiper [data-blox-banner-content] { padding-bottom: 160px; }
+    /* Room for the pagination dots only: 160px pushed the heading out of a standard 300px mobile hero. */
+    .business-theme .banner-swiper [data-blox-banner-content] { padding-bottom: 36px; }
+    .business-theme .nav-transparent ~ main .banner-swiper [data-blox-banner-content] { padding-top: 64px; }
+    .business-theme .banner-swiper [data-blox-banner-box] :is(h1, h2) { margin-bottom: .75rem; }
+    .business-theme .banner-swiper [data-blox-banner-box] p { margin-bottom: 1.25rem; font-size: 1rem; line-height: 1.6; }
+    .business-theme .banner-swiper [data-blox-banner-buttons] { gap: .75rem; }
     .business-theme .banner-swiper [data-blox-banner-box] h1,
     .business-theme .banner-swiper [data-blox-banner-box] h2 {
         font-size: clamp(1.875rem, 8vw, 2.5rem);

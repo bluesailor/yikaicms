@@ -7,7 +7,7 @@
 $ctaTitle = configLang('home_cta_title', 'home_cta_title');
 $ctaDesc = configLang('home_cta_desc', 'home_cta_desc');
 $ctaButton = config('home_cta_button', '') ?: __('detail_consult');
-$ctaLink = config('home_cta_link', '') ?: '/contact.html';
+$ctaLink = LocalizedUrl::siteLink(safeUrl((string) config('home_cta_link', '')) ?: '/contact.html');
 $_homeFieldAttr = isset($ykHomeFieldAttr) && is_callable($ykHomeFieldAttr)
     ? $ykHomeFieldAttr
     : static fn (string $field): string => '';
@@ -20,14 +20,14 @@ $bg['class'] = str_replace('bg-business-cta', 'cta-gradient', $bg['class']);
     <div class="<?php echo $bg['container']; ?> <?php echo $bg['content']; ?>">
         <h2<?php echo $_homeFieldAttr('override_title'); ?> class="text-3xl font-bold mb-4"><?php echo e($ctaTitle); ?></h2>
         <?php echo homeTitleDeco(true, '', ''); ?>
-        <p<?php echo $_homeFieldAttr('override_description'); ?> class="text-xl opacity-90 mb-8"><?php echo e($ctaDesc); ?></p>
+        <p<?php echo $_homeFieldAttr('override_description'); ?> class="text-xl mb-8"><?php echo e($ctaDesc); ?></p>
         <?php if ($qrcode = config('contact_qrcode')): ?>
         <div class="inline-block bg-white p-3 rounded-xl mb-4">
             <img src="<?php echo e($qrcode); ?>" alt="QR Code" class="w-32 h-32">
         </div>
         <?php endif; ?>
         <?php if ($phone = configRawLang('contact_phone')): ?>
-        <p class="opacity-80 mb-6"><?php echo __('contact_phone'); ?>：<?php echo e($phone); ?></p>
+        <p class="mb-6"><?php echo e(__('contact_phone_label')); ?>: <a href="tel:<?php echo e(preg_replace('/[^0-9+]/', '', (string) $phone)); ?>" class="underline"><?php echo e($phone); ?></a></p>
         <?php endif; ?>
         <a<?php echo $_homeFieldAttr('override_button_text'); ?> href="<?php echo e($ctaLink); ?>" class="inline-block bg-white text-primary hover:bg-gray-100 px-8 py-3 rounded-full font-bold transition">
             <?php echo e($ctaButton); ?>
