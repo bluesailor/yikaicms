@@ -3368,7 +3368,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                     // 2.4.0 第 03 项：发布前列出受影响的语言与共享改动（首页各语言共用一份文档）；取消不写任何东西
                     var homeSelf = this;
                     this.flushHistory(true);
-                    var summaryBody = new URLSearchParams();
+                    var summaryBody = new FormData();
                     summaryBody.set("blocks_data", this.documentData());
                     summaryBody.set("base_revision", this.baseRevision);
                     this.confirmPublishImpact("home", this.endpoint, summaryBody).then(function (confirmed) {
@@ -3391,18 +3391,19 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                     payload = this.documentData();
                 }
                 this.homeActionBusy = true;
-                var body = new URLSearchParams();
+                this.saveFailure = "";
+                var requestBytes = 0;
+                // 带整份文档的请求一律用 FormData：urlencoded 会把 JSON 百分号编码成两倍以上大，容易撞上主机的请求大小上限
+                var body = new FormData();
                 body.set("action", action);
                 if (action === "publish") {
                     body.set("blocks_data", payload);
                     body.set("base_revision", this.baseRevision);
                 }
                 body.set("_token", this.csrf);
+                requestBytes = this.requestBodyBytes(body);
                 fetch(this.endpoint, { method: "POST", body: body })
-                    .then(function (r) {
-                        if (self.authExpiredResponse(r)) return { code: "auth" };
-                        return r.json().catch(function () { return { success: false }; });
-                    })
+                    .then(function (r) { return self.readPublishResponse(r, action, requestBytes); })
                     .then(function (res) {
                         if (self.handleAuthExpired(res, "publish")) return;
                         if (res && Number(res.code) === 409) {
@@ -3413,7 +3414,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                             || (typeof res.code !== "undefined" && Number(res.code) !== 0)) {
                             self.saveOutcome = "failed";
                             self.failedAction = "publish";
-                            self.toast((res && (res.message || res.msg)) || self.homeText.actionFailed);
+                            self.toast(self.publishFailureText(res, self.homeText.actionFailed));
                             return;
                         }
                         if (action === "publish") {
@@ -3424,9 +3425,10 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                         self.homePublished = action === "publish";
                         self.toast(action === "publish" ? self.homeText.publishDone : self.homeText.rollbackDone);
                     })
-                    .catch(function () {
+                    .catch(function (error) {
                         self.saveOutcome = "failed";
                         self.failedAction = "publish";
+                        self.notePublishFailure(action, error, requestBytes);
                         self.toast(self.homeText.actionFailed);
                     })
                     .finally(function () { self.homeActionBusy = false; });
@@ -3451,7 +3453,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                     });
                 <?php elseif ($templateType === 'component'): ?>
                 // 2.4.x 第 10 项：组件母版发布前列出使用位置（跟随 / 固定版本）与发布后会失效的实例值
-                var impactBody = new URLSearchParams();
+                var impactBody = new FormData();
                 impactBody.set("id", "<?php echo (int) $templateId; ?>");
                 impactBody.set("blocks_data", payload);
                 this.confirmPublishImpact("component", (window.YK_BASE || "") + "/admin/blox_template_api.php", impactBody)
@@ -3473,11 +3475,13 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 this.saving = true;
                 // 发布是独立动作：按钮显示"发布中…"，不能和"保存中"共用同一个态
                 this.templateActionBusy = true;
+                this.saveFailure = "";
                 this.submitTemplatePublish(false, payload, savedData, condition)
-                    .catch(function () {
+                    .catch(function (error) {
                         // 请求失败必须落到状态位（红），不能只弹一条 toast 就当没事
                         self.saveOutcome = "failed";
                         self.failedAction = "publish";
+                        self.notePublishFailure("publish", error, self.byteLength(payload));
                         self.toast(self.uiText.saveFailed);
                     })
                     .finally(function () { self.templateActionBusy = false; self.saving = false; });
@@ -3485,7 +3489,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
 
             submitTemplatePublish(confirmConflict, payload, savedData, condition, rechecked) {
                 var self = this;
-                var body = new URLSearchParams();
+                var body = new FormData();
                 body.set("action", "publish");
                 body.set("id", "<?php echo (int) $templateId; ?>");
                 body.set("blocks_data", payload);
@@ -3509,11 +3513,9 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 if (confirmConflict) body.set("confirm_conflict", "1");
                 // 必须 return 整条 Promise：调用方 publishTemplate() 会 .catch()/.finally()，
                 // 丢了 return 则链在 undefined 上抛 "Cannot read properties of undefined (reading 'catch')"。
+                var requestBytes = this.requestBodyBytes(body);
                 return fetch((window.YK_BASE || "") + "/admin/blox_template_api.php", { method: "POST", body: body })
-                    .then(function (r) {
-                        if (self.authExpiredResponse(r)) return { code: "auth" };
-                        return r.json().catch(function () { return { code: 1 }; });
-                    })
+                    .then(function (r) { return self.readPublishResponse(r, "publish", requestBytes); })
                     .then(function (res) {
                         if (self.handleAuthExpired(res, "publish")) return Promise.resolve();
                         if (Number(res.code) === 409) {
@@ -3566,7 +3568,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                             // 接口返回了但没落库（权限/授权/校验失败）：同样是失败态，不许变绿
                             self.saveOutcome = "failed";
                             self.failedAction = "publish";
-                            self.toast(self.uiText.saveFailedMsg.replace(":msg", res.msg || ""));
+                            self.toast(self.uiText.saveFailedMsg.replace(":msg", self.publishFailureText(res, "")));
                         }
                     });
             },
@@ -3579,18 +3581,17 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 var savedData = this.historyData();
                 var payload = this.documentData();
                 var self = this;
-                var body = new URLSearchParams();
+                var body = new FormData();
                 body.set("action", "publish");
                 body.set("id", "<?php echo (int) $id; ?>");
                 body.set("blocks_data", payload);
                 body.set("base_revision", this.baseRevision);
                 body.set("_token", this.csrf);
                 this.pageActionBusy = true;
+                this.saveFailure = "";
+                var requestBytes = this.requestBodyBytes(body);
                 fetch(this.endpoint, { method: "POST", body: body })
-                    .then(function(r) {
-                        if (self.authExpiredResponse(r)) return { code: "auth" };
-                        return r.json().catch(function() { return { success: false }; });
-                    })
+                    .then(function(r) { return self.readPublishResponse(r, "publish", requestBytes); })
                     .then(function(res) {
                         if (self.handleAuthExpired(res, "publish")) return;
                         if (res && Number(res.code) === 409) {
@@ -3603,7 +3604,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                             // 页面发布失败：与模板分支一致地落到失败状态位（TASK-002-R01 第 2 点）
                             self.saveOutcome = "failed";
                             self.failedAction = "publish";
-                            self.toast((res && (res.message || res.msg)) || self.pageText.actionFailed);
+                            self.toast(self.publishFailureText(res, self.pageText.actionFailed));
                             return;
                         }
                         self.acceptSavedDocument(payload, savedData, res);
@@ -3613,9 +3614,10 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                         self.pageHasUnpublishedChanges = false;
                         self.toast(self.pageText.publishDone);
                     })
-                    .catch(function() {
+                    .catch(function(error) {
                         self.saveOutcome = "failed";
                         self.failedAction = "publish";
+                        self.notePublishFailure("publish", error, requestBytes);
                         self.toast(self.pageText.actionFailed);
                     })
                     .finally(function() { self.pageActionBusy = false; });
@@ -3806,7 +3808,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 this.saving = true;
                 this.saveOutcome = "";
                 this.saveFailure = "";
-                var body = new URLSearchParams();
+                var body = new FormData();
                 <?php if ($templateId): ?>
                 body.set("action", "save_draft");
                 body.set("id", "<?php echo (int) $templateId; ?>");
@@ -3833,7 +3835,7 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                 body.set("_token", this.csrf);
                 // 返回整条 Promise：产品模板「前台预览」要等保存落库后再打开（condition-methods openProductDraftPreview）
                 // 请求体大小进诊断：主机拒收过大请求（413）或 PHP 超出 post_max_size 时，支持人员要靠它判断
-                var requestBytes = body.toString().length;
+                var requestBytes = this.requestBodyBytes(body);
                 var httpStatus = 0;
                 return fetch(this.endpoint, { method: "POST", body: body })
                     .then(function(r) {
@@ -3848,7 +3850,8 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                             try { parsed = JSON.parse(text); } catch (_) { parsed = null; }
                             if (r.ok && parsed !== null) return parsed;
                             self.saveFailure = self.saveFailureReport("save", r.status + " " + (r.statusText || ""), parsed && (parsed.msg || parsed.message), text, requestBytes);
-                            throw new Error("HTTP " + r.status + (r.statusText ? " " + r.statusText : ""));
+                            var reason = parsed && (parsed.msg || parsed.message);
+                            throw new Error("HTTP " + r.status + (reason ? " · " + reason : (r.statusText ? " " + r.statusText : "")));
                         });
                     })
                     .then(function(res) {
@@ -3881,6 +3884,51 @@ if ($templateId <= 0 && ($isHomeBlox || $id > 0)) {
                         self.toast(reason ? self.uiText.saveFailedMsg.replace(":msg", reason) : self.uiText.saveFailed, 5000);
                     })
                     .finally(function() { self.saving = false; });
+            },
+
+            byteLength(text) {
+                text = String(text);
+                return typeof TextEncoder === "function" ? new TextEncoder().encode(text).length : text.length;
+            },
+
+            /** 请求里各字段值的总字节数（multipart 的分隔行不算，相比文档可以忽略）。 */
+            requestBodyBytes(body) {
+                var self = this;
+                var total = 0;
+                body.forEach(function (value) { total += self.byteLength(value); });
+                return total;
+            },
+
+            /**
+             * 读发布 / 回退的响应：登录过期、JSON 结果照原样交回；被主机拒收（413）、500 或 PHP 报错页这类
+             * 不是 JSON 的响应，以及服务端明确拒绝的结果，都留下可复制的诊断，与保存失败一致。
+             */
+            readPublishResponse(r, action, requestBytes) {
+                var self = this;
+                if (this.authExpiredResponse(r)) return { code: "auth" };
+                return r.text().then(function (text) {
+                    var parsed = null;
+                    try { parsed = JSON.parse(text); } catch (_) { parsed = null; }
+                    if (!parsed || typeof parsed !== "object") parsed = null;
+                    if (parsed && (Number(parsed.code) === 409 || (r.ok && parsed.success !== false
+                        && (typeof parsed.code === "undefined" || Number(parsed.code) === 0)))) return parsed;
+                    var status = (r.status + " " + (r.statusText || "")).trim();
+                    self.saveFailure = self.saveFailureReport(action, status, parsed && (parsed.msg || parsed.message), parsed ? "" : text, requestBytes);
+                    return parsed || { code: 1, success: false, httpStatus: status };
+                });
+            },
+
+            /** 发布失败的提示：服务端说明优先；没有说明时带上状态码。 */
+            publishFailureText(res, fallback) {
+                var message = res && (res.message || res.msg);
+                if (message) return message;
+                var status = res && res.httpStatus ? "HTTP " + res.httpStatus : "";
+                return fallback && status ? fallback + " (" + status + ")" : (fallback || status);
+            },
+
+            /** 拿不到响应（断网、跨域拦截）的发布失败也留一份诊断。 */
+            notePublishFailure(action, error, requestBytes) {
+                if (!this.saveFailure) this.saveFailure = this.saveFailureReport(action, "-", error && error.message, "", requestBytes);
             },
 
             /**

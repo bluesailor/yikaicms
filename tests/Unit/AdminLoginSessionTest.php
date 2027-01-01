@@ -64,7 +64,7 @@ final class AdminLoginSessionTest extends TestCase
     public function testVerifyCsrfStillRejectsEverywhereElse(): void
     {
         $functions = (string) file_get_contents(ROOT_PATH . '/includes/functions.php');
-        self::assertMatchesRegularExpression("/function verifyCsrf\\(\\): bool\\s*\\{\\s*if \\(!csrfTokenValid\\(\\)\\) \\{\\s*error\\(__\\('admin_illegal_request'\\), 403\\);/", $functions);
+        self::assertMatchesRegularExpression("/function verifyCsrf\\(\\): bool\\s*\\{\\s*if \\(!csrfTokenValid\\(\\)\\) \\{\\s*rejectOversizedPost\\(\\);\\s*error\\(__\\('admin_illegal_request'\\), 403\\);/", $functions);
     }
 
     public function testLoginPageExplainsInsteadOfDumpingJson(): void

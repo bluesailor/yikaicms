@@ -267,7 +267,7 @@ declare(strict_types=1);
                     class="text-xs text-amber-300 underline decoration-dotted underline-offset-2 hover:text-white shrink-0">
                 <?= __('blox_save_retry') ?>
             </button>
-            <button type="button" x-show="saveStatusState() === 'failed' && failedAction === 'save' && saveFailure !== ''" x-cloak
+            <button type="button" x-show="saveStatusState() === 'failed' && saveFailure !== ''" x-cloak
                     @click="copySaveFailure()" :title="saveFailure" data-testid="blox-save-diagnostics"
                     class="text-xs text-amber-300 underline decoration-dotted underline-offset-2 hover:text-white shrink-0">
                 <?= e(__('health_info_copy')) ?>

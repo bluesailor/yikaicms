@@ -3473,7 +3473,7 @@
 
             /** 检查请求的文档与条件字段（与发布一致；不改动保存回执用的条件快照）。 */
             publishCheckBody(payload, condition) {
-                var body = new URLSearchParams();
+                var body = new FormData();
                 body.set('action', 'check_publish_conflicts');
                 body.set('id', String(this.conditionTemplateId));
                 body.set('blocks_data', payload);
@@ -4568,7 +4568,7 @@
                 name = name.trim();
                 if (name === "") { this.toast(this.templateText.saveAsNameRequired); return; }
                 var self = this;
-                var body = new URLSearchParams();
+                var body = new FormData();
                 body.set("action", "save_section");
                 body.set("name", name);
                 body.set("section", JSON.stringify(sec));

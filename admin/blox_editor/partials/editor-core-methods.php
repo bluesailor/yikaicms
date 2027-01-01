@@ -3166,7 +3166,7 @@ declare(strict_types=1);
                 name = name.trim();
                 if (name === "") { this.toast(this.templateText.saveAsNameRequired); return; }
                 var self = this;
-                var body = new URLSearchParams();
+                var body = new FormData();
                 body.set("action", "save_section");
                 body.set("name", name);
                 body.set("section", JSON.stringify(sec));

@@ -56,7 +56,7 @@ test('detail condition panel round-trips complete rules without the legacy ui_sc
     const saved = page.waitForRequest((request) => request.url().includes('/admin/blox_template_api.php')
       && requestForm(request).get('action') === 'save_draft');
     await page.getByTestId('blox-save').click();
-    const body = new URLSearchParams((await saved).postData() || '');
+    const body = requestForm(await saved);
     expect(body.get('ui_scope'), '完整条件提交不能与 ui_scope 并存').toBeNull();
     const posted = JSON.parse(body.get('conditions_json') || 'null');
     expect(posted.include).toEqual(expectedInclude);
@@ -177,7 +177,7 @@ test('v1 product scope enters the panel read-only and survives a condition edit'
     const saved = page.waitForRequest((request) => request.url().includes('/admin/blox_template_api.php')
       && requestForm(request).get('action') === 'save_draft');
     await page.getByTestId('blox-save').click();
-    const body = new URLSearchParams((await saved).postData() || '');
+    const body = requestForm(await saved);
     const posted = JSON.parse(body.get('conditions_json') || 'null');
     expect(posted.include, 'v1 原范围保留').toEqual([{ kind: 'item', ids: legacyIds.map(Number), include_children: false }]);
     expect(posted.exclude).toEqual([{ kind: 'item', ids: [Number(productIds[0])], include_children: false }]);
@@ -267,7 +267,7 @@ test('condition edits made while a save is in flight survive the response', asyn
     const second = page.waitForRequest((request) => request.url().includes('/admin/blox_template_api.php')
       && requestForm(request).get('action') === 'save_draft');
     await page.getByTestId('blox-save').click();
-    const secondBody = new URLSearchParams((await second).postData() || '');
+    const secondBody = requestForm(await second);
     const secondScope = JSON.parse(secondBody.get('conditions_json') || 'null');
     expect(secondScope.exclude, '第二次保存要带上保存期间的新编辑').toEqual([{ kind: 'item', ids: [Number(excludeIds[0])], include_children: false }]);
     expect(secondScope.priority, '第二次保存也要带上保存期间改的优先级').toBe(3);
@@ -315,7 +315,7 @@ test('priority is editable, saved, and blocked when out of range', async ({ page
     const saved = page.waitForRequest((request) => request.url().includes('/admin/blox_template_api.php')
       && requestForm(request).get('action') === 'save_draft');
     await page.getByTestId('blox-save').click();
-    const posted = JSON.parse(new URLSearchParams((await saved).postData() || '').get('conditions_json') || 'null');
+    const posted = JSON.parse(requestForm(await saved).get('conditions_json') || 'null');
     expect(posted.priority, '只改优先级也要提交').toBe(7);
     const stored = JSON.parse(JSON.parse(fixture('read', id)).draft_data).settings.detail_template;
     expect(stored.priority).toBe(7);

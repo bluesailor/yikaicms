@@ -3,6 +3,7 @@ const { test, expect } = require('./site-diagnostics');
 const { execFileSync } = require('child_process');
 const path = require('path');
 const { openPageEditor, frame, waitPreviewSettled } = require('./helpers');
+const { requestForm } = require('./request-form');
 
 const root = path.resolve(__dirname, '../..');
 const fixture = (...args) => execFileSync(process.env.PHP_BINARY || 'php',
@@ -222,7 +223,7 @@ test('master props can carry defaults per language @ci', async ({ page }) => {
 test('master publish shows where it is used, keeps filled-in values and asks before invalidating them @ci', async ({ page, browser }) => {
   fixture('republish', 'Impact title');
   const seeded = JSON.parse(fixture('impact').trim().split('\n').pop());
-  const form = (request) => new URLSearchParams(request.postData() || '');
+  const form = requestForm;
   const apiCall = (action) => page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/admin/blox_template_api.php')
     && form(r.request()).get('action') === action);
   const master = () => JSON.parse(fixture('master').trim().split('\n').pop());

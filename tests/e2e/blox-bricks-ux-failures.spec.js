@@ -9,6 +9,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { openPageEditor } = require('./helpers');
+const { requestForm } = require('./request-form');
 
 const fixtures = JSON.parse(fs.readFileSync(path.join(__dirname, '../smoke/fixtures.json'), 'utf8'));
 
@@ -37,8 +38,7 @@ test('save failure keeps the failed state, offers inline retry and never advance
 
   let failNext = true;
   await page.route('**/admin/blox_page_api.php*', async (route) => {
-    const body = route.request().postData() || '';
-    if (failNext && body.includes('action=save_draft')) {
+    if (failNext && requestForm(route.request()).get('action') === 'save_draft') {
       failNext = false;
       await route.fulfill({ status: 500, contentType: 'text/plain', body: 'boom' });
       return;
@@ -69,8 +69,7 @@ test('a non-JSON save failure names the HTTP status and copies diagnostics witho
   // 主机拒收过大请求的真实形状：nginx 的 413 HTML 页（参照 Bricks 2.5.1 的 413、WordPress 7.2 的可复制错误）
   let rejectNext = true;
   await page.route('**/admin/blox_page_api.php*', async (route) => {
-    const body = route.request().postData() || '';
-    if (rejectNext && body.includes('action=save_draft')) {
+    if (rejectNext && requestForm(route.request()).get('action') === 'save_draft') {
       rejectNext = false;
       await route.fulfill({
         status: 413, contentType: 'text/html',
@@ -151,8 +150,7 @@ test('permission/CSRF style 403 is a plain failure with the server message, neve
   // 后台权限/CSRF 拒绝的真实形状：HTTP 403 + JSON msg（见 BloxAuthExpiredContractTest）
   let denyNext = true;
   await page.route('**/admin/blox_page_api.php*', async (route) => {
-    const body = route.request().postData() || '';
-    if (denyNext && body.includes('action=save_draft')) {
+    if (denyNext && requestForm(route.request()).get('action') === 'save_draft') {
       denyNext = false;
       await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 403, msg: '临时权限拒绝', data: null }) });
       return;

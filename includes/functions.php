@@ -2704,11 +2704,24 @@ function csrfTokenValid(): bool
 }
 
 /**
+ * 请求超过 post_max_size 时 PHP 会丢掉整个 $_POST：令牌也没了，此前只能回「非法请求」，看不出真正原因（2.4.3）。
+ */
+function rejectOversizedPost(): void
+{
+    $limit = ini_parse_quantity((string) ini_get('post_max_size'));
+    $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($limit > 0 && $length > $limit && $_POST === [] && $_FILES === []) {
+        error(__('request_too_large', ['size' => (string) max(1, (int) ceil($length / 1024)), 'limit' => (string) ini_get('post_max_size')]), 413);
+    }
+}
+
+/**
  * 验证CSRF Token
  */
 function verifyCsrf(): bool
 {
     if (!csrfTokenValid()) {
+        rejectOversizedPost();
         error(__('admin_illegal_request'), 403);
     }
     return true;
