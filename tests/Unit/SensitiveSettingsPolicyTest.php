@@ -132,4 +132,38 @@ final class SensitiveSettingsPolicyTest extends TestCase
         sort($keys);
         return $keys;
     }
+
+    /** 2.4.3：设计系统的引用曾被当成凭据摘掉；真正的凭据仍要摘 */
+    public function testDesignSettingsSurviveExportWhileSecretsDoNot(): void
+    {
+        $blocks = [['id' => 'x', 'settings' => ['radius_token' => 'lg', 'shadow_token' => 'md', 'type_token' => 'h2', 'field_key' => 'name',
+            'api_key' => 'SECRET-1', 'access_token' => 'SECRET-2', 'nested' => ['type_token' => 'body', 'client_secret' => 'SECRET-3']]]];
+        $out = SensitiveSettings::filterExportable(['home_blocks_config' => json_encode($blocks)]);
+        $json = (string) json_encode($out);
+        self::assertStringNotContainsString('SECRET-', $json);
+        foreach (['radius_token', 'shadow_token', 'type_token', 'field_key'] as $key) self::assertStringContainsString($key, $json, $key);
+        self::assertSame(2, substr_count($json, 'type_token'), '内层的也保留');
+    }
+
+    /** 放行名单与元素定义一致：新元素再用类似名字时这里会提醒，不会悄悄丢设置 */
+    public function testEveryCredentialLikeElementSettingIsExplicitlyListed(): void
+    {
+        require_once ROOT_PATH . '/includes/builder/bootstrap.php';
+        $pattern = (string) (new ReflectionClassConstant(SensitiveSettings::class, 'VALUE_KEY_PATTERN'))->getValue();
+        $found = [];
+        // 设置名是控件数组里的 name 与默认值的键（嵌套分组、列表字段同样），schema 自己的键（key、format_key 等）不算
+        $walk = static function (array $nodes, bool $defaults) use (&$walk, &$found, $pattern): void {
+            foreach ($nodes as $key => $value) {
+                $name = $defaults ? $key : ($key === 'name' ? $value : null);
+                if (is_string($name) && preg_match($pattern, $name) === 1) $found[$name] = true;
+                if (is_array($value)) $walk($value, $defaults);
+            }
+        };
+        foreach (BuilderRegistry::all() as $element) {
+            $walk($element->controls(), false);
+            $walk($element->defaults(), true);
+        }
+        self::assertArrayHasKey('radius_token', $found, '遍历方式没有失效');
+        self::assertSame([], array_values(array_diff(array_keys($found), SensitiveSettings::DESIGN_KEYS)));
+    }
 }
