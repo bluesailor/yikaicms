@@ -220,16 +220,23 @@ function getChannelUrl(array $channel): string {
         <!-- Mobile menu -->
         <nav id="mobileMenu" class="xl:hidden hidden bg-slate-800 border-t border-slate-700" aria-label="<?php echo e(__('menu_label')); ?>">
             <div class="container mx-auto px-4 py-4">
+                <?php $hasConsultLink = false; ?>
                 <?php foreach ($navChannels as $navItem): ?>
-                <?php $navState = NavCurrent::state($navItem); ?>
-                <a href="<?php echo e(getChannelUrl($navItem)); ?>"<?php echo NavCurrent::attr($navState); ?><?php echo ($navItem['type'] ?? '') === 'link' ? ' target="' . e(($navItem['link_target'] ?? '') ?: '_self') . '"' : ''; ?> class="flex min-h-11 items-center hover:text-white <?php echo $navState !== '' ? 'text-white font-medium' : 'text-gray-300'; ?>"><?php echo e($navItem['name']); ?></a>
+                <?php
+                $navState = NavCurrent::state($navItem);
+                $mobileUrl = getChannelUrl($navItem);
+                if ($mobileUrl === $consultUrl) $hasConsultLink = true;
+                ?>
+                <a href="<?php echo e($mobileUrl); ?>"<?php echo NavCurrent::attr($navState); ?><?php echo ($navItem['type'] ?? '') === 'link' ? ' target="' . e(($navItem['link_target'] ?? '') ?: '_self') . '"' : ''; ?> class="flex min-h-11 items-center hover:text-white <?php echo $navState !== '' ? 'text-white font-medium' : 'text-gray-300'; ?>"><?php echo e($navItem['name']); ?></a>
                 <?php if (!empty($navItem['children'])): ?>
                 <div class="pl-4">
                     <?php echo renderNavMobileItems($navItem['children'], 0, '', 'business-mobile-link flex min-h-11 items-center text-gray-300 hover:text-white text-sm'); ?>
                 </div>
                 <?php endif; ?>
                 <?php endforeach; ?>
+                <?php if (!$hasConsultLink): ?>
                 <a href="<?php echo e($consultUrl); ?>" class="mt-3 mb-4 flex min-h-11 items-center justify-center rounded-full bg-primary hover:bg-secondary text-white text-sm font-medium transition"><?php echo __('detail_consult'); ?></a>
+                <?php endif; ?>
                 <?php if ($nativeLanguageSwitcher !== ''): ?>
                 <div data-yk-mobile-language class="border-t border-slate-700 pt-4 flex justify-end [&_summary]:min-h-11 [&_a]:min-h-11">
                     <?php echo $nativeLanguageSwitcher; ?>
