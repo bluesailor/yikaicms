@@ -152,7 +152,7 @@ function getChannelUrl(array $channel): string {
     <link rel="stylesheet" href="<?php echo assetVer('/assets/css/tailwind.css'); ?>">
     <link rel="stylesheet" href="<?php echo assetVer('/assets/icons/site-icons.min.css'); ?>">
     <link rel="stylesheet" href="<?php echo assetVer('/assets/css/style.css'); ?>">
-    <link rel="stylesheet" href="<?php echo assetVer('/themes/default/assets/css/theme.css'); ?>">
+    <link rel="stylesheet" href="<?php echo e(assetVer('/themes/' . basename(dirname(__DIR__)) . '/assets/css/theme.css')); ?>">
     <style>:root { --color-primary: <?php echo e(config('primary_color', '#2563EB')); ?>; --color-secondary: <?php echo e(config('secondary_color', '#1D4ED8')); ?>; }<?php echo ThemeSettings::css(); ?></style>
     <?php if (!empty($extraCss)): ?>
     <?php echo $extraCss; ?>
