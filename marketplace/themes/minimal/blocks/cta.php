@@ -18,7 +18,7 @@ $textLight = !empty($blockData['text_light']);
 $bg = getBlockBg($blockData, 'bg-gray-50');
 $eyebrowClass = $textLight ? 'text-white' : 'text-gray-400';
 $titleClass = $textLight ? 'text-white' : 'text-gray-900';
-$descriptionClass = $textLight ? 'text-white' : 'text-gray-500';
+$descriptionClass = $textLight ? 'text-white/80' : 'text-gray-500';
 $buttonClass = $textLight
     ? 'text-white border-white hover:text-white'
     : 'text-gray-900 border-gray-900';

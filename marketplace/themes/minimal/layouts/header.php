@@ -220,7 +220,7 @@ function getChannelUrl(array $channel): string {
                     <?php echo e($navItem['name']); ?>
                 </a>
                 <?php if (!empty($navItem['children'])): ?>
-                <div class="pl-4 border-l border-gray-200">
+                <div class="ps-4 border-s border-gray-200">
                     <?php echo renderNavMobileItems($navItem['children'], 0, '', 'minimal-mobile-sub flex min-h-11 items-center text-sm tracking-wide text-gray-600 hover:text-gray-900'); ?>
                 </div>
                 <?php endif; ?>
