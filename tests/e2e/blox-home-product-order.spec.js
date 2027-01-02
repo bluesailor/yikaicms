@@ -55,7 +55,9 @@ test('homepage products are picked and ordered per language through draft, reope
   const dialogs = [];
   let passed = false;
   page.on('dialog', dialog => { dialogs.push(dialog.type()); void dialog.accept(); });
-  const canvasTitles = async () => (await frame(page)).locator('[data-yk-home^="channel:"] a.product-item h3');
+  // With an inquiry action the product link and the action share a card wrapper.
+  const productLink = ':is(a.product-item, .product-item > a.yk-card-link)';
+  const canvasTitles = async () => (await frame(page)).locator(`[data-yk-home^="channel:"] ${productLink} h3`);
   const trimmed = (list) => list.map(text => text.trim());
   const rows = page.getByTestId('blox-home-product-row');
   const choices = page.getByTestId('blox-home-product-add');
@@ -63,7 +65,7 @@ test('homepage products are picked and ordered per language through draft, reope
     const response = await visitor.goto(lang === 'en' ? '/en/' : '/');
     expect(response.status()).toBe(200);
     await expect(visitor.locator('html')).toHaveAttribute('lang', lang);
-    const cards = visitor.locator('main a.product-item');
+    const cards = visitor.locator(`main ${productLink}`);
     if (shot) {
       await cards.first().scrollIntoViewIfNeeded();
       await visitor.screenshot({ path: info.outputPath(shot) });
