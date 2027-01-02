@@ -137,7 +137,13 @@ for (const type of ['case', 'article']) {
         const titles = await page.locator('h3').allTextContents();
         expect(titles).toEqual(Array.from({ length: 8 }, (_, i) => `Fixture ${type} ${i + 1}`));
         if (type === 'article') {
-            await expect(page.locator('.fa-newspaper')).toHaveCount(1);
+            const covers = page.locator('.business-card');
+            await expect(covers).toHaveCount(8);
+            await expect(covers.locator('img')).toHaveCount(7);
+            // The third fixture has no cover. Its fallback must render without an icon font.
+            const fallback = covers.nth(2).locator('[aria-hidden="true"] > svg');
+            await expect(fallback).toBeVisible();
+            await expect(fallback.locator('path')).toHaveAttribute('d', /.+/);
         }
     });
 }
