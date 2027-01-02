@@ -42,11 +42,11 @@ $aboutIsImageLeft = $aboutLayout === 'image_left';
 $aboutTextOrder = $aboutIsImageLeft ? 2 : 1;
 $aboutImageOrder = $aboutIsImageLeft ? 1 : 2;
 $aboutTextResponsiveClass = $aboutBreakpoint === 'md'
-    ? ($aboutIsImageLeft ? 'order-2 md:border-l md:border-gray-200 md:pl-10' : 'order-1 md:pr-4')
-    : ($aboutIsImageLeft ? 'order-2 lg:border-l lg:border-gray-200 lg:pl-10' : 'order-1 lg:pr-4');
+    ? ($aboutIsImageLeft ? 'order-2' : 'order-1')
+    : ($aboutIsImageLeft ? 'order-2' : 'order-1');
 $aboutImageResponsiveClass = $aboutBreakpoint === 'md'
-    ? ($aboutIsImageLeft ? 'order-1 md:pr-4' : 'order-2 md:border-l md:border-gray-200 md:pl-10')
-    : ($aboutIsImageLeft ? 'order-1 lg:pr-4' : 'order-2 lg:border-l lg:border-gray-200 lg:pl-10');
+    ? ($aboutIsImageLeft ? 'order-1' : 'order-2')
+    : ($aboutIsImageLeft ? 'order-1' : 'order-2');
 $aboutTextClass = trim(implode(' ', array_filter([
     $aboutTextSpanClass,
     $aboutTextResponsiveClass,
@@ -114,7 +114,7 @@ $bg = getBlockBg($block ?? [], '@auto');
                     $aboutTagColor = AbstractElement::cssColor(config('home_about_tag_color', '')) ?: '#1e3a8a';
                     ?>
                     <?php // yk-trade-about-badge 提供柔和描边/阴影与换行；可配置的底色与文字色走内联样式优先 ?>
-                    <div class="yk-trade-about-badge absolute bottom-4 left-4 px-4 py-3 rounded-lg" style="background-color:<?php echo e($aboutTagBackground); ?>;color:<?php echo e($aboutTagColor); ?>">
+                    <div class="yk-trade-about-badge absolute bottom-4 px-4 py-3 rounded-lg" style="background-color:<?php echo e($aboutTagBackground); ?>;color:<?php echo e($aboutTagColor); ?>">
                         <?php if ($aboutTagTitle): ?>
                         <div class="font-bold text-lg"><?php echo e($aboutTagTitle); ?></div>
                         <?php endif; ?>

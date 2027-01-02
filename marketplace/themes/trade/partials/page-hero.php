@@ -63,7 +63,7 @@ if ($heroLegacyGradient) {
         <?php if (empty($GLOBALS['ykBloxPageFrame']['page_breadcrumb_hidden'])): ?>
         <?php $style = $heroTone === 'light' ? 'light' : 'dark'; require theme_path('partials/breadcrumb.php'); ?>
         <?php endif; ?>
-        <div class="<?php echo $heroCentered ? 'text-center' : 'text-left'; ?>">
+        <div class="<?php echo $heroCentered ? 'text-center' : 'text-start'; ?>">
             <h1 class="text-4xl md:text-5xl font-bold mb-4 <?php echo $heroTone === 'light' ? 'text-white' : 'text-gray-900'; ?>"><?php echo e($productCategory['name'] ?? $channel['name']); ?></h1>
             <?php $heroDescription = isset($productCategory) ? (string) ($productCategory['description'] ?? '') : (string) $channel['description']; ?>
             <?php if ($heroDescription !== ''): ?>

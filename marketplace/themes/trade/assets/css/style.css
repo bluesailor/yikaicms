@@ -95,6 +95,7 @@
 
 /* Captions on photos stay readable whatever the photo is. */
 .yk-trade-about-badge {
+    inset-inline-start: 1rem;
     max-width: calc(100% - 2rem);
     overflow-wrap: anywhere;
     border: 1px solid rgba(15, 118, 110, .2);
