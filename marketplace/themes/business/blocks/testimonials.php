@@ -4,8 +4,8 @@ declare(strict_types=1);
  * Business 主题 - 客户评价
  */
 if (empty($testimonials)) return;
-$tmTitle = config('home_testimonials_title', '') ?: __('home_testimonials_title');
-$tmDesc = config('home_testimonials_desc', '') ?: __('home_testimonials_desc');
+$tmTitle = configLang('home_testimonials_title', 'home_testimonials_title');
+$tmDesc = configLang('home_testimonials_desc', 'home_testimonials_desc');
 require_once dirname(__DIR__) . '/partials/home-surface.php';
 $surface = businessHomeSurface($block ?? []);
 ?>
@@ -14,7 +14,7 @@ $surface = businessHomeSurface($block ?? []);
     <div class="<?= e($surface['container'] . ' ' . $surface['content']) ?>">
         <div class="text-center mb-12" data-animate="fade-up">
             <h2 class="text-3xl font-bold business-title mb-4"><?php echo e($tmTitle); ?></h2>
-            <?php echo homeTitleDeco(false, '', '<img src="/themes/business/images/divide.png" alt="" class="mx-auto mb-4">'); ?>
+            <?php echo homeTitleDeco(false, '', '<span class="business-divider" aria-hidden="true"></span>'); ?>
             <p class="business-copy"><?php echo e($tmDesc); ?></p>
         </div>
         <?php $tmSlider = count($testimonials) > 3; ?>

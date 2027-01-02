@@ -11,12 +11,14 @@ $advLangKeys = [
     ['title' => 'home_adv_4_title', 'desc' => 'home_adv_4_desc'],
 ];
 $bg = getBlockBg($block ?? [], 'bg-white');
+require_once dirname(__DIR__) . '/partials/block-tone.php';
+$tone = minimalBlockTone($block ?? []);
 $advantageDescription = configLang('home_advantage_desc', 'home_advantage_desc');
 $_homeFieldAttr = isset($ykHomeFieldAttr) && is_callable($ykHomeFieldAttr)
     ? $ykHomeFieldAttr
     : static fn (string $field): string => '';
 ?>
-<section class="py-24 <?php echo $bg['class']; ?>" <?php echo $bg['style']; ?>>
+<section class="py-24 <?php echo $bg['class'] . $tone; ?>" <?php echo $bg['style']; ?>>
     <?php echo $bg['overlay']; ?>
     <div class="<?php echo $bg['container']; ?> <?php echo $bg['content']; ?> px-6 lg:px-8">
         <div class="mb-16" data-animate="fade-up">
@@ -34,7 +36,7 @@ $_homeFieldAttr = isset($ykHomeFieldAttr) && is_callable($ykHomeFieldAttr)
                 $desc  = configLang("home_adv_{$n}_desc", $advLangKeys[$i]['desc']);
             ?>
             <div class="bg-white p-8 lg:p-10 group">
-                <div class="text-xs text-gray-300 font-mono mb-6 tracking-widest">
+                <div aria-hidden="true" class="text-xs text-gray-500 font-mono mb-6 tracking-widest">
                     0<?php echo $n; ?> /04
                 </div>
                 <h3<?php echo $_homeFieldAttr('advantage_items.' . $i . '.title'); ?> class="text-base text-gray-900 mb-3 group-hover:translate-x-1 transition duration-300">

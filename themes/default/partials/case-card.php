@@ -12,7 +12,7 @@
         <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw'); ?> alt="<?php echo e($item['title']); ?>"
              class="w-full h-full object-cover group-hover:scale-110 transition duration-500">
         <?php else: ?>
-        <div class="w-full h-full bg-gray-200 flex items-center justify-center text-gray-400">
+        <div class="w-full h-full bg-gray-100 flex items-center justify-center text-gray-500">
             <?php echo __('admin_no_image'); ?>
         </div>
         <?php endif; ?>

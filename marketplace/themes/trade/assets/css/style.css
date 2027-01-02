@@ -20,14 +20,16 @@
 
 /* ---------- 卡片（产品/案例/文章）：描边 + 圆角 + 上浮 ---------- */
 .trade-theme a.group.rounded-lg,
-.trade-theme a.group.rounded-xl {
+.trade-theme a.group.rounded-xl,
+.trade-theme .yk-card-with-inquiry {
     border: 1px solid var(--trade-line);
     border-radius: 14px;
     box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
     transition: transform .35s ease, box-shadow .35s ease, border-color .35s ease;
 }
 .trade-theme a.group.rounded-lg:hover,
-.trade-theme a.group.rounded-xl:hover {
+.trade-theme a.group.rounded-xl:hover,
+.trade-theme .yk-card-with-inquiry:hover {
     transform: translateY(-6px);
     box-shadow: 0 22px 44px -16px rgba(14, 165, 164, .28);
     border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
@@ -37,7 +39,7 @@
 .trade-theme section h2:not([class*="text-left"]) {
     letter-spacing: -.01em;
 }
-.trade-theme section .text-center > h2::after,
+.trade-theme section .text-center > h2:not(:has(+ .section-title-bar, + .section-title-dot))::after,
 .trade-theme section .text-center h2.section-title::after {
     content: "";
     display: block;
@@ -53,6 +55,7 @@
 .trade-theme a[href*="inquiry"].bg-primary,
 .trade-theme a.btn-inquiry {
     background: var(--trade-accent) !important;
+    color: var(--trade-ink) !important;   /* 深色字配琥珀底：8:1，白字只有 2:1 */
     box-shadow: 0 8px 20px -8px rgba(245, 158, 11, .5);
 }
 .trade-theme a[href*="contact"].bg-primary:hover,
@@ -76,5 +79,67 @@
 /* ---------- 响应式微调：手机端卡片上浮减弱 ---------- */
 @media (max-width: 640px) {
     .trade-theme a.group.rounded-lg:hover,
-    .trade-theme a.group.rounded-xl:hover { transform: translateY(-3px); }
+    .trade-theme a.group.rounded-xl:hover,
+    .trade-theme .yk-card-with-inquiry:hover { transform: translateY(-3px); }
+}
+
+/* ---------- 1.0.6: inquiry first ---------- */
+.trade-theme .yk-card-inquiry {
+    border-color: transparent;
+    border-radius: 999px;
+    background: var(--trade-accent);
+    color: var(--trade-ink);
+    font-weight: 600;
+}
+.trade-theme .yk-card-inquiry:hover { background: #fbbf24; color: var(--trade-ink); }
+
+/* Captions on photos stay readable whatever the photo is. */
+.yk-trade-about-badge {
+    inset-inline-start: 1rem;
+    max-width: calc(100% - 2rem);
+    overflow-wrap: anywhere;
+    border: 1px solid rgba(15, 118, 110, .2);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, .12);
+}
+.trade-theme .yk-trade-recommend-badge {
+    border: 1px solid rgba(15, 118, 110, .25);
+    background: #ecfdf9;
+    color: #0f5f59;
+    font-weight: 600;
+}
+.trade-theme .yk-spec-cards .text-gray-400 { color: #4b5563; }
+.yk-trade-pager__item { min-width: 44px; }
+
+.trade-theme .yk-trade-pager a:focus-visible,
+.trade-theme .yk-trade-breadcrumb a:focus-visible,
+.trade-theme .yk-trade-contact:focus-visible,
+.trade-theme main a.group:focus-visible,
+.trade-theme .btn-inquiry:focus-visible,
+.trade-theme .u-btn-primary:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+.trade-theme .yk-trade-breadcrumb a:focus-visible { outline-color: currentColor; }
+.trade-theme .yk-card-with-inquiry > .yk-card-link:focus-visible { outline-offset: -3px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .trade-theme a.group,
+    .trade-theme .yk-card-with-inquiry,
+    .trade-theme main .group img { transition: none; }
+    .trade-theme a.group.rounded-lg:hover,
+    .trade-theme a.group.rounded-xl:hover,
+    .trade-theme .yk-card-with-inquiry:hover,
+    .trade-theme main .group:hover img { transform: none; }
+}
+.trade-theme .section-title-bar:not(.section-title-bar-light) { background: linear-gradient(90deg, var(--color-primary), var(--trade-accent)); }
+.trade-theme section.bg-primary .text-center > h2::after,
+.trade-theme .bg-primary .text-center > h2::after { content: none; }
+
+/* ---------- Phone hero: title, text, both buttons and the dots fit the height set in the admin ---------- */
+@media (max-width: 767px) {
+    .trade-theme .banner-swiper [data-blox-banner-content] { padding-block-end: 2rem; }
+    .trade-theme .banner-swiper [data-blox-banner-box] :is(h1, h2) { margin-bottom: .5rem; font-size: 1.625rem; line-height: 1.25; }
+    .trade-theme .banner-swiper [data-blox-banner-box] p { margin-bottom: 0; font-size: 1rem; line-height: 1.5; }
+    .trade-theme .banner-swiper [data-blox-banner-buttons] { gap: .75rem; margin-top: 1rem; }
+    .trade-theme .banner-swiper [data-blox-banner-buttons] a { display: inline-flex; min-height: 44px; align-items: center; padding: .5rem 1.25rem; font-size: 1rem; }
 }

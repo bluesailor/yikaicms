@@ -8,8 +8,10 @@ if (empty($testimonials)) return;
 $tmTitle = configLang('home_testimonials_title', 'home_testimonials_title');
 $tmDesc  = configLang('home_testimonials_desc',  'home_testimonials_desc');
 $bg = getBlockBg($block ?? [], 'bg-gray-50');
+require_once dirname(__DIR__) . '/partials/block-tone.php';
+$tone = minimalBlockTone($block ?? []);
 ?>
-<section class="py-24 <?php echo $bg['class']; ?>" <?php echo $bg['style']; ?>>
+<section class="py-24 <?php echo $bg['class'] . $tone; ?>" <?php echo $bg['style']; ?>>
     <?php echo $bg['overlay']; ?>
     <div class="<?php echo $bg['container']; ?> <?php echo $bg['content']; ?> px-6 lg:px-8">
         <div class="mb-16" data-animate="fade-up">
@@ -33,12 +35,12 @@ $bg = getBlockBg($block ?? [], 'bg-gray-50');
             <?php if ($tmSlider): ?><div class="swiper-slide"><?php endif; ?>
             <figure class="border-t border-gray-300 pt-8<?php echo $tmSlider ? ' h-full' : ''; ?>">
                 <!-- 大引号字符替代图标 -->
-                <div class="text-5xl font-serif text-gray-300 leading-none mb-4">&ldquo;</div>
+                <div aria-hidden="true" class="text-5xl font-serif text-gray-300 leading-none mb-4">&ldquo;</div>
                 <blockquote class="text-gray-700 text-base leading-relaxed font-light">
                     <?php echo e($content); ?>
                 </blockquote>
                 <figcaption class="mt-8 flex items-center gap-3">
-                    <div class="w-10 h-10 border border-gray-900 flex items-center justify-center text-sm font-light text-gray-900">
+                    <div aria-hidden="true" class="w-10 h-10 border border-gray-900 flex items-center justify-center text-sm font-light text-gray-900">
                         <?php echo e($initial); ?>
                     </div>
                     <div>

@@ -13,16 +13,16 @@ $__gridOpts = $listOpts ?? null;
         <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw'); ?> alt="<?php echo e($item['title']); ?>"
              class="h-full w-full object-cover transition duration-500 group-hover:scale-105">
         <?php else: ?>
-        <div class="flex h-full w-full items-center justify-center text-gray-300"><i class="ti ti-photo text-4xl"></i></div>
+        <div class="flex h-full w-full items-center justify-center text-gray-400" aria-hidden="true"><i class="ti ti-photo text-4xl"></i></div>
         <?php endif; ?>
     </div>
     <?php endif; ?>
     <div class="p-5">
         <h2 class="line-clamp-2 text-lg font-bold text-dark transition group-hover:text-primary"><?php echo e($item['title']); ?></h2>
         <?php if (listShowEl($__gridOpts, 'summary')): ?>
-        <p class="mt-2 line-clamp-2 text-sm text-gray-500"><?php echo e(($item['summary'] ?? '') ?: cutStr(strip_tags((string) ($item['content'] ?? '')), 100)); ?></p>
+        <p class="mt-2 line-clamp-2 text-sm text-gray-600"><?php echo e(($item['summary'] ?? '') ?: cutStr(strip_tags((string) ($item['content'] ?? '')), 100)); ?></p>
         <?php endif; ?>
-        <div class="mt-4 flex flex-wrap items-center gap-3 text-xs text-gray-400">
+        <div class="mt-4 flex flex-wrap items-center gap-3 text-xs text-gray-500">
             <?php if (listShowEl($__gridOpts, 'channel') && !empty($item['channel_name'])): ?><span class="text-primary"><?php echo e($item['channel_name']); ?></span><?php endif; ?>
             <?php if (listShowEl($__gridOpts, 'author') && !empty($item['author'])): ?><span><?php echo e($item['author']); ?></span><?php endif; ?>
             <?php if (listShowEl($__gridOpts, 'date')): ?><span><?php echo e(displayDate((int) (($item['publish_time'] ?? 0) ?: ($item['created_at'] ?? 0)))); ?></span><?php endif; ?>

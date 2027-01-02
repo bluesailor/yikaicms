@@ -29,7 +29,7 @@
     --minimal-surface-blue: #f3f8fc;
     --minimal-ink: #17383b;
     --minimal-text: #345256;
-    --minimal-muted: #5e7376;
+    --minimal-muted: #536a6d;
     --minimal-accent: #0f766e;
     --minimal-accent-strong: #115e59;
     --minimal-secondary: #256d85;
@@ -189,9 +189,16 @@ header a {
 }
 
 /* Category filter buttons active state */
-.category-btn.active {
-    border-color: #111827;
-    color: #111827;
+/* The home filter script marks the chosen button with bg-primary; here that is an underline, not a pill. */
+.minimal-showcase .category-btn {
+    border-color: transparent;
+    background: transparent;
+    color: var(--minimal-muted);
+}
+.minimal-showcase .category-btn:hover { color: var(--minimal-accent-strong); }
+.minimal-showcase .category-btn.bg-primary {
+    border-color: var(--minimal-accent);
+    color: var(--minimal-ink);
 }
 
 /* Shared product catalog: use the same restrained accent hierarchy. */
@@ -328,4 +335,71 @@ img {
 .minimal-theme::-webkit-scrollbar-thumb,
 .minimal-theme ::-webkit-scrollbar-thumb {
     background: var(--minimal-border-strong);
+}
+
+/* Dark block background: light text, and light rules; white cards inside keep their dark text. */
+.minimal-theme .minimal-on-dark :is(.text-gray-900, .text-gray-800, .text-gray-700) { color: #fff; }
+.minimal-theme .minimal-on-dark :is(.text-gray-600, .text-gray-500, .text-gray-400, .text-gray-300) { color: #e5eeec; }
+.minimal-theme .minimal-on-dark .bg-gray-900 { background-color: #fff; }
+.minimal-theme .minimal-on-dark .bg-white :is(.text-gray-900, .text-gray-800, .text-gray-700) { color: var(--minimal-ink); }
+.minimal-theme .minimal-on-dark .bg-white :is(.text-gray-600, .text-gray-500, .text-gray-400, .text-gray-300) { color: var(--minimal-muted); }
+.minimal-theme .minimal-on-dark .bg-white .bg-gray-900 { background-color: var(--minimal-accent-strong); }
+.minimal-showcase.minimal-on-dark .category-btn { color: #e5eeec; }
+.minimal-showcase.minimal-on-dark .category-btn.bg-primary { border-color: #fff; color: #fff; }
+
+/* Keyboard and current-page cues in the header. */
+.minimal-theme .nav-dropdown:focus-within .nav-dropdown-menu {
+    opacity: 1;
+    visibility: visible;
+    margin-top: 0;
+}
+.minimal-nav-link.is-current { box-shadow: 0 6px 0 -5px var(--minimal-accent); }
+.minimal-mobile-sub[aria-current] { color: var(--minimal-accent-strong) !important; }
+
+/* Statistics: rules between columns, aligned rows on phones (two by two). */
+.minimal-stats { row-gap: 2.5rem; }
+.minimal-stats__item { min-width: 0; padding-inline: 1.5rem; border-inline-start: 1px solid var(--minimal-border); }
+.minimal-stats__item:first-child { padding-inline-start: 0; border-inline-start: 0; }
+@media (max-width: 767px) {
+    .minimal-stats__item { padding-inline: 1rem; }
+    .minimal-stats__item:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
+}
+
+/* Text labels: no fill, a hairline frame. */
+.minimal-tag {
+    display: inline-block;
+    padding: 0 .375rem;
+    border: 1px solid var(--minimal-border-strong);
+    color: var(--minimal-accent-strong);
+    font-size: .75rem;
+    line-height: 1.5;
+}
+
+/* Inquiry as a hairline action; filled only on hover and focus. */
+.minimal-theme .yk-card-inquiry {
+    border-color: var(--minimal-border-strong);
+    color: var(--minimal-accent-strong);
+    border-radius: 0;
+    font-weight: 500;
+}
+.minimal-theme .yk-card-inquiry:hover {
+    border-color: var(--minimal-accent-strong);
+    background: var(--minimal-accent-strong);
+    color: #fff;
+}
+.minimal-theme .minimal-work-card .yk-card-inquiry { margin: auto 1rem 0; }
+.minimal-theme .yk-spec-cards .text-gray-400 { color: var(--minimal-muted); }
+
+.minimal-pager__item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #mobileMenu { animation: none; }
+    .minimal-theme main .group img,
+    .minimal-theme main .group:hover img { transition: none; transform: none; }
 }

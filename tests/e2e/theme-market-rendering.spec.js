@@ -19,6 +19,21 @@ for (const mode of ['none', 'banner', 'later', 'mobile-hidden', 'blox-none', 'bl
     test(`Business header follows visible leading banner: ${mode} @ci`, async ({ page }, testInfo) => {
         const response = await page.goto(`/tests/e2e/theme-market-page.php?theme=business&mode=${mode}`);
         expect(response.status()).toBe(200);
+        if (mode === 'banner' && testInfo.project.name === 'mobile-390') {
+            // A short phone hero cannot accommodate an overlay. Check both heights on resize.
+            const banner = page.locator('main .banner-swiper').first();
+            await expect(banner).toBeVisible();
+            for (const height of [300, 480]) {
+                await banner.evaluate((element, px) => {
+                    element.style.setProperty('height', px + 'px', 'important');
+                    element.style.setProperty('min-height', px + 'px', 'important');
+                    element.style.setProperty('max-height', px + 'px', 'important');
+                    window.dispatchEvent(new Event('resize'));
+                }, height);
+                await expect(banner).toHaveCSS('height', height + 'px');
+                await expect(page.locator('#siteHeader')).toHaveClass(height === 300 ? /nav-solid/ : /nav-transparent/);
+            }
+        }
         const overlay = mode === 'banner' || (mode === 'mobile-hidden' && testInfo.project.name !== 'mobile-390');
         const header = page.locator('#siteHeader');
         await expect(header).toHaveClass(new RegExp(overlay ? 'nav-transparent' : 'nav-solid'));

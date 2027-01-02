@@ -14,25 +14,25 @@ $showCover = listShowEl($__lo, 'cover') && !empty($item['cover']);
    data-minimal-news-card>
     <?php if ($showCover): ?>
     <div class="minimal-news-card__media overflow-hidden" data-minimal-news-media>
-        <img loading="lazy" src="<?php echo e(thumbnail($item['cover'], 'medium')); ?>" alt="<?php echo e($item['title']); ?>"
+        <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($item['cover'], 'medium', '(min-width: 768px) 288px, 100vw'); ?> alt="<?php echo e($item['title']); ?>"
              class="w-full h-full object-cover">
     </div>
     <?php endif; ?>
     <div class="minimal-news-card__body p-5">
         <?php if (listShowEl($__lo, 'date')): ?>
         <div class="text-xs text-gray-300 mb-3">
-            <?php echo date('Y.m.d', (int)(($item['publish_time'] ?? 0) ?: ($item['created_at'] ?? 0))); ?>
+            <?php echo e(displayDate((int) (($item['publish_time'] ?? 0) ?: ($item['created_at'] ?? 0)))); ?>
         </div>
         <?php endif; ?>
-        <h3 class="text-sm text-gray-700 group-hover:text-gray-900 transition line-clamp-2">
-            <?php if ($item['is_top']): ?>
-            <span class="text-xs text-gray-400 mr-1">TOP</span>
+        <h2 class="text-base text-gray-700 group-hover:text-gray-900 transition line-clamp-2">
+            <?php if (!empty($item['is_top'])): ?>
+            <span class="minimal-tag mr-1"><?php echo e(__('article_top')); ?></span>
             <?php endif; ?>
             <?php echo e($item['title']); ?>
-        </h3>
+        </h2>
         <?php if (listShowEl($__lo, 'summary')): ?>
-        <p class="mt-3 text-gray-400 text-xs line-clamp-2 leading-relaxed">
-            <?php echo e($item['summary'] ?: cutStr(strip_tags($item['content']), 120)); ?>
+        <p class="mt-3 text-gray-500 text-sm line-clamp-2 leading-relaxed">
+            <?php echo e(($item['summary'] ?? '') ?: cutStr(strip_tags((string) ($item['content'] ?? '')), 120)); ?>
         </p>
         <?php endif; ?>
     </div>

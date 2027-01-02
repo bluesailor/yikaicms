@@ -213,11 +213,13 @@
     color: rgb(148, 163, 184);  /* slate-400 */
 }
 .aurora-theme main .text-gray-500,
-.aurora-theme main .text-gray-400 {
-    color: rgb(100, 116, 139);  /* slate-500 */
-}
+.aurora-theme main .text-gray-400,
 .aurora-theme main .text-gray-300 {
-    color: rgb(71, 85, 105);  /* slate-600 */
+    color: rgb(148, 163, 184);  /* slate-400: 7:1 on the page background */
+}
+.aurora-theme main .text-red-500,
+.aurora-theme main .text-red-600 {
+    color: rgb(252, 165, 165);  /* red-300 */
 }
 
 /* hover:text-gray-* */
@@ -259,12 +261,12 @@
    layer 内规则覆盖。这是这套覆盖里唯一的 !important */
 .aurora-theme main .bg-primary,
 .aurora-theme main .hover\:bg-primary:hover {
-    background: linear-gradient(to right, #6366F1, #8B5CF6) !important;
+    background: linear-gradient(to right, #4F46E5, #7C3AED) !important;
     color: white;
 }
 
 .aurora-theme main .hover\:bg-secondary:hover {
-    background: linear-gradient(to right, #4F46E5, #7C3AED) !important;
+    background: linear-gradient(to right, #4338CA, #6D28D9) !important;
 }
 
 /* bg-primary/5、bg-primary/10 等带透明度的 */
@@ -316,7 +318,7 @@
 }
 .aurora-theme main input::placeholder,
 .aurora-theme main textarea::placeholder {
-    color: rgb(100, 116, 139);
+    color: rgb(148, 163, 184);
 }
 
 /* ---- prose 深色版（文章/单页正文） ---- */
@@ -377,4 +379,112 @@
     .animate-pulse {
         animation: none;
     }
+}
+
+/* ============================================================
+   1.0.7: shared stylesheet pieces, recoloured for the dark page
+   ============================================================ */
+.aurora-theme .blk-title { color: rgb(248, 250, 252); }
+.aurora-theme .blk-sub { color: rgb(203, 213, 225); }
+.aurora-theme main .u-card { background: rgba(15, 23, 42, 0.6); border-color: rgba(255, 255, 255, 0.08); }
+.aurora-theme main .u-card:hover { border-color: rgba(165, 180, 252, 0.35); }
+
+/* Navigation flyouts: open on hover and on keyboard focus. */
+.aurora-theme .nav-dropdown-menu,
+.aurora-theme .nav-submenu {
+    border: 1px solid rgb(30, 41, 59);
+    background: rgba(15, 23, 42, 0.98);
+    box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.6);
+}
+.aurora-theme .nav-dropdown-menu a,
+.aurora-theme .nav-submenu a { color: rgb(203, 213, 225); font-size: .875rem; }
+.aurora-theme .nav-dropdown-menu a:hover,
+.aurora-theme .nav-dropdown-menu .nav-sub-item > a:hover,
+.aurora-theme .nav-submenu a:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.aurora-theme .nav-dropdown-menu a[aria-current],
+.aurora-theme .nav-submenu a[aria-current] { color: rgb(165, 180, 252); }
+.aurora-theme .nav-dropdown:focus-within > .nav-dropdown-menu { opacity: 1; visibility: visible; margin-top: 0; }
+.aurora-theme .nav-sub-item:focus-within > .nav-submenu { opacity: 1; visibility: visible; margin-inline-start: 0; }
+.aurora-theme .aurora-mobile-sub[aria-current] { color: rgb(165, 180, 252) !important; opacity: 1 !important; }
+.aurora-theme .aurora-mobile-menu { max-height: calc(100vh - 4rem); overflow-y: auto; }
+
+/* Labels keep their contrast on any photo. */
+.aurora-badge {
+    display: inline-block;
+    padding: .125rem .5rem;
+    border: 1px solid currentColor;
+    border-radius: .375rem;
+    background: rgba(2, 6, 23, .88);
+    font-size: .75rem;
+    font-weight: 500;
+    line-height: 1.4;
+}
+.aurora-badge--new { color: rgb(110, 231, 183); }
+.aurora-badge--hot { color: rgb(249, 168, 212); }
+.aurora-badge--pick { color: rgb(199, 210, 254); }
+
+/* Inquiry: a glass button that lights up. */
+.aurora-theme .yk-card-inquiry {
+    margin: 0 1.25rem 1.25rem;
+    border-color: rgba(165, 180, 252, .45);
+    border-radius: .5rem;
+    background: rgba(99, 102, 241, .14);
+    color: rgb(199, 210, 254);
+}
+.aurora-theme .yk-card-inquiry:hover { border-color: transparent; background: linear-gradient(to right, #4F46E5, #7C3AED); color: #fff; }
+
+/* The hero text sits in the page flow: the height set in the admin is the minimum, never a clip. */
+.aurora-theme .aurora-hero[data-blox-banner] { height: auto !important; min-height: max(24rem, var(--blox-banner-height-mobile)) !important; }
+@media (min-width: 768px) {
+    .aurora-theme .aurora-hero[data-blox-banner] { min-height: var(--blox-banner-height-pc) !important; }
+}
+
+/* Form fields: the shared stylesheet paints them white with a long selector. */
+.aurora-theme main :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="color"], #yk-none) {
+    background-color: rgba(15, 23, 42, 0.8);
+    color: rgb(241, 245, 249);
+    border-color: rgba(148, 163, 184, 0.35);
+}
+
+/* A builder section with a light background of its own (core marks it) keeps dark text and white cards. */
+.aurora-theme main [data-blox-text-tone="dark"] { color: rgb(51, 65, 85); }
+.aurora-theme main [data-blox-text-tone="dark"] :is(h1, h2, h3, h4, .blk-title, .text-dark, .text-gray-900, .text-gray-800) { color: rgb(15, 23, 42); }
+.aurora-theme main [data-blox-text-tone="dark"] :is(p, li, .blk-sub, .prose, .text-gray-700, .text-gray-600, .text-gray-500, .text-gray-400, .text-gray-300) { color: rgb(71, 85, 105); }
+.aurora-theme main [data-blox-text-tone="dark"] :is(.bg-white, .u-card) { background: #fff; border-color: rgb(226, 232, 240); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.aurora-theme main [data-blox-text-tone="dark"] :is(.text-primary, .text-indigo-300) { color: #4F46E5; }
+
+/* News: picture beside the text from tablets up. */
+.aurora-article { display: grid; grid-template-columns: minmax(0, 1fr); }
+.aurora-article-media { aspect-ratio: 16 / 9; }
+@media (min-width: 768px) {
+    .aurora-article:has(.aurora-article-media) { grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); }
+    .aurora-article-media { aspect-ratio: auto; min-height: 12rem; }
+}
+
+.aurora-pager__item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: .5rem;
+    border-radius: .5rem;
+    font-size: .875rem;
+}
+
+.aurora-footer-grid { display: grid; gap: 2rem; }
+@media (min-width: 768px) {
+    .aurora-footer-grid { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
+    .aurora-footer-brand { grid-column: span 2; }
+}
+.aurora-footer-legal { font-size: .75rem; }
+
+.aurora-theme a:focus-visible,
+.aurora-theme button:focus-visible,
+.aurora-theme summary:focus-visible { outline: 2px solid rgb(165, 180, 252); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .aurora-theme main .group img,
+    .aurora-theme main .group:hover img,
+    .aurora-theme main .u-card:hover { transition: none; transform: none; }
 }

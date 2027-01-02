@@ -1,0 +1,48 @@
+/* Business 1.0.22: theme-wide pieces that are not home surfaces. */
+.business-theme .nav-dropdown:focus-within .nav-dropdown-menu {
+    opacity: 1;
+    visibility: visible;
+    margin-top: 0;
+}
+.business-theme .nav-link.is-current { color: #fff; box-shadow: inset 0 -2px 0 currentColor; }
+.business-theme #siteHeader .business-nav-cta { color: #fff; }
+.business-theme #siteHeader a:focus-visible,
+.business-theme #siteHeader summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.business-theme .business-mobile-link[aria-current] { color: #fff !important; }
+
+.business-divider {
+    display: block;
+    width: 64px;
+    height: 3px;
+    margin: 0 auto 1rem;
+    background: linear-gradient(90deg, var(--color-primary) 0 70%, transparent 70% 76%, var(--color-primary) 76%);
+}
+.business-divider--start { margin: 0 0 .5rem; }
+
+.business-about-badge {
+    position: absolute;
+    inset-inline-start: 1rem;
+    bottom: 1rem;
+    max-width: calc(100% - 2rem);
+    padding: .75rem 1rem;
+    border-inline-start: 3px solid var(--color-primary);
+    background: rgba(255, 255, 255, .95);
+    color: #1e293b;
+    overflow-wrap: anywhere;
+}
+
+/* The inquiry button keeps the square, dense look of the cards. */
+.business-product-card .yk-card-inquiry { margin: 0 1.25rem 1.25rem; border-radius: 0; }
+.business-home-product .yk-card-inquiry { margin: auto 0 0; }
+.business-home-product .yk-card-link { padding-bottom: .75rem; }
+.business-product-card .yk-spec-cards .text-gray-400 { color: #4b5563; }
+.business-surface .business-price { color: var(--business-link); }
+
+.business-pager__item { min-width: 44px; min-height: 44px; }
+.business-theme main a:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+.business-product-card > .yk-card-link:focus-visible { outline-offset: -3px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .business-theme main .group img { transition: none; }
+    .business-theme main .group:hover img { transform: none; }
+}
