@@ -31,7 +31,7 @@ $bg = getBlockBg($block ?? [], '@auto');
                 <p class="text-gray-600 text-sm leading-relaxed mb-6"><?php echo e($tm['content'] ?? ''); ?></p>
                 <div class="flex items-center">
                     <?php if (!empty($tm['avatar'])): ?>
-                    <img loading="lazy" src="<?php echo e($tm['avatar']); ?>" alt="<?php echo e($tm['name'] ?? ''); ?>" class="w-12 h-12 rounded-full object-cover mr-4">
+                    <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes((string) $tm['avatar'], 'thumb', '48px'); ?> alt="<?php echo e($tm['name'] ?? ''); ?>" class="w-12 h-12 rounded-full object-cover mr-4">
                     <?php else: ?>
                     <div class="w-12 h-12 rounded-full bg-primary text-white flex items-center justify-center text-lg font-bold mr-4">
                         <?php echo e(mb_substr($tm['name'] ?? '', 0, 1)); ?>
@@ -57,7 +57,7 @@ $bg = getBlockBg($block ?? [], '@auto');
             if (typeof Swiper === 'undefined') return;
             new Swiper('.testimonials-swiper', {
                 slidesPerView: 1, spaceBetween: 24, loop: true,
-                autoplay: { delay: 4500, disableOnInteraction: false },
+                autoplay: false,
                 pagination: { el: '.testimonials-swiper .swiper-pagination', clickable: true },
                 navigation: { nextEl: '.testimonials-swiper .swiper-button-next', prevEl: '.testimonials-swiper .swiper-button-prev' },
                 breakpoints: { 768: { slidesPerView: 2 }, 1024: { slidesPerView: 3 } }
