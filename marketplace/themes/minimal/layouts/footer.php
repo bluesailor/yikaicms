@@ -19,49 +19,58 @@
     <?php endif; ?>
 
     <script>
-        // Mobile menu toggle
-        document.getElementById('mobileMenuBtn')?.addEventListener('click', function() {
+        // Mobile menu: button, link click, Escape and resize all keep aria-expanded right.
+        (function() {
+            const button = document.getElementById('mobileMenuBtn');
             const menu = document.getElementById('mobileMenu');
             const hamburger = document.getElementById('hamburgerIcon');
-            menu?.classList.toggle('hidden');
-            hamburger?.classList.toggle('active');
-            this.setAttribute('aria-expanded', menu?.classList.contains('hidden') ? 'false' : 'true');
-        });
+            if (!button || !menu) return;
+
+            function setOpen(open) {
+                menu.classList.toggle('hidden', !open);
+                hamburger?.classList.toggle('active', open);
+                button.setAttribute('aria-expanded', open ? 'true' : 'false');
+            }
+
+            button.addEventListener('click', function() {
+                setOpen(button.getAttribute('aria-expanded') !== 'true');
+            });
+            menu.addEventListener('click', function(event) {
+                if (event.target.closest('a')) setOpen(false);
+            });
+            document.addEventListener('keydown', function(event) {
+                if (event.key !== 'Escape' || button.getAttribute('aria-expanded') !== 'true') return;
+                setOpen(false);
+                button.focus();
+            });
+            window.addEventListener('resize', function() {
+                if (window.innerWidth >= 1280) setOpen(false);
+            });
+        })();
     </script>
 
-    <!-- Lightbox -->
-    <div id="ik-lightbox" class="fixed inset-0 z-[200] bg-black/80 hidden items-center justify-center cursor-zoom-out" onclick="if(event.target===this){this.classList.add('hidden');this.classList.remove('flex');document.body.style.overflow=''}">
-        <button onclick="this.parentElement.classList.add('hidden');this.parentElement.classList.remove('flex');document.body.style.overflow=''" class="absolute top-4 right-4 text-white/80 hover:text-white text-4xl leading-none cursor-pointer">&times;</button>
-        <img id="ik-lightbox-img" src="" class="max-w-[90vw] max-h-[90vh] shadow-2xl" onclick="event.stopPropagation()">
-    </div>
+    <?php // Shared lightbox (previous/next, focus return): fetched only when the page has a lightbox link. ?>
     <script>
-    document.addEventListener('click', function(e) {
-        var link = e.target.closest('a[data-lightbox]');
-        if (!link) return;
-        if (link.dataset.lightbox === 'album') return;
-        e.preventDefault();
-        var box = document.getElementById('ik-lightbox');
-        document.getElementById('ik-lightbox-img').src = link.href;
-        box.classList.remove('hidden');
-        box.classList.add('flex');
-        document.body.style.overflow = 'hidden';
-    });
-    document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-            var box = document.getElementById('ik-lightbox');
-            if (!box.classList.contains('hidden')) {
-                box.classList.add('hidden');
-                box.classList.remove('flex');
-                document.body.style.overflow = '';
-            }
-        }
-    });
+    (function () {
+        if (!document.querySelector('a[data-lightbox]:not([data-lightbox="album"])')) return;
+        var css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = '<?php echo BasePath::url(assetVer('/assets/css/yikay-lightbox.css')); ?>';
+        document.head.appendChild(css);
+        var script = document.createElement('script');
+        script.src = '<?php echo BasePath::url(assetVer('/assets/js/yikay-lightbox.js')); ?>';
+        script.defer = true;
+        document.head.appendChild(script);
+    })();
     </script>
 
     <!-- scroll-in animation（滚动入场；缺它则 data-animate/stagger 元素停留在 opacity:0 → 看不到内容）-->
     <script>
     (function(){
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return; // 减动偏好由 CSS 兜底显示
+        if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            document.querySelectorAll('[data-animate], [data-stagger]').forEach(function(el) { el.classList.add('animated'); });
+            return;
+        }
         var observer = new IntersectionObserver(function(entries) {
             entries.forEach(function(entry) {
                 if (entry.isIntersecting) {
@@ -99,6 +108,8 @@
     <?php echo $extraJs; ?>
     <?php endif; ?>
     <?php do_action('ik_footer_scripts'); ?>
+    <?php do_action('render_footer'); ?>
+    <?php renderCustomerService(); ?>
     <?php echo config('custom_body_code', ''); ?>
 </body>
 </html>

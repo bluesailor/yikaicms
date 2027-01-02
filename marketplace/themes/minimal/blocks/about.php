@@ -4,38 +4,37 @@
  * Variables: $aboutChannel
  */
 $aboutLayout = config('home_about_layout', 'text_left');
-$aboutImage = config('home_about_image', 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=800&q=80');
-$aboutContent = configLang('home_about_content', 'home_about_default');
-if ($aboutContent === '') {
-    $aboutContent = configLang('site_description', '');
-}
-$aboutTagTitle = config('home_about_tag_title', '');
-$aboutTagDesc = config('home_about_tag_desc', '');
-// 版块标题：后台可自定义（home_about_title）；留空回退到「关于」+ 站点名称
-$aboutTitle = trim((string) (configJsonLang('home_about_title') ?: config('home_about_title', '')));
-if ($aboutTitle === '') {
-    $aboutTitle = homeAboutDefaultTitle();
-}
+// Title, copy, image, badge and button all come from one resolver, so every language shows its own text.
+$about = HomeAboutContent::resolve($aboutChannel ?? null);
+$aboutTitle = $about['override_title'];
 $bg = getBlockBg($block ?? [], 'bg-white');
+require_once dirname(__DIR__) . '/partials/block-tone.php';
+$tone = minimalBlockTone($block ?? []);
 ?>
-<section class="py-20 <?php echo $bg['class']; ?>" <?php echo $bg['style']; ?>>
+<section class="py-20 <?php echo $bg['class'] . $tone; ?>" <?php echo $bg['style']; ?>>
     <?php echo $bg['overlay']; ?>
     <div class="<?php echo $bg['container']; ?> <?php echo $bg['content']; ?> px-6 lg:px-8">
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
             <?php if ($aboutLayout === 'image_left'): ?>
             <!-- Image Left -->
-            <div>
-                <img loading="lazy" src="<?php echo e($aboutImage); ?>" alt="<?php echo __('home_about_title'); ?>" class="w-full">
-            </div>
+            <figure>
+                <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($about['override_image'], 'medium', '(min-width: 1024px) 480px, 100vw'); ?> alt="<?php echo e($aboutTitle); ?>" class="w-full h-auto">
+                <?php if ($about['override_tag_title'] !== '' || $about['override_tag_description'] !== ''): ?>
+                <figcaption class="mt-4 pt-4 border-t border-gray-300 text-sm text-gray-600">
+                    <strong class="font-medium text-gray-900"><?php echo e($about['override_tag_title']); ?></strong>
+                    <?php echo e($about['override_tag_description']); ?>
+                </figcaption>
+                <?php endif; ?>
+            </figure>
             <div>
                 <h2 class="text-2xl font-light text-gray-900 tracking-wide"><?php echo e($aboutTitle); ?></h2>
                 <?php echo homeTitleDeco(false, '', '<div class="w-12 h-px bg-gray-900 mt-4"></div>'); ?>
-                <p class="text-gray-500 leading-relaxed mt-8 text-sm">
-                    <?php echo e($aboutContent); ?>
+                <p class="text-gray-600 leading-relaxed mt-8 text-base">
+                    <?php echo e($about['override_content']); ?>
                 </p>
-                <?php if ($aboutChannel): ?>
-                <a href="<?php echo e(config('home_about_link', '') ?: channelUrl($aboutChannel)); ?>" class="inline-block mt-8 text-sm tracking-wide text-gray-500 border-b border-gray-300 pb-1 hover:text-gray-900 hover:border-gray-900 transition">
-                    <?php echo e(config('home_about_button', '') ?: __('home_learn_more')); ?> &rarr;
+                <?php if ($about['override_button_url'] !== ''): ?>
+                <a href="<?php echo e(LocalizedUrl::siteLink($about['override_button_url'])); ?>" class="inline-block mt-8 text-sm tracking-wide text-gray-500 border-b border-gray-300 pb-1 hover:text-gray-900 hover:border-gray-900 transition">
+                    <?php echo e($about['override_button_text']); ?> <span aria-hidden="true">&rarr;</span>
                 </a>
                 <?php endif; ?>
             </div>
@@ -44,18 +43,24 @@ $bg = getBlockBg($block ?? [], 'bg-white');
             <div>
                 <h2 class="text-2xl font-light text-gray-900 tracking-wide"><?php echo e($aboutTitle); ?></h2>
                 <?php echo homeTitleDeco(false, '', '<div class="w-12 h-px bg-gray-900 mt-4"></div>'); ?>
-                <p class="text-gray-500 leading-relaxed mt-8 text-sm">
-                    <?php echo e($aboutContent); ?>
+                <p class="text-gray-600 leading-relaxed mt-8 text-base">
+                    <?php echo e($about['override_content']); ?>
                 </p>
-                <?php if ($aboutChannel): ?>
-                <a href="<?php echo e(config('home_about_link', '') ?: channelUrl($aboutChannel)); ?>" class="inline-block mt-8 text-sm tracking-wide text-gray-500 border-b border-gray-300 pb-1 hover:text-gray-900 hover:border-gray-900 transition">
-                    <?php echo e(config('home_about_button', '') ?: __('home_learn_more')); ?> &rarr;
+                <?php if ($about['override_button_url'] !== ''): ?>
+                <a href="<?php echo e(LocalizedUrl::siteLink($about['override_button_url'])); ?>" class="inline-block mt-8 text-sm tracking-wide text-gray-500 border-b border-gray-300 pb-1 hover:text-gray-900 hover:border-gray-900 transition">
+                    <?php echo e($about['override_button_text']); ?> <span aria-hidden="true">&rarr;</span>
                 </a>
                 <?php endif; ?>
             </div>
-            <div>
-                <img loading="lazy" src="<?php echo e($aboutImage); ?>" alt="<?php echo __('home_about_title'); ?>" class="w-full">
-            </div>
+            <figure>
+                <img loading="lazy" decoding="async" <?php echo responsiveImageAttributes($about['override_image'], 'medium', '(min-width: 1024px) 480px, 100vw'); ?> alt="<?php echo e($aboutTitle); ?>" class="w-full h-auto">
+                <?php if ($about['override_tag_title'] !== '' || $about['override_tag_description'] !== ''): ?>
+                <figcaption class="mt-4 pt-4 border-t border-gray-300 text-sm text-gray-600">
+                    <strong class="font-medium text-gray-900"><?php echo e($about['override_tag_title']); ?></strong>
+                    <?php echo e($about['override_tag_description']); ?>
+                </figcaption>
+                <?php endif; ?>
+            </figure>
             <?php endif; ?>
         </div>
     </div>

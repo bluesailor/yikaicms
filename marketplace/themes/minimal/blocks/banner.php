@@ -33,10 +33,10 @@ HomeBannerItemElement::registerRuntimeAssets();
                                 <?php if (!empty($banner['btn1_text']) || !empty($banner['btn2_text'])): ?>
                                 <div class="flex flex-wrap gap-3 mt-8 pointer-events-auto" data-blox-banner-buttons data-blox-layer style="--blox-layer-order:2">
                                     <?php if (!empty($banner['btn1_text'])): ?>
-                                    <a href="<?php echo e(safeUrl((string) ($banner['btn1_url'] ?? '')) ?: '#'); ?>" class="inline-flex items-center border border-gray-900 bg-gray-900 text-white px-6 py-3 text-sm font-medium transition hover:bg-transparent hover:text-gray-900"><?php echo e($banner['btn1_text']); ?></a>
+                                    <a href="<?php echo e(LocalizedUrl::siteLink(safeUrl((string) ($banner['btn1_url'] ?? '')) ?: '/contact.html')); ?>" class="inline-flex items-center border border-gray-900 bg-gray-900 text-white px-6 py-3 text-sm font-medium transition hover:bg-transparent hover:text-gray-900"><?php echo e($banner['btn1_text']); ?></a>
                                     <?php endif; ?>
                                     <?php if (!empty($banner['btn2_text'])): ?>
-                                    <a href="<?php echo e(safeUrl((string) ($banner['btn2_url'] ?? '')) ?: '#'); ?>" class="inline-flex items-center border border-gray-900 text-gray-900 px-6 py-3 text-sm font-medium transition hover:bg-gray-900 hover:text-white"><?php echo e($banner['btn2_text']); ?></a>
+                                    <a href="<?php echo e(LocalizedUrl::siteLink(safeUrl((string) ($banner['btn2_url'] ?? '')) ?: '/about.html')); ?>" class="inline-flex items-center border border-gray-900 text-gray-900 px-6 py-3 text-sm font-medium transition hover:bg-gray-900 hover:text-white"><?php echo e($banner['btn2_text']); ?></a>
                                     <?php endif; ?>
                                 </div>
                                 <?php endif; ?>
@@ -52,7 +52,7 @@ HomeBannerItemElement::registerRuntimeAssets();
                     <div class="absolute inset-0 flex items-center bg-white/70">
                         <div class="w-full max-w-7xl mx-auto px-6 lg:px-10">
                             <h1 class="text-3xl md:text-5xl font-light text-gray-900 leading-tight mb-4"><?php echo e(configRawLang('site_name', 'Yikai CMS')); ?></h1>
-                            <a href="<?php echo e(BasePath::url('/contact.html')); ?>" class="inline-flex items-center border border-gray-900 bg-gray-900 text-white px-6 py-3 text-sm font-medium"><?php echo e(__('nav_contact')); ?></a>
+                            <a href="<?php echo e(BasePath::url(LocalizedUrl::siteLink('/contact.html'))); ?>" class="inline-flex items-center border border-gray-900 bg-gray-900 text-white px-6 py-3 text-sm font-medium"><?php echo e(__('nav_contact')); ?></a>
                         </div>
                     </div>
                 </div>
